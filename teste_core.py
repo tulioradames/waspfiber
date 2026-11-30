@@ -492,6 +492,22 @@ t0 = time.time()
 buscar(grande, "10")
 checar(time.time() - t0 < 2.0, "busca rapida em rede grande")
 
+print("== splitters de CTO (B0.46) ==")
+rs = Rede()
+ac = rs.add_equipamento("Acomodador 01", TIPO_ACOMODADOR)
+s16 = ac.add_splitter("1x16 - CTO")
+s8 = ac.add_splitter("1x8 - CTO")
+checar(s16.num_portas == 17 and s8.num_portas == 9, "1x16 - CTO e 1x8 - CTO com ENT + saidas")
+checar(rs.rotulo_porta(ac.id, s16.id, 1) == "ENT" and rs.rotulo_porta(ac.id, s16.id, 17) == "S16",
+       "portas ENT / S1..S16")
+checar(conector_padrao(TIPO_ACOMODADOR, "1x8 - CTO") == ("SC", "APC"), "splitter de CTO nasce SC/APC")
+rs2 = Rede.from_dict(rs.to_dict())
+checar(rs2.equipamentos[ac.id].modulos[s16.id].eh_splitter(), "tipo de CTO sobrevive salvar/abrir")
+import waspfiber as _wf
+checar(_wf._subtitulo(rs, ac).startswith("ACOMODADOR"), "subtitulo do desenho diz ACOMODADOR",
+       _wf._subtitulo(rs, ac))
+montar_cena(rs)
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

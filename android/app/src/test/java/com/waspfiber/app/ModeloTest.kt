@@ -72,12 +72,18 @@ class ModeloTest {
         m.criarFusao(Ponta(dio.id, "T", 1), Ponta(cabo.id, "A", 1))
         m.criarFusao(Ponta(cabo.id, "B", 1), Ponta(cto.id, sp1.id, 1))
         m.criarFusao(Ponta(cto.id, sp1.id, 2), Ponta(cto.id, sp2.id, 1))
+        val sp3 = m.adicionarSplitter(cto.id, "1x16 - CTO")
+        assertEquals(17, sp3.portas.size)
+        assertEquals("S16", sp3.portas.last().rotulo)
+        m.criarFusao(Ponta(cto.id, sp2.id, 3), Ponta(cto.id, sp3.id, 1))
         m.definirPotencia(Ponta(olt.id, placa.id, 1), 5.0)
         m.definirPotencia(Ponta(olt.id, placa.id, 2), 3.0)
         assertThrows(ErroModelo::class.java) { m.definirPotencia(Ponta(dio.id, "F", 1), 5.0) }
         val pot = m.calcularPotencias()
         // 5 - 0,1 (fusao) - 0,5 (conector) - 0,1 - 0,1 - 10,5 - 0,1 - 10,5 = -16,9
         assertEquals(-16.9, pot.portas[Ponta(cto.id, sp2.id, 5)]!!, 1e-9)
+        // ... -10,5 (S2 do splitter 2) -0,1 (fusao) -13,7 (1x16 - CTO) = -30,7
+        assertEquals(-30.7, pot.portas[Ponta(cto.id, sp3.id, 9)]!!, 1e-9)
         assertEquals("alerta", classificarPotencia(-26.0))
         assertEquals("-16,8 dBm", formatarDbm(-16.8))
         val saida = org.json.JSONObject()

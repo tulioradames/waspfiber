@@ -88,7 +88,7 @@ private fun corDoTipo(tipo: String) = Color(when (tipo) {
 private fun SeloEq(tipo: String) {
     val cor = corDoTipo(tipo)
     Surface(color = cor.copy(alpha = 0.18f), shape = RoundedCornerShape(4.dp)) {
-        Text(if (tipo == Modelo.ACOMODADOR) "CTO" else tipo, color = cor, fontSize = 11.sp,
+        Text(if (tipo == Modelo.ACOMODADOR) "ACOMOD." else tipo, color = cor, fontSize = 11.sp,
              fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
     }
 }
@@ -263,9 +263,9 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
     }
     if (novoEquipamento && m != null) DialogoNovoEquipamento(
         aoFechar = { novoEquipamento = false },
-        aoCriar = { tipo, nome, qtd, fpt ->
+        aoCriar = { tipo, nome, qtd, fpt, sp ->
             try {
-                val e = m.adicionarEquipamento(tipo, nome, qtd, fpt)
+                val e = m.adicionarEquipamento(tipo, nome, qtd, fpt, sp)
                 novoEquipamento = false; mudou(); abertos.add(e.id)
                 null
             } catch (x: ErroModelo) { x.message }
@@ -332,7 +332,7 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
         }
         if (eqs.isEmpty()) item {
             Text("Nenhum equipamento ainda. Toque em \"Equipamento\" para adicionar o cabo que chega, " +
-                 "o DIO, a CTO com os splitters...", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 "o DIO, o acomodador com os splitters...", color = MaterialTheme.colorScheme.onSurfaceVariant,
                  modifier = Modifier.padding(16.dp))
         }
         items(eqs, key = { it.id }) { e ->
@@ -566,14 +566,15 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
 // ---------------- novo equipamento ----------------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, String, Int, Int) -> String?) {
+private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, String, Int, Int, String) -> String?) {
     var tipo by remember { mutableStateOf(Modelo.CABO) }
     var nome by remember { mutableStateOf("") }
     var qtd by remember { mutableStateOf("12") }
     var fpt by remember { mutableStateOf("12") }
+    var splitter by remember { mutableStateOf("1x8") }
     var erro by remember { mutableStateOf("") }
     val rotuloQtd = when (tipo) {
-        Modelo.CABO -> "Fibras"; Modelo.DIO -> "Portas"; Modelo.ACOMODADOR -> "Splitters 1x8"; else -> null
+        Modelo.CABO -> "Fibras"; Modelo.DIO -> "Portas"; Modelo.ACOMODADOR -> "Quantos splitters"; else -> null
     }
     AlertDialog(onDismissRequest = aoFechar,
         title = { Text("Novo equipamento") },
@@ -588,7 +589,7 @@ private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, Strin
                 OutlinedTextField(nome, { nome = it }, singleLine = true, label = { Text("Nome") },
                                   placeholder = { Text(when (tipo) {
                                       Modelo.CABO -> "Ex.: Cabo 12FO Rua A"; Modelo.DIO -> "Ex.: DIO 01"
-                                      Modelo.ACOMODADOR -> "Ex.: CTO 03"; else -> "Ex.: $tipo 01"
+                                      Modelo.ACOMODADOR -> "Ex.: Acomodador 01"; else -> "Ex.: $tipo 01"
                                   }) }, modifier = Modifier.fillMaxWidth())
                 if (rotuloQtd != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(qtd, { qtd = it.filter(Char::isDigit).take(3) }, singleLine = true,
@@ -601,6 +602,13 @@ private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, Strin
                                           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                           modifier = Modifier.weight(1f))
                 }
+                if (tipo == Modelo.ACOMODADOR) {
+                    Text("Tipo de splitter", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (sp in Modelo.SPLITTERS.keys) FilterChip(selected = sp == splitter,
+                                                                     onClick = { splitter = sp }, label = { Text(sp) })
+                    }
+                }
                 if (tipo == "OLT") Text("Depois de criar, toque em + para colocar as placas.", fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (tipo == "SWITCH" || tipo == "RB") Text("Depois de criar, toque em + para colocar as portas.",
@@ -609,7 +617,7 @@ private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, Strin
             }
         },
         confirmButton = { TextButton(onClick = {
-            erro = aoCriar(tipo, nome, qtd.toIntOrNull() ?: 0, fpt.toIntOrNull() ?: 12) ?: ""
+            erro = aoCriar(tipo, nome, qtd.toIntOrNull() ?: 0, fpt.toIntOrNull() ?: 12, splitter) ?: ""
         }) { Text("Criar") } },
         dismissButton = { TextButton(onClick = aoFechar) { Text("Cancelar") } })
 }
@@ -618,7 +626,7 @@ private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, Strin
 @Composable
 private fun DialogoNovoModulo(tipoEq: String, aoFechar: () -> Unit, aoCriar: (String, Int) -> String?) {
     val opcoes: List<Pair<String, String>> = when (tipoEq) {
-        Modelo.ACOMODADOR -> Modelo.SPLITTERS.keys.map { it to "Splitter $it" }
+        Modelo.ACOMODADOR -> Modelo.SPLITTERS.keys.map { it to it }
         "OLT" -> Modelo.PLACAS_OLT.keys.map { it to it }
         else -> Modelo.GRUPAMENTOS.map { (k, v) -> k to v }
     }

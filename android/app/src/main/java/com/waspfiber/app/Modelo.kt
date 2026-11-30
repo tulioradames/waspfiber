@@ -41,7 +41,9 @@ class Modelo(val json: JSONObject) {
         val LADOS = mapOf(DIO to listOf("T" to "Traseira (fusao)", "F" to "Frente (conector)"),
                           CABO to listOf("A" to "Ponta A", "B" to "Ponta B"))
         val LADO_PADRAO = mapOf(DIO to "F", CABO to "A")
-        val SPLITTERS = linkedMapOf("1x2" to 2, "1x4" to 4, "1x8" to 8, "1x16" to 16)
+        /** "- CTO" = splitter de atendimento da CTO (o mesmo nome no PC) */
+        val SPLITTERS = linkedMapOf("1x2" to 2, "1x4" to 4, "1x8" to 8, "1x16" to 16,
+                                    "1x8 - CTO" to 8, "1x16 - CTO" to 16)
         val PLACAS_OLT = linkedMapOf("GPON-8" to 8, "GPON-16" to 16, "CONTROLE" to 4)
         val GRUPAMENTOS = linkedMapOf("SFP" to "Portas SFP+/SFP28", "QSFP" to "Portas QSFP (40/100GE)")
         const val MAX_SPLITTERS = 12
@@ -61,7 +63,7 @@ class Modelo(val json: JSONObject) {
         }
 
         fun nomeTipo(tipo: String) = when (tipo) {
-            ACOMODADOR -> "CTO / acomodador"; CABO -> "Cabo"; else -> tipo
+            ACOMODADOR -> "Acomodador"; CABO -> "Cabo"; else -> tipo
         }
     }
 
@@ -267,7 +269,7 @@ class Modelo(val json: JSONObject) {
     }
 
     fun adicionarEquipamento(tipo: String, nome: String, quantidade: Int = 0,
-                             fibrasPorTubo: Int = 12): InfoEquipamento {
+                             fibrasPorTubo: Int = 12, tipoSplitter: String = "1x8"): InfoEquipamento {
         if (tipo !in TODOS) throw ErroModelo("Tipo invalido.")
         if (nome.isBlank()) throw ErroModelo("Informe o nome.")
         if (temLados(tipo) && quantidade < 1)
@@ -296,7 +298,7 @@ class Modelo(val json: JSONObject) {
             e.put("modulos", JSONArray()).put("_contador_modulo", 0)
         }
         eqs.put(e)
-        if (tipo == ACOMODADOR) repeat(quantidade.coerceIn(0, MAX_SPLITTERS)) { adicionarSplitter(id, "1x8") }
+        if (tipo == ACOMODADOR) repeat(quantidade.coerceIn(0, MAX_SPLITTERS)) { adicionarSplitter(id, tipoSplitter) }
         return info(e)
     }
 
@@ -332,7 +334,7 @@ class Modelo(val json: JSONObject) {
 
     fun adicionarSplitter(eqId: String, tipo: String): InfoModulo {
         val e = eqJson(eqId) ?: throw ErroModelo("Equipamento nao encontrado.")
-        if (e.optString("tipo") != ACOMODADOR) throw ErroModelo("Splitter so em CTO / acomodador.")
+        if (e.optString("tipo") != ACOMODADOR) throw ErroModelo("Splitter so em acomodador.")
         val n = e.optJSONArray("modulos")?.length() ?: 0
         if (n >= MAX_SPLITTERS) throw ErroModelo("No maximo $MAX_SPLITTERS splitters.")
         val saidas = SPLITTERS[tipo] ?: throw ErroModelo("Splitter invalido.")
@@ -499,7 +501,8 @@ class Modelo(val json: JSONObject) {
 
 const val PERDA_FUSAO_DB = 0.1
 const val PERDA_CONECTOR_DB = 0.5
-val PERDA_SPLITTER_DB = mapOf("1x2" to 3.5, "1x4" to 7.2, "1x8" to 10.5, "1x16" to 13.7)
+val PERDA_SPLITTER_DB = mapOf("1x2" to 3.5, "1x4" to 7.2, "1x8" to 10.5, "1x16" to 13.7,
+                              "1x8 - CTO" to 10.5, "1x16 - CTO" to 13.7)
 const val SENSIBILIDADE_ONU_DBM = -28.0
 const val LIMIAR_ALERTA_DBM = -25.0
 private const val MAX_NOS = 600

@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.45"
+VERSAO = "B0.46"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -92,7 +92,7 @@ def conector_padrao(tipo_eq, tipo_mod, lado=None):
     DIO e splitter SC/APC (verde), placa GPON SC/UPC, o resto LC/UPC."""
     if tipo_mod == "LADO":
         return ("SC", "APC") if (tipo_eq == "DIO" and lado == "F") else (None, None)
-    if tipo_mod in ("1x2", "1x4", "1x8", "1x16"):
+    if tipo_mod in TIPOS_SPLITTER:
         return ("SC", "APC")
     if tipo_mod in ("GPON-8", "GPON-16"):
         return ("SC", "UPC")
@@ -112,7 +112,9 @@ TIPOS_PLACA_OLT = {
 }
 
 # Splitters de acomodador: porta 1 = entrada (ENT), demais = saidas (S1, S2...)
-TIPOS_SPLITTER = {"1x2": 2, "1x4": 4, "1x8": 8, "1x16": 16}
+# "- CTO" = splitter de atendimento da CTO (saidas pros clientes) (B0.46)
+TIPOS_SPLITTER = {"1x2": 2, "1x4": 4, "1x8": 8, "1x16": 16,
+                  "1x8 - CTO": 8, "1x16 - CTO": 16}
 MAX_SPLITTERS_POR_ACOMODADOR = 12
 
 # Grupamentos de SWITCH/RB: quantidade de portas definida pelo usuario
@@ -1205,7 +1207,8 @@ def resumo_capacidade(rede):
 # valores medidos (OTDR), e so trocar aqui.
 PERDA_FUSAO_DB = 0.1
 PERDA_CONECTOR_DB = 0.5          # par de conectores no adaptador do DIO
-PERDA_SPLITTER_DB = {"1x2": 3.5, "1x4": 7.2, "1x8": 10.5, "1x16": 13.7}
+PERDA_SPLITTER_DB = {"1x2": 3.5, "1x4": 7.2, "1x8": 10.5, "1x16": 13.7,
+                     "1x8 - CTO": 10.5, "1x16 - CTO": 13.7}
 SENSIBILIDADE_ONU_DBM = -28.0    # abaixo disso: critico (tipico GPON)
 LIMIAR_ALERTA_DBM = -25.0        # entre o limiar e a sensibilidade: alerta
 
@@ -2205,7 +2208,7 @@ def _subtitulo(rede, eq):
     if eq.is_cabo():
         return "%dFO" % eq.num_portas
     if eq.tipo == TIPO_ACOMODADOR:
-        return "CTO  ·  %d SPLITTER%s" % (len(eq.modulos), "" if len(eq.modulos) == 1 else "S")
+        return "ACOMODADOR  ·  %d SPLITTER%s" % (len(eq.modulos), "" if len(eq.modulos) == 1 else "S")
     return eq.tipo
 
 
@@ -2951,14 +2954,22 @@ class DialogNovoEquipamento(DialogoBase):
         self.e_fpt.insert(0, str(FIBRAS_POR_TUBO_PADRAO))
         self.e_fpt.grid(row=3, column=1, pady=3)
 
+        self.lbl_split = ttk.Label(master, text="Tipo de splitter:")
+        self.lbl_split.grid(row=4, column=0, sticky="w", pady=3)
+        self.var_split = tk.StringVar(value="1x8")
+        self.cb_split = ttk.Combobox(master, textvariable=self.var_split, width=22,
+                                     state="readonly", values=list(TIPOS_SPLITTER))
+        self.cb_split.grid(row=4, column=1, pady=3)
+
         self.dica = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=300)
-        self.dica.grid(row=4, column=0, columnspan=2, pady=(8, 0), sticky="w")
+        self.dica.grid(row=5, column=0, columnspan=2, pady=(8, 0), sticky="w")
         self._muda_tipo()
         return self.e_nome
 
     def _muda_tipo(self, _=None):
         tipo = self.var_tipo.get()
         self.e_fpt.config(state="normal" if tipo == TIPO_CABO else "disabled")
+        self.cb_split.config(state="readonly" if tipo == TIPO_ACOMODADOR else "disabled")
         if tipo == TIPO_DIO:
             self.lbl_qtd.config(text="Portas do DIO:")
             self.e_qtd.config(state="normal")
@@ -2972,7 +2983,7 @@ class DialogNovoEquipamento(DialogoBase):
                                   "amarelo, branco, azul...). Cada fibra tem a ponta A "
                                   "e a ponta B.")
         elif tipo == TIPO_ACOMODADOR:
-            self.lbl_qtd.config(text="Splitters 1x8 iniciais:")
+            self.lbl_qtd.config(text="Splitters iniciais:")
             self.e_qtd.config(state="normal")
             self.dica.config(text="Cada splitter nasce com 1 entrada (ENT) e as saidas "
                                   "(S1, S2...). Da pra adicionar/trocar depois.")
@@ -3013,7 +3024,7 @@ class DialogNovoEquipamento(DialogoBase):
         tipo = self.var_tipo.get()
         qtd = int(self.e_qtd.get()) if tipo in (TIPO_DIO, TIPO_CABO, TIPO_ACOMODADOR) else 0
         fpt = int(self.e_fpt.get()) if tipo == TIPO_CABO else None
-        self.resultado = (self.e_nome.get().strip(), tipo, qtd, fpt)
+        self.resultado = (self.e_nome.get().strip(), tipo, qtd, fpt, self.var_split.get() or "1x8")
 
 
 class DialogLote(DialogoBase):
@@ -7090,7 +7101,7 @@ class App(tk.Tk):
         dialogo = DialogNovoEquipamento(self)
         if not dialogo.resultado:
             return
-        nome, tipo, qtd, fpt = dialogo.resultado
+        nome, tipo, qtd, fpt, tipo_split = dialogo.resultado
         if not self._nome_livre(nome):
             return
         self._snapshot()
@@ -7099,7 +7110,7 @@ class App(tk.Tk):
                                            fibras_por_tubo=fpt)
             if tipo == TIPO_ACOMODADOR:
                 for _ in range(qtd):
-                    eq.add_splitter("1x8")
+                    eq.add_splitter(tipo_split)
         except ValueError as erro:
             self._historico.pop()
             messagebox.showerror("Nao foi possivel criar", str(erro))
