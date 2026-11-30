@@ -261,7 +261,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
             aoFundir = { portaAberta = null; origem = p },
             aoIr = { outra -> portaAberta = null; abertos.add(outra.eq) })
     }
-    if (novoEquipamento && m != null) DialogoNovoEquipamento(
+    if (novoEquipamento && m != null) DialogoNovoEquipamento(m.tiposPermitidos(),
         aoFechar = { novoEquipamento = false },
         aoCriar = { tipo, nome, qtd, fpt, sp ->
             try {
@@ -332,7 +332,7 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
         }
         if (eqs.isEmpty()) item {
             Text("Nenhum equipamento ainda. Toque em \"Equipamento\" para adicionar o cabo que chega, " +
-                 "o DIO, o acomodador com os splitters...", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 "o acomodador com os splitters...", color = MaterialTheme.colorScheme.onSurfaceVariant,
                  modifier = Modifier.padding(16.dp))
         }
         items(eqs, key = { it.id }) { e ->
@@ -566,8 +566,9 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
 // ---------------- novo equipamento ----------------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, String, Int, Int, String) -> String?) {
-    var tipo by remember { mutableStateOf(Modelo.CABO) }
+private fun DialogoNovoEquipamento(tipos: List<String>, aoFechar: () -> Unit,
+                                   aoCriar: (String, String, Int, Int, String) -> String?) {
+    var tipo by remember { mutableStateOf(tipos.first()) }
     var nome by remember { mutableStateOf("") }
     var qtd by remember { mutableStateOf("12") }
     var fpt by remember { mutableStateOf("12") }
@@ -581,7 +582,7 @@ private fun DialogoNovoEquipamento(aoFechar: () -> Unit, aoCriar: (String, Strin
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (t in Modelo.TODOS) FilterChip(selected = t == tipo, onClick = {
+                    for (t in tipos) FilterChip(selected = t == tipo, onClick = {
                         tipo = t
                         qtd = when (t) { Modelo.CABO -> "12"; Modelo.DIO -> "24"; Modelo.ACOMODADOR -> "1"; else -> "0" }
                     }, label = { Text(Modelo.nomeTipo(t)) })

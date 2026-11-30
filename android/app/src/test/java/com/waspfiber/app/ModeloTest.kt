@@ -58,6 +58,23 @@ class ModeloTest {
     }
 
     @Test
+    fun ceoECtoSoCaboEAcomodador() {
+        for (local in listOf("CEO", "CTO")) {
+            val m = novo()
+            m.json.put("local", JSONObject().put("tipo", local).put("nome", "X"))
+            assertEquals(listOf(Modelo.CABO, Modelo.ACOMODADOR), m.tiposPermitidos())
+            m.adicionarEquipamento(Modelo.CABO, "C", 12)
+            m.adicionarEquipamento(Modelo.ACOMODADOR, "A", 1, tipoSplitter = "1x8 - CTO")
+            for (t in listOf(Modelo.DIO, "OLT", "SWITCH", "RB"))
+                assertThrows(ErroModelo::class.java) { m.adicionarEquipamento(t, "x", 12) }
+        }
+        val pop = novo()
+        pop.json.put("local", JSONObject().put("tipo", "POP"))
+        assertEquals(Modelo.TODOS, pop.tiposPermitidos())
+        assertEquals(Modelo.TODOS, novo().tiposPermitidos())
+    }
+
+    @Test
     fun sinalDaOltAteACto() {
         val m = novo()
         val olt = m.adicionarEquipamento("OLT", "OLT", 0)

@@ -135,7 +135,7 @@ print("== criar em lote (novo) ==")
 antes = len(app.rede.equipamentos)
 dados = {"nome_base": "DIO-LOTE-##", "tipo": fttx.TIPO_DIO, "quantidade": 6,
          "inicio": 1, "num_portas": 24, "tipo_modulo": None, "qtd_modulos": 0}
-fttx.DialogLote = type("FalsoDialogLote", (), {"__init__": lambda self, parent: None,
+fttx.DialogLote = type("FalsoDialogLote", (), {"__init__": lambda self, parent, *a: None,
                                                "resultado": dados})
 app.acao_criar_lote()
 app.update()
@@ -715,7 +715,7 @@ checar(not os.listdir(os.environ["APPDATA"] + "/WaspFiber") or
        "nada de .wasp.json salvo no computador")
 checar("Santos - SP" in app.lbl_arquivo.cget("text") and "CTO Rua A 01" in app.lbl_arquivo.cget("text"),
        "topo mostra cidade > diagrama", app.lbl_arquivo.cget("text"))
-app.rede.add_equipamento("DIO X", fttx.TIPO_DIO, 12)
+app.rede.add_equipamento("Cabo X", fttx.TIPO_CABO, 12)
 app._marcar_alterado()
 checar(app.acao_salvar() and not app.alteracoes_pendentes, "salvar grava no servidor")
 outra = nuvem.Conexao.entrar_email("ana@junior.com.br", "senha-teste-456")
@@ -725,9 +725,9 @@ checar(len(outra.abrir("santos-sp", did)["conteudo"]["equipamentos"]) == 1,
 dados_ana = outra.abrir("santos-sp", did)
 from waspfiber import Rede
 r_ana = Rede.from_dict(dados_ana["conteudo"])
-r_ana.add_equipamento("DIO da Ana", fttx.TIPO_DIO, 12)
+r_ana.add_equipamento("Cabo da Ana", fttx.TIPO_CABO, 12)
 outra.salvar("santos-sp", did, r_ana.to_dict(), dados_ana["versao"])
-app.rede.add_equipamento("DIO Y", fttx.TIPO_DIO, 12)
+app.rede.add_equipamento("Cabo Y", fttx.TIPO_CABO, 12)
 app._marcar_alterado()
 perguntas = []
 mb.askyesnocancel = lambda *a, **k: (perguntas.append(a), True)[1]   # salvar por cima
@@ -738,7 +738,7 @@ mb.askyesnocancel = lambda *a, **k: False
 print("== sem conexao: guarda e envia depois ==")
 url_boa = app.conexao.url
 app.conexao.url = "http://127.0.0.1:9"
-app.rede.add_equipamento("DIO offline", fttx.TIPO_DIO, 12)
+app.rede.add_equipamento("Cabo offline", fttx.TIPO_CABO, 12)
 app._marcar_alterado()
 checar(app.acao_salvar() and not app.alteracoes_pendentes and len(nuvem.pendentes()) == 1,
        "servidor fora: guarda na fila e nao perde nada")
@@ -758,7 +758,7 @@ checar(nuvem.pendentes() == [] and
        "servidor voltou: envia sozinho e apaga a copia temporaria",
        (len(nuvem.pendentes()), len(outra.abrir("santos-sp", did)["conteudo"]["equipamentos"]),
         app._sincronizando))
-app.rede.add_equipamento("DIO depois", fttx.TIPO_DIO, 12)
+app.rede.add_equipamento("Cabo depois", fttx.TIPO_CABO, 12)
 app._marcar_alterado()
 perguntas.clear()
 mb.askyesnocancel = lambda *a, **k: (perguntas.append(a), None)[1]
@@ -777,7 +777,7 @@ tela.abrir_escolhido()
 app.update()
 checar(not tela.visivel() and len(app.rede.equipamentos) == 4, "abre o diagrama do servidor")
 mb.askyesnocancel = lambda *a, **k: None
-app.rede.add_equipamento("DIO Z", fttx.TIPO_DIO, 12)
+app.rede.add_equipamento("Cabo Z", fttx.TIPO_CABO, 12)
 app._marcar_alterado()
 app.mostrar_inicio()
 checar(not tela.visivel(), "alteracao nao salva: cancelar fica no editor")

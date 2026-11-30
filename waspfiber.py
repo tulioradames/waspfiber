@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.46"
+VERSAO = "B0.47"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -45,6 +45,10 @@ TIPO_CABO = "CABO"
 TIPOS_ATIVOS = ["OLT", "SWITCH", "RB"]
 TIPOS_PASSIVOS = [TIPO_DIO, TIPO_CABO, TIPO_ACOMODADOR]
 TODOS_TIPOS = TIPOS_PASSIVOS + TIPOS_ATIVOS
+# B0.47: o que entra em cada local. Em CEO e CTO so cabo e acomodador;
+# POP (ou diagrama sem local) aceita tudo.
+TIPOS_POR_LOCAL = {"CEO": [TIPO_CABO, TIPO_ACOMODADOR],
+                   "CTO": [TIPO_CABO, TIPO_ACOMODADOR]}
 
 # Equipamentos de "passagem", com dois lados (B0.25): o DIO tem a traseira
 # (onde a fibra do cabo e fundida na bandeja) e a frente (onde entra o
@@ -462,7 +466,16 @@ class Rede:
                    for e in na_faixa)
         return fx, base + self.GAP_Y
 
+    def tipos_permitidos(self):
+        """Tipos de equipamento que este local aceita (CEO/CTO: cabo e acomodador)."""
+        return list(TIPOS_POR_LOCAL.get((self.local or {}).get("tipo") or "", TODOS_TIPOS))
+
     def add_equipamento(self, nome, tipo, num_portas=0, id_=None, fibras_por_tubo=None):
+        if tipo not in self.tipos_permitidos():
+            raise ValueError("Em %s so entram: %s." % (self.local.get("tipo"),
+                             ", ".join("Cabo" if t == TIPO_CABO else "Acomodador"
+                                       if t == TIPO_ACOMODADOR else t
+                                       for t in self.tipos_permitidos())))
         if id_ is None:
             self._contador += 1
             id_ = "%s-%03d" % (tipo, self._contador)
@@ -2926,15 +2939,16 @@ def perguntar_texto(titulo, pergunta, parent=None, initialvalue=""):
 
 
 class DialogNovoEquipamento(DialogoBase):
-    def __init__(self, parent):
+    def __init__(self, parent, tipos=None):
         self.resultado = None
+        self.tipos = list(tipos or TODOS_TIPOS)
         super().__init__(parent, "Novo equipamento")
 
     def body(self, master):
         ttk.Label(master, text="Tipo:").grid(row=0, column=0, sticky="w", pady=3)
-        self.var_tipo = tk.StringVar(value=TIPO_DIO)
+        self.var_tipo = tk.StringVar(value=TIPO_DIO if TIPO_DIO in self.tipos else self.tipos[0])
         cb = ttk.Combobox(master, textvariable=self.var_tipo, width=22,
-                          state="readonly", values=TODOS_TIPOS)
+                          state="readonly", values=self.tipos)
         cb.grid(row=0, column=1, pady=3)
         cb.bind("<<ComboboxSelected>>", self._muda_tipo)
 
@@ -3030,15 +3044,16 @@ class DialogNovoEquipamento(DialogoBase):
 class DialogLote(DialogoBase):
     """Cria varios equipamentos iguais de uma vez (v2.2)."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, tipos=None):
         self.resultado = None
+        self.tipos = list(tipos or TODOS_TIPOS)
         super().__init__(parent, "Criar varios equipamentos")
 
     def body(self, master):
         ttk.Label(master, text="Tipo:").grid(row=0, column=0, sticky="w", pady=3)
-        self.var_tipo = tk.StringVar(value=TIPO_DIO)
+        self.var_tipo = tk.StringVar(value=TIPO_DIO if TIPO_DIO in self.tipos else self.tipos[0])
         cb = ttk.Combobox(master, textvariable=self.var_tipo, width=24,
-                          state="readonly", values=TODOS_TIPOS)
+                          state="readonly", values=self.tipos)
         cb.grid(row=0, column=1, pady=3, sticky="w")
         cb.bind("<<ComboboxSelected>>", self._atualizar)
 
@@ -7098,7 +7113,7 @@ class App(tk.Tk):
             % (iguais[0].nome, iguais[0].id))
 
     def acao_novo_equipamento(self):
-        dialogo = DialogNovoEquipamento(self)
+        dialogo = DialogNovoEquipamento(self, self.rede.tipos_permitidos())
         if not dialogo.resultado:
             return
         nome, tipo, qtd, fpt, tipo_split = dialogo.resultado
@@ -7121,7 +7136,7 @@ class App(tk.Tk):
 
     def acao_criar_lote(self):
         """Cadastra uma leva numerada de equipamentos de uma vez (v2.2)."""
-        dialogo = DialogLote(self)
+        dialogo = DialogLote(self, self.rede.tipos_permitidos())
         if not dialogo.resultado:
             return
         dados = dialogo.resultado

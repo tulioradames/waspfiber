@@ -38,6 +38,8 @@ class Modelo(val json: JSONObject) {
         const val ACOMODADOR = "ACOMODADOR"
         val ATIVOS = listOf("OLT", "SWITCH", "RB")
         val TODOS = listOf(CABO, DIO, ACOMODADOR) + ATIVOS
+        /** o que entra em cada local (igual ao PC): CEO e CTO so cabo e acomodador */
+        val TIPOS_POR_LOCAL = mapOf("CEO" to listOf(CABO, ACOMODADOR), "CTO" to listOf(CABO, ACOMODADOR))
         val LADOS = mapOf(DIO to listOf("T" to "Traseira (fusao)", "F" to "Frente (conector)"),
                           CABO to listOf("A" to "Ponta A", "B" to "Ponta B"))
         val LADO_PADRAO = mapOf(DIO to "F", CABO to "A")
@@ -253,6 +255,10 @@ class Modelo(val json: JSONObject) {
     }
 
     // ---------------- equipamentos ----------------
+    fun tipoLocal(): String = json.optJSONObject("local")?.optString("tipo").orEmpty()
+
+    fun tiposPermitidos(): List<String> = TIPOS_POR_LOCAL[tipoLocal()] ?: TODOS
+
     private fun faixaX(tipo: String) = when (tipo) {
         ACOMODADOR -> 0.0; CABO -> 440.0; DIO -> 800.0; else -> 1660.0
     }
@@ -271,6 +277,8 @@ class Modelo(val json: JSONObject) {
     fun adicionarEquipamento(tipo: String, nome: String, quantidade: Int = 0,
                              fibrasPorTubo: Int = 12, tipoSplitter: String = "1x8"): InfoEquipamento {
         if (tipo !in TODOS) throw ErroModelo("Tipo invalido.")
+        if (tipo !in tiposPermitidos()) throw ErroModelo(
+            "Em ${tipoLocal()} so entram: ${tiposPermitidos().joinToString(", ") { nomeTipo(it) }}.")
         if (nome.isBlank()) throw ErroModelo("Informe o nome.")
         if (temLados(tipo) && quantidade < 1)
             throw ErroModelo("Informe pelo menos 1 ${if (tipo == CABO) "fibra" else "porta"}.")

@@ -508,6 +508,24 @@ checar(_wf._subtitulo(rs, ac).startswith("ACOMODADOR"), "subtitulo do desenho di
        _wf._subtitulo(rs, ac))
 montar_cena(rs)
 
+print("== CEO / CTO so com cabo e acomodador (B0.47) ==")
+for tipo_local in ("CEO", "CTO"):
+    rl = Rede()
+    rl.definir_local({"tipo": tipo_local, "nome": "X"})
+    checar(rl.tipos_permitidos() == [TIPO_CABO, TIPO_ACOMODADOR], "%s aceita cabo e acomodador" % tipo_local)
+    rl.add_equipamento("C1", TIPO_CABO, 12)
+    rl.add_equipamento("A1", TIPO_ACOMODADOR)
+    for proibido in (TIPO_DIO, "OLT", "SWITCH", "RB"):
+        try:
+            rl.add_equipamento("x", proibido, 12)
+            checar(False, "%s recusa %s" % (tipo_local, proibido))
+        except ValueError:
+            checar(True, "%s recusa %s" % (tipo_local, proibido))
+rp = Rede()
+rp.definir_local({"tipo": "POP", "nome": "P"})
+checar(rp.tipos_permitidos() == TODOS_TIPOS and Rede().tipos_permitidos() == TODOS_TIPOS,
+       "POP e diagrama sem local aceitam tudo")
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))
