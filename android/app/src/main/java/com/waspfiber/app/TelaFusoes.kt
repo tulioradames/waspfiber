@@ -72,6 +72,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 private val VERDE = Color(0xFF5AD18A)
+private val AMBAR = Color(0xFFF2B84B)
+private val VERMELHO = Color(0xFFE5736A)
+
+private fun corNivel(dbm: Double?) = when (classificarPotencia(dbm)) {
+    "ok" -> VERDE; "alerta" -> AMBAR; "critico" -> VERMELHO; else -> Color.Gray
+}
 
 private fun corDoTipo(tipo: String) = Color(when (tipo) {
     Modelo.CABO -> 0xFF4DD0E1; Modelo.DIO -> 0xFFB39DFA; Modelo.ACOMODADOR -> 0xFF5AD18A
@@ -114,6 +120,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
     val abertos = remember { mutableStateListOf<String>() }   // equipamentos abertos (pilha)
     var origem by remember { mutableStateOf<Ponta?>(null) }    // escolhendo com quem fundir
     var portaAberta by remember { mutableStateOf<Ponta?>(null) }
+    var caminho by remember { mutableStateOf<Ponta?>(null) }        // caminho do sinal
     var novoEquipamento by remember { mutableStateOf(false) }
     var novoModulo by remember { mutableStateOf(false) }
     var renomear by remember { mutableStateOf(false) }
@@ -230,7 +237,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
                     } catch (e: ErroModelo) { avisar(e.message ?: "Nao foi possivel") }
                 }
                 eqAberto != null -> PortasDoEquipamento(m, eqAberto, rev) { p ->
-                    if (m.fusoesNa(p).isEmpty()) origem = p else portaAberta = p
+                    if (m.fusoesNa(p).isEmpty() && !m.ehAtivo(p.eq)) origem = p else portaAberta = p
                 }
                 else -> ListaEquipamentos(m, rev) { abertos.add(it) }
             }
@@ -238,8 +245,16 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
     }
 
     // ---------- dialogos ----------
+    caminho?.let { p -> if (m != null) DialogoCaminho(m, p, rev) { caminho = null } }
     portaAberta?.let { p ->
         if (m != null) DialogoPorta(m, p, rev,
+            aoPotencia = { dbm, todas ->
+                try {
+                    if (todas) m.definirPotenciaNoModulo(p.eq, p.modulo, dbm) else m.definirPotencia(p, dbm)
+                    mudou(); null
+                } catch (x: ErroModelo) { x.message }
+            },
+            aoCaminho = { portaAberta = null; caminho = p },
             aoFechar = { portaAberta = null },
             aoRotulo = { id, r -> m.definirRotulo(id, r); mudou() },
             aoRemover = { id -> m.removerFusao(id); mudou(); avisar("Fusao removida") },
@@ -348,7 +363,15 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
 @Composable
 private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, aoTocar: (Ponta) -> Unit) {
     val fusoes = remember(rev) { m.fusoes() }
+    val pot = remember(rev) { m.calcularPotencias() }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (pot.fontes.isEmpty()) item {
+            Text(if (e.tipo in Modelo.ATIVOS) "Toque numa porta para informar a potencia de saida (dBm). " +
+                     "O sinal segue por toda a rota deste diagrama."
+                 else "Sem sinal neste diagrama: informe a potencia nas portas da OLT.",
+                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
         if (e.modulos.isEmpty()) item {
             Text(when (e.tipo) {
                 Modelo.ACOMODADOR -> "Sem splitters. Toque em + para adicionar."
@@ -385,6 +408,15 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, aoTocar
                         }
                         if (limite > 1 && minhas.size < limite && minhas.isNotEmpty())
                             Text("duplex: cabe mais ${limite - minhas.size}", fontSize = 11.sp, color = VERDE)
+                    }
+                    val fonte = pot.fontes[p.ponta]
+                    val chega = pot.portas[p.ponta]
+                    if (fonte != null || chega != null) Column(horizontalAlignment = Alignment.End,
+                                                               modifier = Modifier.padding(start = 8.dp)) {
+                        val v = fonte ?: chega!!
+                        Text(formatarDbm(v), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                             color = if (fonte != null) MaterialTheme.colorScheme.primary else corNivel(v))
+                        if (fonte != null) Text("saida", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
@@ -470,6 +502,7 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, aoEscolher: (Pon
 // ---------------- porta ocupada ----------------
 @Composable
 private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
+                         aoPotencia: (Double?, Boolean) -> String?, aoCaminho: () -> Unit,
                          aoRotulo: (String, String) -> Unit, aoRemover: (String) -> Unit,
                          aoFundir: () -> Unit, aoIr: (Ponta) -> Unit) {
     val fusoes = remember(rev) { m.fusoesNa(p) }
@@ -495,6 +528,30 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
                     if (i < fusoes.lastIndex) HorizontalDivider()
                 }
                 if (m.livre(p)) TextButton(onClick = aoFundir) { Text("Fundir com outra porta") }
+                if (m.ehAtivo(p.eq)) {
+                    var texto by remember(rev) { mutableStateOf(m.potencia(p)?.let { "%.1f".format(java.util.Locale.US, it).replace(".", ",") } ?: "") }
+                    var erroPot by remember { mutableStateOf("") }
+                    fun valor(): Double? = texto.trim().replace(",", ".").ifEmpty { null }?.toDoubleOrNull()
+                    HorizontalDivider()
+                    Text("Potencia de saida (sinal)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(texto, { texto = it.filter { c -> c.isDigit() || c in "-+,." }.take(6) },
+                                      singleLine = true, label = { Text("dBm (ex.: 5)") },
+                                      placeholder = { Text("vazio = sem sinal") },
+                                      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                                      modifier = Modifier.fillMaxWidth())
+                    if (erroPot.isNotEmpty()) Text(erroPot, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    Row {
+                        TextButton(onClick = {
+                            val v = valor()
+                            erroPot = if (texto.isNotBlank() && v == null) "Numero invalido." else aoPotencia(v, false) ?: ""
+                        }) { Text("Aplicar") }
+                        TextButton(onClick = {
+                            val v = valor()
+                            erroPot = if (texto.isNotBlank() && v == null) "Numero invalido." else aoPotencia(v, true) ?: ""
+                        }) { Text("Em toda a placa") }
+                    }
+                }
+                TextButton(onClick = aoCaminho) { Text("Caminho do sinal") }
             }
         },
         confirmButton = { TextButton(onClick = {
@@ -585,4 +642,79 @@ private fun DialogoNovoModulo(tipoEq: String, aoFechar: () -> Unit, aoCriar: (St
         },
         confirmButton = { TextButton(onClick = { erro = aoCriar(escolha, portas.toIntOrNull() ?: 0) ?: "" }) { Text("Adicionar") } },
         dismissButton = { TextButton(onClick = aoFechar) { Text("Cancelar") } })
+}
+
+// ---------------- caminho do sinal ----------------
+private class LinhaCaminho(val nivel: Int, val no: Modelo.NoSinal)
+
+/** De onde vem o sinal ate esta porta e para onde ele segue a partir dela.
+ *  Sem nenhuma OLT com potencia alcancando a porta, mostra so a perda. */
+@Composable
+private fun DialogoCaminho(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit) {
+    val (titulo, linhas) = remember(rev, p) {
+        // o no desta porta no caminho mais forte vindo de uma fonte
+        var melhor: List<Modelo.NoSinal>? = null
+        val pot = m.calcularPotencias()
+        for ((fonte, dbm) in pot.fontes) {
+            val raiz = m.rastrear(fonte, dbm)
+            fun busca(no: Modelo.NoSinal, trilha: List<Modelo.NoSinal>) {
+                val t = trilha + no
+                val atual = melhor
+                if (no.ponta == p && (atual == null || (no.potencia ?: -999.0) > (atual.last().potencia ?: -999.0)))
+                    melhor = t
+                no.filhos.forEach { busca(it, t) }
+            }
+            busca(raiz, emptyList())
+        }
+        val out = mutableListOf<LinhaCaminho>()
+        fun descer(no: Modelo.NoSinal, nivel: Int) {
+            if (out.size > 400) return
+            out += LinhaCaminho(nivel, no)
+            no.filhos.forEach { descer(it, nivel + 1) }
+        }
+        val trilha = melhor
+        if (trilha != null) {
+            trilha.dropLast(1).forEachIndexed { i, no -> out += LinhaCaminho(i, no) }
+            descer(trilha.last(), trilha.size - 1)
+            (if (trilha.size == 1) "Sinal saindo de ${m.nomePonta(p)}" else "Sinal ate ${m.nomePonta(p)}") to out
+        } else {
+            descer(m.rastrear(p, null), 0)
+            "Caminho a partir de ${m.nomePonta(p)} (sem sinal da OLT)" to out
+        }
+    }
+    AlertDialog(onDismissRequest = aoFechar,
+        title = { Text(titulo, fontSize = 17.sp) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                items(linhas.size) { i ->
+                    val l = linhas[i]
+                    val no = l.no
+                    val aqui = no.ponta == p
+                    Row(Modifier.fillMaxWidth().padding(start = (minOf(l.nivel, 8) * 10).dp, top = 4.dp, bottom = 4.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(no.nome, fontSize = 13.sp, fontWeight = if (aqui) FontWeight.Bold else FontWeight.Normal,
+                                 color = if (aqui) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                            val via = when (no.via) {
+                                "fusao" -> "fusao" + if (no.rotulo.isNotEmpty()) " (${no.rotulo})" else ""
+                                "dio" -> "conector do DIO"
+                                "cabo" -> "pelo cabo"
+                                "splitter" -> "splitter ${no.rotulo}"
+                                else -> "inicio"
+                            }
+                            Text(via + if (no.perda > 0) "  -%.2f dB".format(java.util.Locale.US, no.perda).replace(".", ",") else "",
+                                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val v = no.potencia
+                        Text(if (v != null) formatarDbm(v) else "-%.2f dB".format(java.util.Locale.US, no.perdaAcum).replace(".", ","),
+                             fontSize = 13.sp, color = if (v != null) corNivel(v) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item {
+                    Text("Perdas de referencia: fusao 0,1 dB, conector 0,5 dB, splitter 1x2 3,5 / 1x4 7,2 / " +
+                         "1x8 10,5 / 1x16 13,7 dB. Sem a perda do cabo (metragem).", fontSize = 11.sp,
+                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = aoFechar) { Text("Fechar") } })
 }

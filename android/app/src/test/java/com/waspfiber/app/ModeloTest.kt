@@ -56,4 +56,33 @@ class ModeloTest {
         // vai pro PC conferir (teste_modelo_android.py)
         File(System.getProperty("java.io.tmpdir"), "waspfiber_android_modelo.json").writeText(m.json.toString(1))
     }
+
+    @Test
+    fun sinalDaOltAteACto() {
+        val m = novo()
+        val olt = m.adicionarEquipamento("OLT", "OLT", 0)
+        val placa = m.adicionarPlaca(olt.id, "GPON-16")
+        val dio = m.adicionarEquipamento(Modelo.DIO, "DIO", 12)
+        val cabo = m.adicionarEquipamento(Modelo.CABO, "Cabo", 12)
+        val cto = m.adicionarEquipamento(Modelo.ACOMODADOR, "CTO", 0)
+        val sp1 = m.adicionarSplitter(cto.id, "1x8")
+        val sp2 = m.adicionarSplitter(cto.id, "1x8")
+        // PON 0 -> frente DIO 1 -> traseira DIO 1 -> cabo f1 A..B -> splitter1 ENT -> S1 -> splitter2 ENT
+        m.criarFusao(Ponta(olt.id, placa.id, 1), Ponta(dio.id, "F", 1))
+        m.criarFusao(Ponta(dio.id, "T", 1), Ponta(cabo.id, "A", 1))
+        m.criarFusao(Ponta(cabo.id, "B", 1), Ponta(cto.id, sp1.id, 1))
+        m.criarFusao(Ponta(cto.id, sp1.id, 2), Ponta(cto.id, sp2.id, 1))
+        m.definirPotencia(Ponta(olt.id, placa.id, 1), 5.0)
+        m.definirPotencia(Ponta(olt.id, placa.id, 2), 3.0)
+        assertThrows(ErroModelo::class.java) { m.definirPotencia(Ponta(dio.id, "F", 1), 5.0) }
+        val pot = m.calcularPotencias()
+        // 5 - 0,1 (fusao) - 0,5 (conector) - 0,1 - 0,1 - 10,5 - 0,1 - 10,5 = -16,9
+        assertEquals(-16.9, pot.portas[Ponta(cto.id, sp2.id, 5)]!!, 1e-9)
+        assertEquals("alerta", classificarPotencia(-26.0))
+        assertEquals("-16,8 dBm", formatarDbm(-16.8))
+        val saida = org.json.JSONObject()
+        for ((k, v) in pot.portas) saida.put("${k.eq}|${k.modulo}|${k.porta}", v)
+        File(System.getProperty("java.io.tmpdir"), "waspfiber_android_sinal.json")
+            .writeText(org.json.JSONObject().put("rede", m.json).put("portas", saida).toString(1))
+    }
 }

@@ -95,6 +95,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var recarregar by remember { mutableStateOf(0) }
     var semLocalAberto by remember { mutableStateOf(false) }
     var corrigir by remember { mutableStateOf<ItemDiagrama?>(null) }
+    var pontoNovo by remember { mutableStateOf<GeoPoint?>(null) }       // toque no mapa
+    var grupo by remember { mutableStateOf<List<ItemDiagrama>>(emptyList()) } // pinos no mesmo lugar
     var aviso by remember { mutableStateOf("") }
     var permitido by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -114,7 +116,14 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             controller.setZoom(5.0)
             controller.setCenter(GeoPoint(-7.2, -36.5))
             overlays.add(MapEventsOverlay(object : MapEventsReceiver {
-                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean { escolhido = null; return true }
+                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                    // 1o toque fecha o que estiver aberto; num mapa "limpo", marca o ponto
+                    // pra cadastrar um equipamento ali
+                    if (escolhido != null || grupo.isNotEmpty() || pontoNovo != null) {
+                        escolhido = null; grupo = emptyList(); pontoNovo = null
+                    } else pontoNovo = p
+                    return true
+                }
                 override fun longPressHelper(p: GeoPoint?): Boolean = false
             }))
         }
@@ -156,7 +165,19 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     }
 
     // pinos: refaz quando muda a lista ou o escolhido
-    LaunchedEffect(itens, escolhido) {
+    /** os pinos que ficam (quase) em cima do tocado, na tela: ate ~36 dp */
+    fun vizinhos(item: ItemDiagrama): List<ItemDiagrama> {
+        val proj = mapa.projection
+        val raio = 36 * ctx.resources.displayMetrics.density
+        val a = proj.toPixels(GeoPoint(item.lat!!, item.lon!!), null)
+        return itens.orEmpty().filter { it.lat != null && it.lon != null }.filter {
+            val b = proj.toPixels(GeoPoint(it.lat!!, it.lon!!), null)
+            val dx = (a.x - b.x).toFloat(); val dy = (a.y - b.y).toFloat()
+            dx * dx + dy * dy <= raio * raio
+        }.sortedWith(compareBy({ it.id != item.id }, { it.tipo }, { it.titulo }))
+    }
+
+    LaunchedEffect(itens, escolhido, pontoNovo) {
         mapa.overlays.removeAll { it is Marker }
         val pontos = mutableListOf<GeoPoint>()
         itens.orEmpty().filter { it.lat != null && it.lon != null }
@@ -169,9 +190,23 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     icon = BitmapDrawable(ctx.resources, Tipos.pino(ctx, item.tipo, item.id == escolhido?.id))
                     title = item.titulo
-                    setOnMarkerClickListener { _, _ -> escolhido = item; true }
+                    setOnMarkerClickListener { _, _ ->
+                        pontoNovo = null
+                        val perto = vizinhos(item)
+                        if (perto.size > 1) { grupo = perto; escolhido = null }
+                        else { grupo = emptyList(); escolhido = item }
+                        true
+                    }
                 })
             }
+        pontoNovo?.let { p ->
+            mapa.overlays.add(Marker(mapa).apply {
+                position = p
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                icon = BitmapDrawable(ctx.resources, Tipos.pino(ctx, "", true))
+                setOnMarkerClickListener { _, _ -> true }
+            })
+        }
         mapa.invalidate()
         if (!enquadrado && itens != null) {
             enquadrado = true
@@ -223,7 +258,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             )
         },
         floatingActionButton = {
-            if (escolhido == null) Column(horizontalAlignment = Alignment.End,
+            if (escolhido == null && grupo.isEmpty() && pontoNovo == null) Column(horizontalAlignment = Alignment.End,
                                           verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SmallFloatingActionButton(onClick = {
                     val p = minhaPosicao()
@@ -265,6 +300,45 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             Text(if (fonte == "satelite") "Imagens © Esri, Maxar" else "© OpenStreetMap",
                  fontSize = 9.sp, color = Color(0xFF202020),
                  modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
+            if (escolhido == null && grupo.isNotEmpty()) {
+                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.padding(vertical = 10.dp)) {
+                        Text("${grupo.size} equipamentos neste local", fontSize = 15.sp,
+                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                        LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                            items(grupo, key = { it.id }) { item ->
+                                TextButton(onClick = { escolhido = item; grupo = emptyList() },
+                                           modifier = Modifier.fillMaxWidth()) {
+                                    IconeTipo(item.tipo)
+                                    Spacer(Modifier.width(10.dp))
+                                    Selo(item.tipo)
+                                    Text(item.titulo, modifier = Modifier.weight(1f),
+                                         color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            pontoNovo?.let { p ->
+                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Novo equipamento neste ponto?", fontSize = 17.sp)
+                        Text("%.6f, %.6f".format(p.latitude, p.longitude), fontSize = 13.sp,
+                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { pontoNovo = null }, modifier = Modifier.weight(1f)) {
+                                Text("Cancelar")
+                            }
+                            Button(onClick = { pontoNovo = null; aoEquipamento(null, p) },
+                                   modifier = Modifier.weight(1f)) { Text("Cadastrar aqui") }
+                        }
+                    }
+                }
+            }
             escolhido?.let { item ->
                 CartaoEquipamento(item, Modifier.align(Alignment.BottomCenter).padding(10.dp),
                                   aoDetalhes = { aoEquipamento(item, null) },

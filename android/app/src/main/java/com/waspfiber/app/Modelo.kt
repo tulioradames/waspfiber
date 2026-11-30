@@ -371,4 +371,147 @@ class Modelo(val json: JSONObject) {
     }
 
     fun copia(): Modelo = Modelo(JSONObject(json.toString()))
+
+    // ---------------- sinal (potencia) - o mesmo calculo do PC ----------------
+    private fun portaJson(p: Ponta): JSONObject? =
+        eqJson(p.eq)?.let { modulo(it, p.modulo) }?.optJSONObject("portas")?.optJSONObject(p.porta.toString())
+
+    fun ehAtivo(eqId: String) = eqJson(eqId)?.optString("tipo") in ATIVOS
+
+    /** potencia de saida (dBm) informada numa porta de OLT / switch / RB */
+    fun potencia(p: Ponta): Double? {
+        if (!ehAtivo(p.eq)) return null
+        val pj = portaJson(p) ?: return null
+        return if (pj.has("potencia") && !pj.isNull("potencia")) pj.getDouble("potencia") else null
+    }
+
+    fun definirPotencia(p: Ponta, dbm: Double?) {
+        if (!ehAtivo(p.eq)) throw ErroModelo("So porta de OLT, switch ou RB tem potencia de saida.")
+        if (dbm != null && dbm !in -40.0..30.0) throw ErroModelo("Potencia fora da faixa: use de -40 a +30 dBm.")
+        val pj = portaJson(p) ?: throw ErroModelo("Porta nao encontrada.")
+        if (dbm == null) pj.remove("potencia") else pj.put("potencia", dbm)
+    }
+
+    fun definirPotenciaNoModulo(eqId: String, moduloId: String, dbm: Double?) {
+        val e = equipamento(eqId) ?: return
+        e.modulos.firstOrNull { it.id == moduloId }?.portas?.forEach { definirPotencia(it.ponta, dbm) }
+    }
+
+    class NoSinal(val ponta: Ponta, val nome: String, val via: String, val rotulo: String,
+                  val perda: Double, val perdaAcum: Double, val potencia: Double?,
+                  val fusaoId: String?, val soFusao: String?) {
+        val filhos = mutableListOf<NoSinal>()
+        var truncado = false
+    }
+
+    private class Salto(val destino: Ponta, val via: String, val perda: Double, val rotulo: String,
+                        val fusaoId: String?, val soFusao: String? = null)
+
+    /** por onde o sinal segue a partir de uma porta (waspfiber.py: _saltos_da_porta) */
+    private fun saltos(p: Ponta, viaEntrada: String?, chegouPor: String?, soFusao: String?): List<Salto> {
+        val r = mutableListOf<Salto>()
+        for (f in fusoesNa(p)) {
+            if (soFusao != null && f.id != soFusao) continue
+            if (viaEntrada == "fusao") continue   // numa porta duplex, TX e RX sao caminhos diferentes
+            r += Salto(outraPonta(f, p), "fusao", PERDA_FUSAO_DB, f.rotulo, f.id)
+        }
+        val e = eqJson(p.eq) ?: return r
+        val tipo = e.optString("tipo")
+        if (temLados(tipo)) {
+            for ((outro, _) in LADOS[tipo]!!) {
+                if (outro == p.modulo) continue
+                if (tipo == DIO) {
+                    var par: String? = null
+                    if (limite(p) == 2 && chegouPor != null) {
+                        val daqui = fusoesNa(p).map { it.id }.sorted()
+                        val deLa = fusoesNa(Ponta(p.eq, outro, p.porta)).map { it.id }.sorted()
+                        val k = daqui.indexOf(chegouPor)
+                        if (k >= 0) par = if (k < deLa.size) deLa[k] else "-"
+                    }
+                    r += Salto(Ponta(p.eq, outro, p.porta), "dio", PERDA_CONECTOR_DB, "conector", null, par)
+                } else {
+                    r += Salto(Ponta(p.eq, outro, p.porta), "cabo", 0.0,
+                               "fibra ${p.porta} ${corFibra(p.porta, e.optInt("fibras_por_tubo", 12)).first}", null)
+                }
+            }
+        } else {
+            val m = modulo(e, p.modulo)
+            val mtipo = m?.optString("tipo") ?: ""
+            if (mtipo in SPLITTERS) {
+                val perda = PERDA_SPLITTER_DB[mtipo] ?: 0.0
+                if (p.porta == 1) {
+                    if (viaEntrada != "splitter") {
+                        val nums = m!!.optJSONObject("portas")?.keys()?.asSequence()?.map { it.toInt() }?.sorted()?.toList().orEmpty()
+                        for (n in nums) if (n != 1) r += Salto(Ponta(p.eq, p.modulo, n), "splitter", perda, mtipo, null)
+                    }
+                } else r += Salto(Ponta(p.eq, p.modulo, 1), "splitter", perda, mtipo, null)
+            }
+        }
+        return r
+    }
+
+    /** a arvore do caminho do sinal a partir de uma porta (waspfiber.py: rastrear_caminho) */
+    fun rastrear(origem: Ponta, potenciaDbm: Double?): NoSinal {
+        var nos = 1
+        fun novo(p: Ponta, via: String, rotulo: String, perda: Double, acum: Double, fid: String?, so: String?) =
+            NoSinal(p, nomePonta(p), via, rotulo, perda, acum, potenciaDbm?.let { it - acum }, fid, so)
+        val raiz = novo(origem, "inicio", "", 0.0, 0.0, null, null)
+        fun expandir(no: NoSinal, visitados: Set<Ponta>, prof: Int) {
+            if (prof >= MAX_PROFUNDIDADE || nos >= MAX_NOS) { no.truncado = true; return }
+            for (s in saltos(no.ponta, no.via, no.fusaoId, no.soFusao)) {
+                if (s.destino in visitados) continue
+                if (nos >= MAX_NOS) { no.truncado = true; return }
+                nos++
+                val filho = novo(s.destino, s.via, s.rotulo, s.perda, no.perdaAcum + s.perda, s.fusaoId, s.soFusao)
+                no.filhos += filho
+                expandir(filho, visitados + s.destino, prof + 1)
+            }
+        }
+        expandir(raiz, setOf(origem), 0)
+        return raiz
+    }
+
+    class Potencias(val portas: Map<Ponta, Double>, val fusoes: Map<String, Double>, val fontes: Map<Ponta, Double>)
+
+    /** de cada porta de OLT/ativo com potencia, quanto chega em cada porta e fibra
+     *  (se dois caminhos chegam no mesmo ponto, vale o mais forte) */
+    fun calcularPotencias(): Potencias {
+        val portas = HashMap<Ponta, Double>(); val fusoes = HashMap<String, Double>(); val fontes = HashMap<Ponta, Double>()
+        for (e in equipamentos()) {
+            if (e.tipo !in ATIVOS) continue
+            for (m in e.modulos) for (p in m.portas) {
+                val dbm = potencia(p.ponta) ?: continue
+                fontes[p.ponta] = dbm
+                val pilha = ArrayDeque(listOf(rastrear(p.ponta, dbm)))
+                while (pilha.isNotEmpty()) {
+                    val no = pilha.removeLast()
+                    no.potencia?.let { v ->
+                        if (v > (portas[no.ponta] ?: -999.0)) portas[no.ponta] = v
+                        no.fusaoId?.let { if (v > (fusoes[it] ?: -999.0)) fusoes[it] = v }
+                    }
+                    pilha.addAll(no.filhos)
+                }
+            }
+        }
+        return Potencias(portas, fusoes, fontes)
+    }
 }
+
+const val PERDA_FUSAO_DB = 0.1
+const val PERDA_CONECTOR_DB = 0.5
+val PERDA_SPLITTER_DB = mapOf("1x2" to 3.5, "1x4" to 7.2, "1x8" to 10.5, "1x16" to 13.7)
+const val SENSIBILIDADE_ONU_DBM = -28.0
+const val LIMIAR_ALERTA_DBM = -25.0
+private const val MAX_NOS = 600
+private const val MAX_PROFUNDIDADE = 14
+
+/** "ok" / "alerta" / "critico" (faixas do GPON, iguais ao PC) */
+fun classificarPotencia(dbm: Double?): String? = when {
+    dbm == null -> null
+    dbm < SENSIBILIDADE_ONU_DBM -> "critico"
+    dbm < LIMIAR_ALERTA_DBM -> "alerta"
+    else -> "ok"
+}
+
+/** -6.4 -> "-6,4 dBm" */
+fun formatarDbm(dbm: Double) = "%+.1f dBm".format(java.util.Locale.US, dbm).replace(".", ",")
