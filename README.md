@@ -1,10 +1,46 @@
-<p align="center"><img src="docs/logo.png" width="320" alt="WaspFiber"></p>
-
 # WaspFiber
 
-Diagramas de fusão e fibra óptica (FTTX) para Windows: um único `.exe`, sem instalação.
+<p align="center"><img src="docs/portfolio-banner.svg" alt="WaspFiber — Documentação de redes ópticas" width="100%"></p>
 
-![Tela do WaspFiber](docs/tela.png)
+![Status](https://img.shields.io/badge/status-beta-d97706)
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
+![FTTx](https://img.shields.io/badge/Redes-FTTx-0f766e)
+![Windows](https://img.shields.io/badge/Windows-0078D4)
+
+## Visão geral
+
+Ferramenta de engenharia e documentação de redes ópticas FTTx, com representação visual de equipamentos, rastreamento de fibras, estimativa de perdas ópticas e integração entre aplicativo desktop, servidor e Android.
+
+| Desafio operacional | Solução implementada |
+| --- | --- |
+| Documentação de fusões | Diagramas de cabos, fibras, DIOs, CTOs e splitters |
+| Rastreabilidade | Caminho da fibra, perdas em dB e potência estimada |
+| Capacidade da rede | Identificação de portas livres e pendências |
+| Trabalho em campo | Mapas, GPS e aplicativo Android |
+| Colaboração | Servidor central, histórico e sincronização |
+
+## Demonstração
+
+![Interface do WaspFiber](docs/tela.png)
+
+## Arquitetura em alto nível
+
+```mermaid
+flowchart LR
+    A[Desktop Python / Tkinter] <--> B[Servidor WaspFiber]
+    C[Android / Kotlin] <--> B
+    B --> D[Diagramas e histórico]
+    A --> E[Relatórios PDF, SVG e CSV]
+```
+
+**Competências demonstradas:** desenvolvimento desktop e mobile, modelagem de topologia óptica, geolocalização, integração cliente-servidor, exportação de relatórios e testes automatizados.
+
+**Explore:** [Manual e histórico](LEIA-ME.txt) · [Servidor](servidor/) · [Aplicativo Android](android/) · [Testes do modelo](teste_core.py)
+
+## Documentação técnica
+
+Diagramas de fusão e fibra óptica (FTTX) para Windows: um único `.exe`, sem instalação.
 
 ## O que faz
 
@@ -52,3 +88,7 @@ xvfb-run -a python teste_gui.py   # interface (Linux) ou: python teste_gui.py
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
 Versão atual: **B0.32** (beta).
+
+---
+
+[Portfólio profissional — Túlio Radamés](https://github.com/tulioradames)
