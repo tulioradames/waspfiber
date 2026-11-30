@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 private val VERDE = Color(0xFF5AD18A)
 private val AMBAR = Color(0xFFF2B84B)
@@ -104,7 +105,8 @@ private fun Bolinha(cor: Int?, tamanho: Int = 14) {
  *  fusoes. Grava no mesmo diagrama que o programa de PC abre. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
+fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
+               aoAbrirOutro: (ItemDiagrama) -> Unit, tratar: (ErroServidor) -> String) {
     val escopo = rememberCoroutineScope()
     val avisos = remember { SnackbarHostState() }
     var modelo by remember { mutableStateOf<Modelo?>(null) }
@@ -125,6 +127,13 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
     var novoModulo by remember { mutableStateOf(false) }
     var renomear by remember { mutableStateOf(false) }
     var excluir by remember { mutableStateOf(false) }
+    // cabos entre locais (B0.48)
+    var outros by remember { mutableStateOf<Map<String, JSONObject>>(emptyMap()) }  // diagramas ligados
+    var ligar by remember { mutableStateOf<String?>(null) }          // cabo: escolhendo o local
+    var locais by remember { mutableStateOf<List<ItemDiagrama>?>(null) }
+    var destino by remember { mutableStateOf<Triple<String, ItemDiagrama, Diagrama>?>(null) }  // escolhendo o cabo la
+    var rota by remember { mutableStateOf<RotaPendente?>(null) }
+    var desligar by remember { mutableStateOf<String?>(null) }
 
     fun avisar(t: String) { escopo.launch { avisos.showSnackbar(t) } }
     fun mudou() { rev++; alterado = true }
@@ -136,11 +145,84 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
                 val d = Api.abrir(cidade.id, item.id)
                 modelo = Modelo(d.conteudo); versao = d.versao; alterado = false; rev++
                 abertos.removeAll { modelo?.equipamento(it) == null }
+                // os locais ligados por cabo (pro sinal atravessar), em cadeia
+                val mapa = HashMap<String, JSONObject>()
+                val fila = ArrayDeque(Enlaces.ligados(d.conteudo))
+                while (fila.isNotEmpty() && mapa.size < Enlaces.MAX_DIAGRAMAS) {
+                    val did = fila.removeFirst()
+                    if (did == item.id || did in mapa) continue
+                    try {
+                        val o = Api.abrir(cidade.id, did)
+                        mapa[did] = o.conteudo
+                        fila.addAll(Enlaces.ligados(o.conteudo))
+                    } catch (e: ErroServidor) { if (e.status == 401) throw e }
+                }
+                outros = mapa
             } catch (e: ErroServidor) { erro = tratar(e) }
             carregando = false
         }
     }
     LaunchedEffect(item.id) { carregar() }
+
+    /** grava o enlace dos dois lados: primeiro o outro local, depois este */
+    fun aplicarEnlace(rp: RotaPendente, pontos: List<Pair<Double, Double>>, metros: Double) {
+        val m0 = modelo ?: return
+        val eq = m0.equipamento(rp.cabo) ?: return
+        val fibras = eq.modulos.firstOrNull()?.portas?.size ?: 0
+        salvando = true
+        escopo.launch {
+            try {
+                val dm = Modelo(rp.conteudoDestino)
+                val caboLa = rp.caboDestino ?: dm.adicionarEquipamento(Modelo.CABO, eq.nome, fibras,
+                    Enlaces.fibrasPorTubo(m0.json, rp.cabo)).id
+                val antigo = Enlaces.enlace(m0.json, rp.cabo)
+                val saidaAqui = antigo?.optString("saida")?.ifEmpty { null } ?: Enlaces.pontaDeSaida(m0, rp.cabo, "B")
+                val antigoLa = Enlaces.enlace(rp.conteudoDestino, caboLa)
+                val saidaLa = antigoLa?.optString("saida")?.ifEmpty { null } ?: Enlaces.pontaDeSaida(dm, caboLa, "A")
+                Enlaces.definir(rp.conteudoDestino, caboLa, JSONObject().put("diagrama", item.id).put("cabo", rp.cabo)
+                    .put("titulo", item.titulo).put("saida", saidaLa).put("saida_outro", saidaAqui)
+                    .put("rota", Enlaces.rotaJson(pontos.reversed())).put("metros", metros))
+                Api.salvar(cidade.id, rp.destino.id, rp.conteudoDestino, rp.versaoDestino)
+                Enlaces.definir(m0.json, rp.cabo, JSONObject().put("diagrama", rp.destino.id).put("cabo", caboLa)
+                    .put("titulo", rp.destino.titulo).put("saida", saidaAqui).put("saida_outro", saidaLa)
+                    .put("rota", Enlaces.rotaJson(pontos)).put("metros", metros))
+                outros = outros + (rp.destino.id to rp.conteudoDestino)
+                rev++
+                versao = Api.salvar(cidade.id, item.id, m0.json, versao)
+                alterado = false
+                avisar("Cabo ligado a ${rp.destino.titulo} (${formatarMetros(metros)})")
+            } catch (e: ErroServidor) {
+                avisar(if (e.status == 409) "Alguem salvou um dos locais agora. Abra de novo e repita." else tratar(e))
+            } catch (e: ErroModelo) { avisar(e.message ?: "Nao foi possivel") }
+            finally { salvando = false }
+        }
+    }
+
+    fun desfazerEnlace(cabo: String) {
+        val m0 = modelo ?: return
+        val enl = Enlaces.enlace(m0.json, cabo) ?: return
+        salvando = true
+        escopo.launch {
+            try {
+                val did = enl.optString("diagrama")
+                try {
+                    val d = Api.abrir(cidade.id, did)
+                    val outroCabo = enl.optString("cabo")
+                    if (Enlaces.enlace(d.conteudo, outroCabo)?.optString("diagrama") == item.id) {
+                        Enlaces.definir(d.conteudo, outroCabo, null)
+                        Api.salvar(cidade.id, did, d.conteudo, d.versao)
+                    }
+                } catch (e: ErroServidor) { if (e.status != 404) throw e }
+                Enlaces.definir(m0.json, cabo, null)
+                outros = outros - did
+                rev++
+                versao = Api.salvar(cidade.id, item.id, m0.json, versao)
+                alterado = false
+                avisar("Cabo desligado")
+            } catch (e: ErroServidor) { avisar(tratar(e)) }
+            finally { salvando = false }
+        }
+    }
 
     fun salvar(forcar: Boolean = false, depois: () -> Unit = {}) {
         val m = modelo ?: return
@@ -158,6 +240,13 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
         }
     }
 
+    fun abrirOutroLado(cabo: String) {
+        val m0 = modelo ?: return
+        val enl = Enlaces.enlace(m0.json, cabo) ?: return
+        val alvo = itemMinimo(enl.optString("diagrama"), enl.optString("titulo"))
+        if (alterado) salvar { aoAbrirOutro(alvo) } else aoAbrirOutro(alvo)
+    }
+
     BackHandler(enabled = origem != null || abertos.isNotEmpty() || alterado) {
         when {
             origem != null -> origem = null
@@ -168,6 +257,26 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
 
     val m = modelo
     val eqAberto = abertos.lastOrNull()?.let { id -> rev.let { m?.equipamento(id) } }
+    val comp = remember(rev, outros, m) { m?.let { Enlaces.composta(it.json, item.id, outros) } }
+
+    rota?.let { rp ->
+        val aqui = m?.let { coordenadaDoLocal(it.json) } ?: item.lat?.let { la -> item.lon?.let { la to it } }
+        val la = coordenadaDoLocal(rp.conteudoDestino) ?: rp.destino.lat?.let { a -> rp.destino.lon?.let { a to it } }
+        if (aqui == null || la == null) {
+            AlertDialog(onDismissRequest = { rota = null },
+                title = { Text("Falta a localizacao") },
+                text = { Text("Marque no mapa a localizacao de " + (if (aqui == null) item.titulo else rp.destino.titulo) +
+                              " antes de tracar o cabo.") },
+                confirmButton = { TextButton(onClick = { rota = null }) { Text("OK") } })
+        } else {
+            TelaRota(aqui, item.tipo.ifEmpty { m?.json?.optJSONObject("local")?.optString("tipo").orEmpty() }, item.titulo,
+                     la, rp.destino.tipo.ifEmpty { rp.conteudoDestino.optJSONObject("local")?.optString("tipo").orEmpty() },
+                     rp.destino.titulo, rp.inicial,
+                     aoConcluir = { pts, metros -> rota = null; aplicarEnlace(rp, pts, metros) },
+                     aoCancelar = { rota = null })
+            return
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -236,8 +345,31 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
                         avisar(if (n == 1) "Fusao criada" else "$n fusoes criadas")
                     } catch (e: ErroModelo) { avisar(e.message ?: "Nao foi possivel") }
                 }
-                eqAberto != null -> PortasDoEquipamento(m, eqAberto, rev) { p ->
-                    if (m.fusoesNa(p).isEmpty() && !m.ehAtivo(p.eq)) origem = p else portaAberta = p
+                eqAberto != null -> PortasDoEquipamento(m, eqAberto, rev, comp!!.calcularPotencias(), topo = if (eqAberto.tipo != Modelo.CABO) null else ({
+                    CartaoEnlace(Enlaces.enlace(m.json, eqAberto.id),
+                        aoLigar = {
+                            ligar = eqAberto.id; locais = null
+                            escopo.launch { try { locais = Api.diagramas(cidade.id) } catch (e: ErroServidor) { ligar = null; avisar(tratar(e)) } }
+                        },
+                        aoAbrir = { abrirOutroLado(eqAberto.id) },
+                        aoRota = {
+                            val enl = Enlaces.enlace(m.json, eqAberto.id)!!
+                            escopo.launch {
+                                try {
+                                    val did = enl.optString("diagrama")
+                                    val d = Api.abrir(cidade.id, did)
+                                    val dest = (try { Api.diagramas(cidade.id) } catch (e: ErroServidor) { emptyList() })
+                                        .firstOrNull { it.id == did } ?: itemMinimo(did, enl.optString("titulo"))
+                                    rota = RotaPendente(eqAberto.id, dest, d.conteudo, d.versao, enl.optString("cabo"), Enlaces.rota(enl))
+                                } catch (e: ErroServidor) { avisar(tratar(e)) }
+                            }
+                        },
+                        aoDesligar = { desligar = eqAberto.id })
+                })) { p ->
+                    val segue = Enlaces.pontasDeSaida(m)[p]
+                    if (segue != null && m.fusoesNa(p).isEmpty())
+                        avisar("Esta ponta segue no cabo ate $segue. Faca as fusoes na outra ponta.")
+                    else if (m.fusoesNa(p).isEmpty() && !m.ehAtivo(p.eq)) origem = p else portaAberta = p
                 }
                 else -> ListaEquipamentos(m, rev) { abertos.add(it) }
             }
@@ -245,7 +377,30 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit, tratar:
     }
 
     // ---------- dialogos ----------
-    caminho?.let { p -> if (m != null) DialogoCaminho(m, p, rev) { caminho = null } }
+    caminho?.let { p -> if (comp != null) DialogoCaminho(comp, p, rev) { caminho = null } }
+    ligar?.let { cabo ->
+        DialogoEscolherLocal(locais, item.id, aoFechar = { ligar = null }, aoEscolher = { dest ->
+            ligar = null
+            escopo.launch {
+                try { destino = Triple(cabo, dest, Api.abrir(cidade.id, dest.id)) } catch (e: ErroServidor) { avisar(tratar(e)) }
+            }
+        })
+    }
+    destino?.let { (cabo, dest, d) ->
+        val fibras = m?.equipamento(cabo)?.modulos?.firstOrNull()?.portas?.size ?: 0
+        DialogoEscolherCaboDestino(dest, d.conteudo, fibras, aoFechar = { destino = null }, aoEscolher = { caboLa ->
+            destino = null
+            rota = RotaPendente(cabo, dest, d.conteudo, d.versao, caboLa, emptyList())
+        })
+    }
+    desligar?.let { cabo ->
+        AlertDialog(onDismissRequest = { desligar = null },
+            title = { Text("Desligar o cabo?") },
+            text = { Text("A rota no mapa e a ligacao com o outro local saem. As fusoes de cada local continuam.") },
+            confirmButton = { TextButton(onClick = { desligar = null; desfazerEnlace(cabo) }) {
+                Text("Desligar", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { desligar = null }) { Text("Cancelar") } })
+    }
     portaAberta?.let { p ->
         if (m != null) DialogoPorta(m, p, rev,
             aoPotencia = { dbm, todas ->
@@ -345,7 +500,7 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(e.nome, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(when (e.tipo) {
-                            Modelo.CABO -> "$total fibras"
+                            Modelo.CABO -> "$total fibras" + (Enlaces.enlace(m.json, e.id)?.let { "  →  " + it.optString("titulo") } ?: "")
                             Modelo.DIO -> "$total portas"
                             Modelo.ACOMODADOR -> "${e.modulos.size} splitter(s)"
                             else -> "${e.modulos.size} modulo(s), $total portas"
@@ -361,10 +516,12 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
 
 // ---------------- portas de um equipamento ----------------
 @Composable
-private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, aoTocar: (Ponta) -> Unit) {
+private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Modelo.Potencias,
+                                topo: (@Composable () -> Unit)?, aoTocar: (Ponta) -> Unit) {
     val fusoes = remember(rev) { m.fusoes() }
-    val pot = remember(rev) { m.calcularPotencias() }
+    val saidas = remember(rev) { Enlaces.pontasDeSaida(m) }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (topo != null) item { topo() }
         if (pot.fontes.isEmpty()) item {
             Text(if (e.tipo in Modelo.ATIVOS) "Toque numa porta para informar a potencia de saida (dBm). " +
                      "O sinal segue por toda a rota deste diagrama."
@@ -399,7 +556,10 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, aoTocar
                         p.nomeCor?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     Column(Modifier.weight(1f)) {
-                        if (minhas.isEmpty()) Text("livre", color = VERDE, fontSize = 14.sp)
+                        val segue = saidas[p.ponta]
+                        if (minhas.isEmpty() && segue != null)
+                            Text("segue no cabo ate $segue", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                        else if (minhas.isEmpty()) Text("livre", color = VERDE, fontSize = 14.sp)
                         for (f in minhas) {
                             Text("→ " + m.nomePonta(m.outraPonta(f, p.ponta)), fontSize = 14.sp,
                                  maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -430,6 +590,7 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, aoTocar
 @Composable
 private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, aoEscolher: (Ponta, Int, String) -> Unit) {
     val eqs = remember(rev) { m.equipamentos() }
+    val saidas = remember(rev) { Enlaces.pontasDeSaida(m) }
     var eqId by remember { mutableStateOf<String?>(null) }
     var modId by remember { mutableStateOf<String?>(null) }
     var qtd by remember { mutableStateOf("1") }
@@ -476,7 +637,7 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, aoEscolher: (Pon
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                          verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (p in mod.portas) {
-                    val pode = p.ponta != origem && m.livre(p.ponta)
+                    val pode = p.ponta != origem && m.livre(p.ponta) && p.ponta !in saidas
                     Surface(onClick = { aoEscolher(p.ponta, qtd.toIntOrNull() ?: 1, rotulo.trim()) },
                             enabled = pode, shape = RoundedCornerShape(8.dp),
                             color = if (pode) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background,

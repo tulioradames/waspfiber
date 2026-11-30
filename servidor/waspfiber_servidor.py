@@ -56,7 +56,7 @@ import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSAO_SERVIDOR = "B0.45"
+VERSAO_SERVIDOR = "B0.48"
 EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
@@ -434,6 +434,14 @@ class Armazem:
                         equipamentos=len(dados.get("equipamentos") or []),
                         fusoes=len(dados.get("fusoes") or []),
                         alterado_por=meta.get("alterado_por", ""))
+            # B0.48: cabos ligados a outro local (pro mapa da cidade desenhar a rota)
+            cabos = []
+            for eq in dados.get("equipamentos") or []:
+                enl = eq.get("enlace") if isinstance(eq, dict) else None
+                if eq.get("tipo") == "CABO" and isinstance(enl, dict) and enl.get("diagrama"):
+                    cabos.append({"id": eq.get("id"), "nome": eq.get("nome"),
+                                  "fibras": eq.get("num_portas"), "enlace": enl})
+            item["cabos"] = cabos
             # B0.44: coordenada pro mapa da cidade
             try:
                 lat, lon = float(local.get("lat")), float(local.get("lon"))

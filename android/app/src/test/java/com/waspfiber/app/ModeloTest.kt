@@ -3,6 +3,7 @@ package com.waspfiber.app
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -55,6 +56,47 @@ class ModeloTest {
 
         // vai pro PC conferir (teste_modelo_android.py)
         File(System.getProperty("java.io.tmpdir"), "waspfiber_android_modelo.json").writeText(m.json.toString(1))
+    }
+
+    @Test
+    fun caboEntreLocais() {
+        val pop = novo()
+        pop.json.put("local", JSONObject().put("tipo", "POP").put("nome", "POP Centro"))
+        val olt = pop.adicionarEquipamento("OLT", "OLT", 0)
+        val pl = pop.adicionarPlaca(olt.id, "GPON-16")
+        val dio = pop.adicionarEquipamento(Modelo.DIO, "DIO", 12)
+        val cPop = pop.adicionarEquipamento(Modelo.CABO, "Cabo Rua A", 12)
+        pop.criarFusao(Ponta(olt.id, pl.id, 1), Ponta(dio.id, "F", 1))
+        pop.criarFusao(Ponta(dio.id, "T", 1), Ponta(cPop.id, "A", 1))
+        pop.definirPotencia(Ponta(olt.id, pl.id, 1), 5.0)
+        val cto = novo()
+        cto.json.put("local", JSONObject().put("tipo", "CTO").put("nome", "CTO Prata 01"))
+        val cCto = cto.adicionarEquipamento(Modelo.CABO, "Cabo Rua A", 12)
+        val aco = cto.adicionarEquipamento(Modelo.ACOMODADOR, "Acomodador", 0)
+        val sp = cto.adicionarSplitter(aco.id, "1x8 - CTO")
+        cto.criarFusao(Ponta(cCto.id, "B", 1), Ponta(aco.id, sp.id, 1))
+        assertEquals("B", Enlaces.pontaDeSaida(pop, cPop.id, "B"))
+        assertEquals("A", Enlaces.pontaDeSaida(cto, cCto.id, "B"))
+        val rota = listOf(-7.2245 to -35.8790, -7.2210 to -35.8830, -7.2170 to -35.8905)
+        val metros = Enlaces.distancia(rota)
+        Enlaces.definir(pop.json, cPop.id, JSONObject().put("diagrama", "cto-prata-01").put("cabo", cCto.id)
+            .put("titulo", "CTO Prata 01").put("saida", "B").put("saida_outro", "A")
+            .put("rota", Enlaces.rotaJson(rota)).put("metros", metros))
+        Enlaces.definir(cto.json, cCto.id, JSONObject().put("diagrama", "pop-centro").put("cabo", cPop.id)
+            .put("titulo", "POP Centro").put("saida", "A").put("saida_outro", "B")
+            .put("rota", Enlaces.rotaJson(rota.reversed())).put("metros", metros))
+        assertEquals(listOf("pop-centro"), Enlaces.ligados(cto.json))
+        val comp = Enlaces.composta(cto.json, "cto-prata-01", mapOf("pop-centro" to pop.json))
+        val pot = comp.calcularPotencias()
+        val esperado = 5.0 - 0.1 - 0.5 - 0.1 - Enlaces.perda(metros) - 0.1
+        assertEquals(esperado, pot.portas[Ponta(aco.id, sp.id, 1)]!!, 1e-9)
+        assertTrue(comp.equipamentos().any { it.nome.startsWith("POP Centro · ") })
+        // sem o outro lado carregado: so o local, sem sinal
+        assertTrue(Enlaces.composta(cto.json, "cto-prata-01", emptyMap()).calcularPotencias().fontes.isEmpty())
+        val saida = JSONObject()
+        for ((k, v) in pot.portas) saida.put("${k.eq}|${k.modulo}|${k.porta}", v)
+        File(System.getProperty("java.io.tmpdir"), "waspfiber_android_enlace.json").writeText(
+            JSONObject().put("pop", pop.json).put("cto", cto.json).put("portas", saida).put("metros", metros).toString(1))
     }
 
     @Test

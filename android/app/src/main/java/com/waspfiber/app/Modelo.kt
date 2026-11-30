@@ -414,6 +414,12 @@ class Modelo(val json: JSONObject) {
         var truncado = false
     }
 
+    /** enlaces entre locais (rede composta) levam a perda do cabo no campo "perda" */
+    private val perdaDaFusao: Map<String, Double>
+        get() = (0 until fus.length()).map { fus.getJSONObject(it) }
+            .filter { it.has("perda") && !it.isNull("perda") }
+            .associate { it.getString("id") to it.getDouble("perda") }
+
     private class Salto(val destino: Ponta, val via: String, val perda: Double, val rotulo: String,
                         val fusaoId: String?, val soFusao: String? = null)
 
@@ -423,7 +429,7 @@ class Modelo(val json: JSONObject) {
         for (f in fusoesNa(p)) {
             if (soFusao != null && f.id != soFusao) continue
             if (viaEntrada == "fusao") continue   // numa porta duplex, TX e RX sao caminhos diferentes
-            r += Salto(outraPonta(f, p), "fusao", PERDA_FUSAO_DB, f.rotulo, f.id)
+            r += Salto(outraPonta(f, p), "fusao", perdaDaFusao[f.id] ?: PERDA_FUSAO_DB, f.rotulo, f.id)
         }
         val e = eqJson(p.eq) ?: return r
         val tipo = e.optString("tipo")

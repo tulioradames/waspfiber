@@ -428,7 +428,8 @@ class MapaWidget(tk.Canvas):
 
     def __init__(self, pai, tema, largura=620, altura=440, ao_marcar=None,
                  baixador=None, fonte=None, centro=None, zoom=None, modo="marcar",
-                 ao_escolher=None, ao_abrir=None, icones=None, cores=None, **kw):
+                 ao_escolher=None, ao_abrir=None, icones=None, cores=None,
+                 ao_escolher_linha=None, **kw):
         self.tema = tema
         super().__init__(pai, width=largura, height=altura, bg=tema.get("fundo", "#1c1b19"),
                          highlightthickness=1, highlightbackground=tema.get("ui_borda", "#333"),
@@ -447,6 +448,10 @@ class MapaWidget(tk.Canvas):
         self.icones = icones or (lambda tipo: None)     # tipo -> PhotoImage branca
         self.cores = cores or {}                        # tipo -> cor do pino
         self.marcadores = []                  # [{id, lat, lon, tipo, titulo}]
+        # B0.48: cabos entre locais [{id, pontos: [(lat, lon)...], cor, largura, vertices}]
+        # e modo "rota": cada clique e um ponto da rota (ao_marcar), sem pino
+        self.linhas = []
+        self.ao_escolher_linha = ao_escolher_linha
         self.escolhido = None
         self._sobre = None
         self.baixador = baixador or baixar_tile
@@ -653,6 +658,14 @@ class MapaWidget(tk.Canvas):
                 achado = self.marcador_em(evento.x, evento.y)
                 if achado:
                     self.escolher(achado["id"], avisar=True)
+                else:
+                    linha = self.linha_em(evento.x, evento.y)
+                    if linha and self.ao_escolher_linha:
+                        self.ao_escolher_linha(linha["id"], evento.x_root, evento.y_root)
+            elif self.modo == "rota":
+                lat, lon = self.ponto_da_tela(evento.x, evento.y)
+                if self.ao_marcar:
+                    self.ao_marcar(round(lat, 7), round(lon, 7))
             else:
                 lat, lon = self.ponto_da_tela(evento.x, evento.y)
                 self.marcar(round(lat, 7), round(lon, 7), avisar=True)
@@ -668,6 +681,23 @@ class MapaWidget(tk.Canvas):
         if enquadrar:
             self.enquadrar()
         self.redesenhar()
+
+    def definir_linhas(self, linhas):
+        self.linhas = [l for l in linhas if len(l.get("pontos") or []) >= 2]
+        self.redesenhar()
+
+    def linha_em(self, x, y, tolerancia=7.0):
+        """O cabo (linha) mais perto do mouse, ate `tolerancia` pixels."""
+        melhor, dist = None, tolerancia ** 2
+        for l in self.linhas:
+            pts = [self.tela_do_ponto(la, lo) for la, lo in l["pontos"]]
+            for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+                dx, dy = x2 - x1, y2 - y1
+                t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)))
+                d = (x1 + t * dx - x) ** 2 + (y1 + t * dy - y) ** 2
+                if d <= dist:
+                    melhor, dist = l, d
+        return melhor
 
     def enquadrar(self, margem=90):
         """Zoom e centro pra caber todos os equipamentos na tela."""
@@ -811,14 +841,25 @@ class MapaWidget(tk.Canvas):
         # baixa primeiro o que esta no meio da tela
         self._pedir_tiles([c for _, c in sorted(faltando)])
 
-        if self.modo == "ver":
+        for l in self.linhas if self.modo in ("ver", "rota") else ():
+            pts = [self.tela_do_ponto(la, lo) for la, lo in l["pontos"]]
+            plano = [c for p in pts for c in p]
+            self.create_line(*plano, fill="#0b0f14", width=l.get("largura", 4) + 3,
+                             capstyle="round", joinstyle="round")
+            self.create_line(*plano, fill=l.get("cor", t.get("ui_acento", "#4dd0e1")),
+                             width=l.get("largura", 4), capstyle="round", joinstyle="round")
+            if l.get("vertices"):
+                for px, py in pts[1:-1]:
+                    self.create_oval(px - 5, py - 5, px + 5, py + 5, fill="#0e1115",
+                                     outline=l.get("cor", "#4dd0e1"), width=2)
+        if self.modo in ("ver", "rota"):
             # os equipamentos da cidade; o escolhido por cima de todos
             for m in sorted(self.marcadores, key=lambda m: (m["id"] == self.escolhido,
                                                              m["id"] == self._sobre)):
                 self._desenhar_marcador(m, w, h)
         if self.marcador:
             self._desenhar_pino(*self.tela_do_ponto(*self.marcador))
-        if self.modo != "ver":
+        if self.modo == "marcar":
             # mira no centro, discreta
             self.create_line(w / 2 - 6, h / 2, w / 2 + 6, h / 2, fill="#ffffff", width=1)
             self.create_line(w / 2, h / 2 - 6, w / 2, h / 2 + 6, fill="#ffffff", width=1)

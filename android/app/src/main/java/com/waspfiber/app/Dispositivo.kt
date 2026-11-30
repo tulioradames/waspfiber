@@ -145,4 +145,17 @@ object Tipos {
         }
         return bmp
     }
+
+    /** ponto da rota do cabo (poste / esquina) */
+    fun ponto(ctx: Context): Bitmap {
+        val d = ctx.resources.displayMetrics.density
+        val lado = (16 * d).toInt()
+        val bmp = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
+        tinta.color = 0xFF0E1115.toInt(); c.drawCircle(lado / 2f, lado / 2f, lado / 2f - d, tinta)
+        tinta.style = Paint.Style.STROKE; tinta.strokeWidth = 3f * d; tinta.color = COR_DESTAQUE
+        c.drawCircle(lado / 2f, lado / 2f, lado / 2f - 2.5f * d, tinta)
+        return bmp
+    }
 }

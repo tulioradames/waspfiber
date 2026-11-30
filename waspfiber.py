@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.47"
+VERSAO = "B0.48"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -218,6 +218,9 @@ class Equipamento:
         self.tipo = tipo
         self.num_portas = num_portas if tipo in TIPOS_COM_LADOS else 0
         self.fibras_por_tubo = FIBRAS_POR_TUBO_PADRAO
+        # B0.48: cabo que continua em outro local (outro diagrama da cidade):
+        # {"diagrama", "cabo", "titulo", "saida", "saida_outro", "rota": [[lat, lon]...], "metros"}
+        self.enlace = None
         self.modulos = {}
         self._contador_modulo = 0
         self.ordem = ordem
@@ -322,6 +325,8 @@ class Equipamento:
             d["num_portas"] = self.num_portas
             if self.is_cabo():
                 d["fibras_por_tubo"] = self.fibras_por_tubo
+                if self.enlace:
+                    d["enlace"] = self.enlace
             else:
                 # so o que foge do padrao (duplex, outro conector)
                 especiais = {}
@@ -346,6 +351,8 @@ class Equipamento:
         eq.pos_x = d.get("pos_x") or 0.0
         eq.pos_y = d.get("pos_y") or 0.0
         eq.fibras_por_tubo = d.get("fibras_por_tubo") or FIBRAS_POR_TUBO_PADRAO
+        enl = d.get("enlace")
+        eq.enlace = dict(enl) if isinstance(enl, dict) and enl.get("diagrama") and eq.is_cabo() else None
         eq.orientacao = d.get("orientacao") or orientacao_padrao(eq.tipo)
         for md in ([] if eq.tem_lados() else d.get("modulos", [])):
             m = Modulo.from_dict(md)
@@ -370,6 +377,7 @@ class Fusao:
         self.eq_a, self.modulo_a, self.porta_a = eq_a, modulo_a, porta_a
         self.eq_b, self.modulo_b, self.porta_b = eq_b, modulo_b, porta_b
         self.rotulo = rotulo
+        self.perda = None      # B0.48: enlace entre locais = perda do cabo (metragem)
 
     def pontas(self):
         return ((self.eq_a, self.modulo_a, self.porta_a),
@@ -1258,7 +1266,8 @@ def _saltos_da_porta(rede, chave, via_entrada=None, chegou_por=None, so_fusao=No
             # caminho (TX x RX) - o sinal nao pula de uma pra outra
             continue
         saltos.append({"destino": f.outra_ponta(*chave), "via": "fusao",
-                       "perda": PERDA_FUSAO_DB, "rotulo": f.rotulo,
+                       "perda": PERDA_FUSAO_DB if f.perda is None else f.perda,
+                       "rotulo": f.rotulo,
                        "fusao_id": f.id})
     eq = rede.equipamentos.get(eq_id)
     if eq is not None and eq.tem_lados():
@@ -1372,6 +1381,105 @@ def calcular_potencias(rede):
                             fusoes[fid] = dbm
                     pilha.extend(no["filhos"])
     return {"portas": portas, "fusoes": fusoes, "fontes": fontes}
+
+
+# ============================================================================
+#  CABOS ENTRE LOCAIS (B0.48) - um cabo que sai de um diagrama e chega em outro
+# ============================================================================
+
+PERDA_CABO_DB_KM = 0.35          # fibra monomodo em 1490/1550 nm (referencia)
+MAX_DIAGRAMAS_COMPOSTA = 40
+
+
+def perda_do_enlace(metros):
+    return max(0.0, float(metros or 0)) * PERDA_CABO_DB_KM / 1000.0
+
+
+def distancia_rota(pontos):
+    """Metros ao longo dos pontos [[lat, lon], ...] (haversine)."""
+    import math
+    total = 0.0
+    for (la1, lo1), (la2, lo2) in zip(pontos, pontos[1:]):
+        f1, f2 = math.radians(la1), math.radians(la2)
+        df, dl = f2 - f1, math.radians(lo2 - lo1)
+        a = math.sin(df / 2) ** 2 + math.cos(f1) * math.cos(f2) * math.sin(dl / 2) ** 2
+        total += 2 * 6371000.0 * math.asin(min(1.0, math.sqrt(a)))
+    return total
+
+
+def montar_rede_composta(conteudo_atual, did_atual, carregar, max_diagramas=MAX_DIAGRAMAS_COMPOSTA):
+    """Junta o diagrama aberto com os que estao ligados a ele por cabos (e os
+    ligados a esses...), pra o sinal e o rastreio atravessarem de um local pro
+    outro. carregar(did) -> conteudo (dict) ou None.
+
+    Os equipamentos do diagrama aberto ficam com o id de sempre; os dos outros
+    ganham o prefixo "<diagrama>::" e o nome "<local> · <nome>". Cada cabo
+    ligado vira, fibra a fibra, uma ligacao da ponta de saida de um lado com a
+    ponta de saida do outro, com a perda da metragem.
+    Devolve (rede, {did: titulo})."""
+    conteudos = {did_atual: conteudo_atual}
+    fila = [did_atual]
+    while fila and len(conteudos) < max_diagramas:
+        did = fila.pop(0)
+        for eq in conteudos[did].get("equipamentos") or []:
+            enl = eq.get("enlace") if isinstance(eq, dict) else None
+            outro = enl.get("diagrama") if isinstance(enl, dict) else None
+            if outro and outro not in conteudos and len(conteudos) < max_diagramas:
+                try:
+                    c = carregar(outro)
+                except Exception:
+                    c = None
+                if isinstance(c, dict):
+                    conteudos[outro] = c
+                    fila.append(outro)
+    r = Rede()
+    r.local = mapa.normalizar_local(conteudo_atual.get("local"))
+    titulos = {}
+
+    def novo_id(did, eid):
+        return eid if did == did_atual else "%s::%s" % (did, eid)
+
+    for did, c in conteudos.items():
+        titulo = str((c.get("local") or {}).get("nome") or did)
+        titulos[did] = titulo
+        sub = Rede.from_dict(c)
+        for eq in sub.equipamentos.values():
+            d = eq.to_dict()
+            d["id"] = novo_id(did, eq.id)
+            if did != did_atual:
+                d["nome"] = "%s · %s" % (titulo, eq.nome)
+            novo = Equipamento.from_dict(d)
+            r.equipamentos[novo.id] = novo
+        for f in sub.fusoes.values():
+            fid = f.id if did == did_atual else "%s::%s" % (did, f.id)
+            nf = Fusao(fid, novo_id(did, f.eq_a), f.modulo_a, f.porta_a,
+                       novo_id(did, f.eq_b), f.modulo_b, f.porta_b, f.rotulo)
+            r.fusoes[fid] = nf
+    feitos = set()
+    for did, c in conteudos.items():
+        for eq in c.get("equipamentos") or []:
+            enl = eq.get("enlace") if isinstance(eq, dict) else None
+            if not isinstance(enl, dict) or enl.get("diagrama") not in conteudos:
+                continue
+            a = novo_id(did, eq.get("id"))
+            b = novo_id(enl["diagrama"], enl.get("cabo"))
+            if a not in r.equipamentos or b not in r.equipamentos or a == b:
+                continue
+            chave = tuple(sorted((a, b)))
+            if chave in feitos:
+                continue
+            feitos.add(chave)
+            ea, eb = r.equipamentos[a], r.equipamentos[b]
+            sa = enl.get("saida") if enl.get("saida") in ("A", "B") else "B"
+            sb = enl.get("saida_outro") if enl.get("saida_outro") in ("A", "B") else "A"
+            metros = float(enl.get("metros") or 0)
+            for n in range(1, min(ea.num_portas, eb.num_portas) + 1):
+                f = Fusao("ENL::%s::%s::%d" % (a, b, n), a, sa, n, b, sb, n,
+                          "cabo ate %s (%.0f m)" % (titulos.get(enl["diagrama"], ""), metros))
+                f.perda = perda_do_enlace(metros)
+                r.fusoes[f.id] = f
+    r.reindexar()
+    return r, titulos
 
 
 def formatar_dbm(dbm):
@@ -2219,6 +2327,10 @@ def _subtitulo(rede, eq):
     if eq.is_dio():
         return "%d PORTAS" % eq.num_portas
     if eq.is_cabo():
+        if eq.enlace:
+            m = float(eq.enlace.get("metros") or 0)
+            return "%dFO  ->  %s (%s)" % (eq.num_portas, eq.enlace.get("titulo") or eq.enlace.get("diagrama"),
+                                          ("%.2f km" % (m / 1000)).replace(".", ",") if m >= 1000 else "%.0f m" % m)
         return "%dFO" % eq.num_portas
     if eq.tipo == TIPO_ACOMODADOR:
         return "ACOMODADOR  ·  %d SPLITTER%s" % (len(eq.modulos), "" if len(eq.modulos) == 1 else "S")
@@ -2910,6 +3022,95 @@ class DialogoBase(simpledialog.Dialog):
         self.bind("<Return>", self.ok)
         self.bind("<Escape>", self.cancel)
         caixa.pack()
+
+
+class DialogEscolherLista(DialogoBase):
+    """Escolher um item de uma lista (B0.48). resultado = valor escolhido."""
+
+    def __init__(self, parent, titulo, pergunta, opcoes):
+        self.pergunta, self.opcoes, self.resultado = pergunta, list(opcoes), None
+        super().__init__(parent, titulo)
+
+    def body(self, master):
+        ttk.Label(master, text=self.pergunta, wraplength=420).pack(anchor="w", pady=(0, 6))
+        self.lista = tk.Listbox(master, width=56, height=min(14, max(4, len(self.opcoes))),
+                                bg=TEMA["ui_campo"], fg=TEMA["ui_texto"], highlightthickness=0,
+                                selectbackground=TEMA["ui_acento"], selectforeground="#0b2529",
+                                activestyle="none", borderwidth=0)
+        for _, texto in self.opcoes:
+            self.lista.insert(tk.END, texto)
+        if self.opcoes:
+            self.lista.selection_set(0)
+        self.lista.pack(fill="both", expand=True)
+        self.lista.bind("<Double-Button-1>", lambda e: self.ok())
+        return self.lista
+
+    def validate(self):
+        return bool(self.lista.curselection())
+
+    def apply(self):
+        self.resultado = self.opcoes[self.lista.curselection()[0]][0]
+
+
+class DialogRotaCabo(DialogoBase):
+    """Tracar o cabo no mapa (B0.48): comeca num local, cada clique e um poste
+    ou esquina e termina no outro local. resultado = (pontos, metros)."""
+
+    def __init__(self, parent, origem, destino, inicial=None):
+        self.origem, self.destino = origem, destino
+        ini = [tuple(p) for p in (inicial or [])]
+        self.meio = ini[1:-1] if len(ini) > 2 else []
+        self.resultado = None
+        super().__init__(parent, "Rota do cabo: %s -> %s" % (origem["titulo"], destino["titulo"]))
+
+    def body(self, master):
+        ttk.Label(master, text="Clique nos postes / esquinas por onde o cabo passa, na ordem, de %s ate %s. "
+                               "Arrastar move o mapa; a roda do mouse da zoom."
+                               % (self.origem["titulo"], self.destino["titulo"]),
+                  wraplength=760).pack(anchor="w", pady=(0, 6))
+        self._icones = {tipo: nix_ui.icone(nome, "branco", 14) for tipo, nome in ICONE_LOCAL.items()}
+        self.mapa = mapa.MapaWidget(master, TEMA, largura=780, altura=480, modo="rota",
+                                    ao_marcar=self._ponto, icones=self._icones.get, cores=COR_LOCAL,
+                                    centro=(self.origem["lat"], self.origem["lon"]))
+        self.mapa.pack(fill="both", expand=True)
+        self.mapa.definir_marcadores([dict(self.origem, id="origem"), dict(self.destino, id="destino")])
+        barra = ttk.Frame(master)
+        barra.pack(fill="x", pady=(6, 0))
+        self.lbl = ttk.Label(barra, text="")
+        self.lbl.pack(side="left")
+        ttk.Button(barra, text="Limpar", command=self._limpar).pack(side="right", padx=4)
+        ttk.Button(barra, text="Desfazer ponto", command=self._desfazer).pack(side="right", padx=4)
+        self._atualizar()
+        return self.mapa
+
+    def _pontos(self):
+        return [(self.origem["lat"], self.origem["lon"])] + list(self.meio) + \
+               [(self.destino["lat"], self.destino["lon"])]
+
+    def _atualizar(self):
+        pts = self._pontos()
+        metros = distancia_rota(pts)
+        self.mapa.definir_linhas([{"id": "rota", "pontos": pts, "largura": 4, "vertices": True}])
+        self.lbl.config(text=("%s  |  %d ponto(s)  |  perda do cabo %.2f dB"
+                              % (("%.2f km" % (metros / 1000)) if metros >= 1000 else "%.0f m" % metros,
+                                 len(self.meio), perda_do_enlace(metros))).replace(".", ","))
+
+    def _ponto(self, lat, lon):
+        self.meio.append((lat, lon))
+        self._atualizar()
+
+    def _desfazer(self):
+        if self.meio:
+            self.meio.pop()
+            self._atualizar()
+
+    def _limpar(self):
+        self.meio = []
+        self._atualizar()
+
+    def apply(self):
+        pts = self._pontos()
+        self.resultado = ([list(p) for p in pts], distancia_rota(pts))
 
 
 class DialogTexto(DialogoBase):
@@ -4007,8 +4208,8 @@ class DialogRastreio(DialogoBase):
         self.texto.configure(state="disabled")
 
         pior = max((p["perda_acum"] for p in pontas), default=0.0)
-        aviso = ("Nao inclui a atenuacao do cabo (0,35 dB/km tipico): este cadastro nao "
-                 "guarda a metragem da rota. Perdas usadas: fusao %.1f dB, splitter %s."
+        aviso = ("Cabo ligado a outro local: entra a metragem da rota (%.2f dB/km). Cabo so "
+                 "deste local: sem metragem. Perdas usadas: fusao %%.1f dB, splitter %%s." % PERDA_CABO_DB_KM
                  % (PERDA_FUSAO_DB,
                     ", ".join("%s=%.1f" % (k, v) for k, v in PERDA_SPLITTER_DB.items())))
         self.resumo.config(text="%d ponta(s) final(is) | pior perda: %.2f dB\n%s"
@@ -4990,7 +5191,8 @@ class TelaInicio(tk.Frame):
             self.area, t, largura=500, altura=380, modo="ver",
             ao_escolher=self._escolheu_no_mapa,
             ao_abrir=lambda did: self.app.abrir_diagrama(self.cidade, did),
-            icones=self._icones_mapa.get, cores=COR_LOCAL)
+            icones=self._icones_mapa.get, cores=COR_LOCAL,
+            ao_escolher_linha=self._escolheu_cabo)
         self.mapa_cidade.pack(side="left", fill="both", expand=True)
         self._mostrar_fonte_mapa()
 
@@ -5327,10 +5529,40 @@ class TelaInicio(tk.Frame):
             self.listar_diagramas()
 
     # ---------------- mapa da cidade (B0.44) ----------------
+    def _escolheu_cabo(self, lid, x, y):
+        info = getattr(self, "_cabos_mapa", {}).get(lid)
+        if not info:
+            return
+        da, ta, db, tb, cabo, enl = info
+        m = float(enl.get("metros") or 0)
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="%s  -  %s fibras  -  %s" % (cabo.get("nome"), cabo.get("fibras"),
+                                                             ("%.2f km" % (m / 1000)) if m >= 1000 else "%.0f m" % m),
+                         state="disabled")
+        menu.add_separator()
+        menu.add_command(label="Abrir %s" % ta, command=lambda: self.app.abrir_diagrama(self.cidade, da))
+        menu.add_command(label="Abrir %s" % tb, command=lambda: self.app.abrir_diagrama(self.cidade, db))
+        menu.tk_popup(x, y)
+
     def _atualizar_mapa(self, itens):
         marcadores = [{"id": i["id"], "lat": i.get("lat"), "lon": i.get("lon"),
                        "tipo": i["tipo"], "titulo": i["titulo"]} for i in itens]
         self.mapa_cidade.definir_marcadores(marcadores)
+        # B0.48: os cabos entre locais (cada um uma vez)
+        self._cabos_mapa, feitos, linhas = {}, set(), []
+        titulos = {i["id"]: i["titulo"] for i in itens}
+        for i in itens:
+            for c in i.get("cabos") or []:
+                enl = c.get("enlace") or {}
+                chave = tuple(sorted(((i["id"], c.get("id")), (enl.get("diagrama"), enl.get("cabo")))))
+                if chave in feitos or len(enl.get("rota") or []) < 2:
+                    continue
+                feitos.add(chave)
+                lid = "%s|%s" % (i["id"], c.get("id"))
+                self._cabos_mapa[lid] = (i["id"], i["titulo"], enl.get("diagrama"),
+                                         titulos.get(enl.get("diagrama")) or enl.get("titulo"), c, enl)
+                linhas.append({"id": lid, "pontos": [tuple(p) for p in enl["rota"]], "largura": 4})
+        self.mapa_cidade.definir_linhas(linhas)
         if self.mapa_cidade.marcadores:
             self.mapa_cidade.aviso = ""
             return
@@ -6270,8 +6502,13 @@ class App(tk.Tk):
         se nenhuma porta de OLT tem potencia informada)."""
         if not self.mostrar_potencia:
             return None
-        calc = calcular_potencias(self.rede)
-        return calc if calc["fontes"] else None
+        calc = calcular_potencias(self._rede_para_sinal())
+        if not calc["fontes"]:
+            return None
+        # B0.48: o que veio de outro local (pelo cabo) nao e desenhado aqui
+        return {"portas": {k: v for k, v in calc["portas"].items() if "::" not in k[0]},
+                "fusoes": {k: v for k, v in calc["fusoes"].items() if "::" not in k},
+                "fontes": calc["fontes"]}
 
     def atualizar_tudo(self, centralizar=False):
         self.cena = montar_cena(self.rede, self.porta_selecionada,
@@ -6656,6 +6893,7 @@ class App(tk.Tk):
         self.rede = Rede.from_dict(conteudo)
         self.caminho_atual = None
         self.documento = {"cidade": cidade, "id": diagrama_id, "versao": versao}
+        self._ligados = {}
         self.porta_selecionada = None
         self.destaque = set()
         self._historico.clear()
@@ -7230,7 +7468,7 @@ class App(tk.Tk):
         self.botao_potencia.variante = "acento" if self.mostrar_potencia else "normal"
         self.botao_potencia._sair()
         self.atualizar_tudo()
-        if self.mostrar_potencia and not calcular_potencias(self.rede)["fontes"]:
+        if self.mostrar_potencia and not calcular_potencias(self._rede_para_sinal())["fontes"]:
             self.status.config(text="Nenhuma porta de OLT tem potencia: clique com o botao "
                                     "direito numa porta da OLT > Potencia de saida.")
         else:
@@ -7411,6 +7649,15 @@ class App(tk.Tk):
         if not eq.tem_lados():
             itens.append(("box", "Novo modulo", "", em(self.acao_novo_modulo)))
         itens.append(("copy", "Duplicar", "Ctrl+D", em(self.acao_duplicar_equipamento)))
+        if eq.is_cabo():
+            if eq.enlace:
+                outro = eq.enlace.get("titulo") or eq.enlace.get("diagrama")
+                itens += [None,
+                          ("external-link", "Abrir %s" % outro, "", lambda: self.acao_abrir_outro_lado(eq_id)),
+                          ("route", "Refazer a rota no mapa...", "", lambda: self.acao_rota_cabo(eq_id)),
+                          ("x", "Desligar de %s" % outro, "", lambda: self.acao_desligar_cabo(eq_id))]
+            else:
+                itens.append(("cable", "Ligar a outro local...", "", lambda: self.acao_ligar_cabo(eq_id)))
         if eq.tipo == "OLT":
             itens.append(("activity", "Potencia em todas as portas PON...", "",
                           lambda: self.acao_potencia_olt(eq_id)))
@@ -7550,7 +7797,175 @@ class App(tk.Tk):
         self._rastrear_chave(chave)
 
     def _rastrear_chave(self, chave):
-        DialogRastreio(self, self.rede, chave, self._aplicar_destaque)
+        DialogRastreio(self, self._rede_para_sinal(), chave, self._aplicar_destaque)
+
+    # ---------------- cabos entre locais (B0.48) ----------------
+    def _carregar_ligado(self, did):
+        cache = getattr(self, "_ligados", None)
+        if not isinstance(cache, dict):
+            cache = self._ligados = {}
+        if did not in cache:
+            try:
+                cache[did] = self.conexao.abrir(self.documento["cidade"]["id"], did)["conteudo"] \
+                    if self.conexao and self.documento else None
+            except nuvem.ErroServidor:
+                cache[did] = None
+        return cache[did]
+
+    def _rede_para_sinal(self):
+        """A rede deste diagrama junto com os locais ligados por cabo (pro sinal
+        e o rastreio atravessarem). Sem cabo ligado: so este diagrama."""
+        if not getattr(self, "documento", None) or not self.conexao or \
+                not any(e.enlace for e in self.rede.equipamentos.values()):
+            return self.rede
+        comp, _ = montar_rede_composta(self.rede.to_dict(), self.documento["id"], self._carregar_ligado)
+        return comp
+
+    def _pode_ligar(self, titulo):
+        if not self.documento or not self.conexao:
+            messagebox.showinfo(titulo, "Abra o diagrama de uma cidade (no servidor) para ligar "
+                                        "cabos entre locais.")
+            return False
+        return True
+
+    @staticmethod
+    def _ponta_livre(rede, eq_id, preferida):
+        usa = {lado: len([f for f in rede.fusoes.values()
+                          if (f.eq_a == eq_id and f.modulo_a == lado) or (f.eq_b == eq_id and f.modulo_b == lado)])
+               for lado in ("A", "B")}
+        if usa["A"] == 0 and usa["B"] > 0:
+            return "A"
+        if usa["B"] == 0 and usa["A"] > 0:
+            return "B"
+        return preferida
+
+    def acao_ligar_cabo(self, eq_id):
+        if not self._pode_ligar("Ligar a outro local"):
+            return
+        eq = self.rede.equipamentos[eq_id]
+        cid = self.documento["cidade"]["id"]
+        try:
+            itens = [i for i in self.conexao.diagramas(cid) if i["id"] != self.documento["id"]]
+        except nuvem.ErroServidor as erro:
+            self._erro_servidor(erro, "Ligar a outro local")
+            return
+        if not itens:
+            messagebox.showinfo("Ligar a outro local", "Nao ha outro local nesta cidade.")
+            return
+        d = DialogEscolherLista(self, "Ligar a outro local", "%s vai para qual local?" % eq.nome,
+                                [(i["id"], "%-4s %s%s" % (i.get("tipo") or "", i["titulo"],
+                                                          "" if i.get("lat") is not None else "   (sem localizacao)"))
+                                 for i in itens])
+        if not d.resultado:
+            return
+        destino = next(i for i in itens if i["id"] == d.resultado)
+        try:
+            dados = self.conexao.abrir(cid, destino["id"])
+        except nuvem.ErroServidor as erro:
+            self._erro_servidor(erro, "Ligar a outro local")
+            return
+        outra = Rede.from_dict(dados["conteudo"])
+        cands = [e for e in outra.equipamentos.values()
+                 if e.is_cabo() and e.num_portas == eq.num_portas and not e.enlace]
+        opcoes = [(e.id, "E este: %s" % e.nome) for e in cands] + \
+                 [("__novo__", "Criar o cabo la (%d fibras)" % eq.num_portas)]
+        d2 = DialogEscolherLista(self, "Cabo em %s" % destino["titulo"],
+                                 "E o mesmo cabo de %d fibras. Ja existe la?" % eq.num_portas, opcoes)
+        if not d2.resultado:
+            return
+        self._tracar_e_ligar(eq, destino, dados, outra,
+                             None if d2.resultado == "__novo__" else d2.resultado, [])
+
+    def _tracar_e_ligar(self, eq, destino, dados, outra, cabo_la, inicial):
+        aqui, la = self.rede.local, outra.local
+        if aqui.get("lat") is None or la.get("lat") is None:
+            messagebox.showwarning("Falta a localizacao",
+                                   "Marque no mapa a localizacao de %s antes de tracar o cabo."
+                                   % ((aqui.get("nome") or "este local") if aqui.get("lat") is None
+                                      else destino.get("titulo")))
+            return
+        d = DialogRotaCabo(self, {"lat": aqui["lat"], "lon": aqui["lon"], "tipo": aqui.get("tipo"),
+                                  "titulo": aqui.get("nome") or "Este local"},
+                           {"lat": la["lat"], "lon": la["lon"], "tipo": la.get("tipo"),
+                            "titulo": la.get("nome") or destino.get("titulo")}, inicial)
+        if not d.resultado:
+            return
+        pontos, metros = d.resultado
+        cid = self.documento["cidade"]["id"]
+        if cabo_la is None or cabo_la not in outra.equipamentos:
+            cabo_la = outra.add_equipamento(eq.nome, TIPO_CABO, eq.num_portas,
+                                            fibras_por_tubo=eq.fibras_por_tubo).id
+        cl = outra.equipamentos[cabo_la]
+        saida_aqui = (eq.enlace or {}).get("saida") or self._ponta_livre(self.rede, eq.id, "B")
+        saida_la = (cl.enlace or {}).get("saida") or self._ponta_livre(outra, cabo_la, "A")
+        titulo_aqui = self.rede.local.get("nome") or self.documento["id"]
+        cl.enlace = {"diagrama": self.documento["id"], "cabo": eq.id, "titulo": titulo_aqui,
+                     "saida": saida_la, "saida_outro": saida_aqui,
+                     "rota": [list(p) for p in reversed(pontos)], "metros": metros}
+        try:
+            self.conexao.salvar(cid, destino["id"], outra.to_dict(), dados["versao"])
+        except nuvem.ErroServidor as erro:
+            if erro.status == 409:
+                messagebox.showwarning("Ligar a outro local", "Alguem acabou de salvar %s. Tente de novo."
+                                       % destino.get("titulo"))
+            else:
+                self._erro_servidor(erro, "Ligar a outro local")
+            return
+        self._snapshot()
+        eq.enlace = {"diagrama": destino["id"], "cabo": cabo_la,
+                     "titulo": la.get("nome") or destino.get("titulo"), "saida": saida_aqui,
+                     "saida_outro": saida_la, "rota": pontos, "metros": metros}
+        self._ligados = {}
+        self._marcar_alterado()
+        self.acao_salvar()
+        self.atualizar_tudo()
+        self.status.config(text="%s ligado a %s (%.0f m, perda %.2f dB)."
+                                % (eq.nome, eq.enlace["titulo"], metros, perda_do_enlace(metros)))
+
+    def acao_rota_cabo(self, eq_id):
+        eq = self.rede.equipamentos[eq_id]
+        if not eq.enlace or not self._pode_ligar("Rota do cabo"):
+            return
+        try:
+            dados = self.conexao.abrir(self.documento["cidade"]["id"], eq.enlace["diagrama"])
+        except nuvem.ErroServidor as erro:
+            self._erro_servidor(erro, "Rota do cabo")
+            return
+        outra = Rede.from_dict(dados["conteudo"])
+        destino = {"id": eq.enlace["diagrama"], "titulo": eq.enlace.get("titulo")}
+        self._tracar_e_ligar(eq, destino, dados, outra, eq.enlace.get("cabo"), eq.enlace.get("rota") or [])
+
+    def acao_desligar_cabo(self, eq_id):
+        eq = self.rede.equipamentos[eq_id]
+        if not eq.enlace or not self._pode_ligar("Desligar o cabo"):
+            return
+        titulo = eq.enlace.get("titulo") or eq.enlace.get("diagrama")
+        if not messagebox.askyesno("Desligar o cabo", "Desligar %s de %s?\n\nA rota no mapa e a ligacao "
+                                   "saem; as fusoes de cada local continuam." % (eq.nome, titulo)):
+            return
+        cid = self.documento["cidade"]["id"]
+        try:
+            dados = self.conexao.abrir(cid, eq.enlace["diagrama"])
+            outra = Rede.from_dict(dados["conteudo"])
+            cl = outra.equipamentos.get(eq.enlace.get("cabo"))
+            if cl is not None and cl.enlace and cl.enlace.get("diagrama") == self.documento["id"]:
+                cl.enlace = None
+                self.conexao.salvar(cid, eq.enlace["diagrama"], outra.to_dict(), dados["versao"])
+        except nuvem.ErroServidor as erro:
+            if erro.status != 404:
+                self._erro_servidor(erro, "Desligar o cabo")
+                return
+        self._snapshot()
+        eq.enlace = None
+        self._ligados = {}
+        self._marcar_alterado()
+        self.acao_salvar()
+        self.atualizar_tudo()
+
+    def acao_abrir_outro_lado(self, eq_id):
+        eq = self.rede.equipamentos[eq_id]
+        if eq.enlace and self.documento:
+            self.abrir_diagrama(self.documento["cidade"], eq.enlace["diagrama"])
 
     def _aplicar_destaque(self, fusoes):
         self.destaque = set(fusoes or ())

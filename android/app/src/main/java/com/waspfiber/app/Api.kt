@@ -27,7 +27,14 @@ data class ItemDiagrama(
     val id: String, val titulo: String, val tipo: String, val endereco: String,
     val lat: Double?, val lon: Double?, val equipamentos: Int, val fusoes: Int,
     val alteradoPor: String, val modificado: Double, val versao: String,
+    /** cabos deste local ligados a outro local (B0.48) */
+    val cabos: List<CaboLigado> = emptyList(),
 )
+
+data class CaboLigado(val id: String, val nome: String, val fibras: Int, val enlace: JSONObject) {
+    val destino get() = enlace.optString("diagrama")
+    val metros get() = enlace.optDouble("metros", 0.0).let { if (it.isNaN()) 0.0 else it }
+}
 
 data class Diagrama(val id: String, val conteudo: JSONObject, val versao: String)
 
@@ -134,7 +141,13 @@ object Api {
                 if (d.has("lat")) d.getDouble("lat") else null,
                 if (d.has("lon")) d.getDouble("lon") else null,
                 d.optInt("equipamentos"), d.optInt("fusoes"), d.optString("alterado_por"),
-                d.optDouble("modificado", 0.0), d.optString("versao"))
+                d.optDouble("modificado", 0.0), d.optString("versao"),
+                d.optJSONArray("cabos")?.let { cs ->
+                    (0 until cs.length()).mapNotNull { k ->
+                        val c = cs.getJSONObject(k)
+                        c.optJSONObject("enlace")?.let { CaboLigado(c.optString("id"), c.optString("nome"), c.optInt("fibras"), it) }
+                    }
+                } ?: emptyList())
         }
     }
 

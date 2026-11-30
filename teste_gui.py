@@ -861,6 +861,94 @@ app.update()
 checar(len(tela.itens) == _qtd - 1 and _ceo["id"] not in tela.linhas_diagrama,
        "excluir o equipamento pela lixeira do cartao (com confirmacao)")
 
+print("== cabo entre locais (B0.48) ==")
+_rp = fttx.Rede()
+_rp.definir_local({"tipo": "POP", "nome": "POP Enlace", "lat": -23.960, "lon": -46.330})
+_olt = _rp.add_equipamento("OLT", "OLT")
+_pl = _olt.add_placa("GPON-16")
+_dio = _rp.add_equipamento("DIO", fttx.TIPO_DIO, 12)
+_cb = _rp.add_equipamento("Cabo Av. Ana Costa", fttx.TIPO_CABO, 12)
+_rp.criar_fusao(_olt.id, _pl.id, 1, _dio.id, "F", 1)
+_rp.criar_fusao(_dio.id, "T", 1, _cb.id, "A", 1)
+_rp.definir_potencia(_olt.id, _pl.id, 1, 5.0)
+_rc = fttx.Rede()
+_rc.definir_local({"tipo": "CTO", "nome": "CTO Enlace", "lat": -23.966, "lon": -46.336})
+_pop_e = app.conexao.criar_diagrama("santos-sp", "POP Enlace", _rp.to_dict())
+_cto_e = app.conexao.criar_diagrama("santos-sp", "CTO Enlace", _rc.to_dict())
+app.alteracoes_pendentes = False
+app.abrir_diagrama(tela.cidade, _pop_e["id"])
+app.update()
+_respostas = [_cto_e["id"], "__novo__"]
+_orig_lista, _orig_rota = fttx.DialogEscolherLista, fttx.DialogRotaCabo
+fttx.DialogEscolherLista = type("FalsaLista", (), {"__init__": lambda self, *a, **k:
+                                                   setattr(self, "resultado", _respostas.pop(0))})
+_pts = [[-23.960, -46.330], [-23.963, -46.331], [-23.966, -46.336]]
+fttx.DialogRotaCabo = type("FalsaRota", (), {"__init__": lambda self, *a, **k:
+                                             setattr(self, "resultado", (_pts, fttx.distancia_rota(_pts)))})
+_itens_menu = [i[1] for i in app._itens_menu_equipamento(_cb.id) if i]
+checar("Ligar a outro local..." in _itens_menu, "menu do cabo: Ligar a outro local")
+app.acao_ligar_cabo(_cb.id)
+fttx.DialogEscolherLista, fttx.DialogRotaCabo = _orig_lista, _orig_rota
+app.update()
+_enl = app.rede.equipamentos[_cb.id].enlace
+checar(_enl and _enl["diagrama"] == _cto_e["id"] and not app.alteracoes_pendentes,
+       "cabo ligado e salvo deste lado", _enl)
+_cto_srv = fttx.Rede.from_dict(app.conexao.abrir("santos-sp", _cto_e["id"])["conteudo"])
+_cabo_la = [e for e in _cto_srv.equipamentos.values() if e.is_cabo()]
+checar(len(_cabo_la) == 1 and _cabo_la[0].enlace["diagrama"] == _pop_e["id"]
+       and _cabo_la[0].enlace["rota"][0] == _pts[-1], "o cabo foi criado do outro lado, com a rota ao contrario")
+_comp = app._rede_para_sinal()
+_pc = fttx.calcular_potencias(_comp)["portas"]
+checar(any(k[0].startswith(_cto_e["id"] + "::") for k in _pc),
+       "sinal da OLT segue pelo cabo ate o outro local")
+checar("Abrir CTO Enlace" in [i[1] for i in app._itens_menu_equipamento(_cb.id) if i],
+       "menu do cabo ligado: abrir o outro lado")
+checar("CTO Enlace" in fttx._subtitulo(app.rede, app.rede.equipamentos[_cb.id]),
+       "desenho do cabo mostra pra onde vai", fttx._subtitulo(app.rede, app.rede.equipamentos[_cb.id]))
+app.acao_abrir_outro_lado(_cb.id)
+app.update()
+checar(app.documento["id"] == _cto_e["id"], "abrir o outro lado abre o diagrama do outro local")
+_aco = app.rede.add_equipamento("Acomodador", fttx.TIPO_ACOMODADOR)
+_sp = _aco.add_splitter("1x8 - CTO")
+_cl = [e for e in app.rede.equipamentos.values() if e.is_cabo()][0]
+app.rede.criar_fusao(_cl.id, "B", 1, _aco.id, _sp.id, 1)
+app.mostrar_potencia = True
+_pot = app._potencias()
+checar(_pot and (_aco.id, _sp.id, 1) in _pot["portas"],
+       "na CTO, o splitter recebe o sinal da OLT do POP", _pot and _pot["portas"].get((_aco.id, _sp.id, 1)))
+app.acao_salvar()
+app.mostrar_inicio()
+tela.atualizar()
+app.update()
+checar(len(tela.mapa_cidade.linhas) == 1 and len(tela.mapa_cidade.linhas[0]["pontos"]) == 3,
+       "mapa da cidade desenha o cabo pela rota", tela.mapa_cidade.linhas)
+_orig_ask = fttx.messagebox.askyesno
+fttx.messagebox.askyesno = lambda *a, **k: True
+app.abrir_diagrama(tela.cidade, _pop_e["id"])
+app.acao_desligar_cabo(_cb.id)
+fttx.messagebox.askyesno = _orig_ask
+_cto_srv = fttx.Rede.from_dict(app.conexao.abrir("santos-sp", _cto_e["id"])["conteudo"])
+checar(app.rede.equipamentos[_cb.id].enlace is None and
+       not any(e.enlace for e in _cto_srv.equipamentos.values()), "desligar tira dos dois lados")
+_mt = fttx.tk.Toplevel(app)
+_pts_clicados = []
+_mr = fttx.mapa.MapaWidget(_mt, fttx.TEMA, largura=300, altura=200, modo="rota",
+                           ao_marcar=lambda la, lo: _pts_clicados.append((la, lo)), centro=(-23.96, -46.33),
+                           baixador=lambda *a: (_ for _ in ()).throw(OSError("sem rede")))
+_mr.pack()
+_mt.update()
+_ev = type("E", (), {"x": 150, "y": 100, "x_root": 0, "y_root": 0})()
+_mr._press(_ev)
+_mr._release(_ev)
+checar(len(_pts_clicados) == 1 and _mr.marcador is None, "mapa da rota: clique vira ponto, sem pino")
+_mr.definir_linhas([{"id": "x", "pontos": [(-23.96, -46.331), (-23.96, -46.329)]}])
+checar(_mr.linha_em(150, 100) and _mr.linha_em(150, 160) is None, "acha o cabo perto do clique")
+_mt.destroy()
+app.alteracoes_pendentes = False
+app.mostrar_inicio()
+tela.atualizar()
+app.update()
+
 print("== criar conta e pedidos de acesso (B0.41) ==")
 checar(tela.bt_pedidos.winfo_ismapped() and tela.bt_pedidos.cget("text") == "Pedidos de acesso",
        "administrador ve o botao de pedidos de acesso")

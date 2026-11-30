@@ -75,6 +75,7 @@ import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 
@@ -97,6 +98,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var corrigir by remember { mutableStateOf<ItemDiagrama?>(null) }
     var pontoNovo by remember { mutableStateOf<GeoPoint?>(null) }       // toque no mapa
     var grupo by remember { mutableStateOf<List<ItemDiagrama>>(emptyList()) } // pinos no mesmo lugar
+    var caboEscolhido by remember { mutableStateOf<Pair<ItemDiagrama, CaboLigado>?>(null) }  // B0.48
     var aviso by remember { mutableStateOf("") }
     var permitido by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -119,8 +121,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
                     // 1o toque fecha o que estiver aberto; num mapa "limpo", marca o ponto
                     // pra cadastrar um equipamento ali
-                    if (escolhido != null || grupo.isNotEmpty() || pontoNovo != null) {
-                        escolhido = null; grupo = emptyList(); pontoNovo = null
+                    if (escolhido != null || grupo.isNotEmpty() || pontoNovo != null || caboEscolhido != null) {
+                        escolhido = null; grupo = emptyList(); pontoNovo = null; caboEscolhido = null
                     } else pontoNovo = p
                     return true
                 }
@@ -177,8 +179,27 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         }.sortedWith(compareBy({ it.id != item.id }, { it.tipo }, { it.titulo }))
     }
 
-    LaunchedEffect(itens, escolhido, pontoNovo) {
-        mapa.overlays.removeAll { it is Marker }
+    LaunchedEffect(itens, escolhido, pontoNovo, caboEscolhido) {
+        mapa.overlays.removeAll { it is Marker || it is Polyline }
+        // cabos entre locais: uma linha por cabo (os dois lados guardam a rota)
+        val feitos = HashSet<String>()
+        for (it0 in itens.orEmpty()) for (cabo in it0.cabos) {
+            val chave = listOf(it0.id + "|" + cabo.id, cabo.destino + "|" + cabo.enlace.optString("cabo")).sorted().joinToString()
+            if (!feitos.add(chave)) continue
+            val pts = Enlaces.rota(cabo.enlace)
+            if (pts.size < 2) continue
+            val escolhidoAgora = caboEscolhido?.let { (o, c) -> o.id == it0.id && c.id == cabo.id } == true
+            mapa.overlays.add(Polyline(mapa).apply {
+                setPoints(pts.map { GeoPoint(it.first, it.second) })
+                outlinePaint.color = if (escolhidoAgora) 0xFFF2B84B.toInt() else COR_CABO
+                outlinePaint.strokeWidth = if (escolhidoAgora) 12f else 8f
+                setOnClickListener { _, _, _ ->
+                    escolhido = null; grupo = emptyList(); pontoNovo = null
+                    caboEscolhido = it0 to cabo
+                    true
+                }
+            })
+        }
         val pontos = mutableListOf<GeoPoint>()
         itens.orEmpty().filter { it.lat != null && it.lon != null }
             .sortedBy { it.id == escolhido?.id }
@@ -191,7 +212,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     icon = BitmapDrawable(ctx.resources, Tipos.pino(ctx, item.tipo, item.id == escolhido?.id))
                     title = item.titulo
                     setOnMarkerClickListener { _, _ ->
-                        pontoNovo = null
+                        pontoNovo = null; caboEscolhido = null
                         val perto = vizinhos(item)
                         if (perto.size > 1) { grupo = perto; escolhido = null }
                         else { grupo = emptyList(); escolhido = item }
@@ -258,7 +279,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             )
         },
         floatingActionButton = {
-            if (escolhido == null && grupo.isEmpty() && pontoNovo == null) Column(horizontalAlignment = Alignment.End,
+            if (escolhido == null && grupo.isEmpty() && pontoNovo == null && caboEscolhido == null) Column(horizontalAlignment = Alignment.End,
                                           verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SmallFloatingActionButton(onClick = {
                     val p = minhaPosicao()
@@ -316,6 +337,30 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                     Text(item.titulo, modifier = Modifier.weight(1f),
                                          color = MaterialTheme.colorScheme.onSurface)
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            caboEscolhido?.let { (origemItem, cabo) ->
+                val outroItem = itens.orEmpty().firstOrNull { it.id == cabo.destino }
+                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(cabo.nome, fontSize = 17.sp)
+                        Text("${cabo.fibras} fibras  •  ${formatarMetros(cabo.metros)}", fontSize = 13.sp,
+                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${origemItem.titulo}  ↔  ${outroItem?.titulo ?: cabo.enlace.optString("titulo")}",
+                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { caboEscolhido = null; aoFusoes(origemItem) },
+                                           modifier = Modifier.weight(1f)) { Text(origemItem.titulo, maxLines = 1) }
+                            OutlinedButton(onClick = {
+                                caboEscolhido = null
+                                aoFusoes(outroItem ?: itemMinimo(cabo.destino, cabo.enlace.optString("titulo")))
+                            }, modifier = Modifier.weight(1f)) {
+                                Text(outroItem?.titulo ?: cabo.enlace.optString("titulo"), maxLines = 1)
                             }
                         }
                     }

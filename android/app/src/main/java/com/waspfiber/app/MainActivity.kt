@@ -101,6 +101,7 @@ fun App() {
                                                aoVoltar = ::voltar,
                                                aoFusoes = { ir(Tela.Fusoes(tela.cidade, it)) },
                                                tratar = ::tratar)
-        is Tela.Fusoes -> TelaFusoes(tela.cidade, tela.item, aoVoltar = ::voltar, tratar = ::tratar)
+        is Tela.Fusoes -> TelaFusoes(tela.cidade, tela.item, aoVoltar = ::voltar,
+                                     aoAbrirOutro = { ir(Tela.Fusoes(tela.cidade, it)) }, tratar = ::tratar)
     }
 }

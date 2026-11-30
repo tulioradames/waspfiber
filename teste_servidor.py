@@ -11,7 +11,7 @@ os.environ["APPDATA"] = tempfile.mkdtemp(prefix="waspfiber_appdata_")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "servidor"))
 import waspfiber_servidor as ws
 import waspfiber_nuvem as nuvem
-from waspfiber import Rede, TIPO_DIO
+from waspfiber import Rede, TIPO_DIO, TIPO_CABO
 
 FALHAS = []
 
@@ -74,7 +74,7 @@ e = erro_de(lambda: c.criar_cidade("X", "ZZ"))
 checar(e and e.status == 400, "UF invalida: 400")
 r = Rede()
 r.definir_local({"tipo": "CTO", "nome": "CTO Gonzaga 03", "cidade": "Santos - SP"})
-r.add_equipamento("DIO", TIPO_DIO, 12)
+r.add_equipamento("Cabo", TIPO_CABO, 12)
 novo = c.criar_diagrama("santos-sp", "CTO Gonzaga 03", r.to_dict())
 checar(novo["id"] == "cto-gonzaga-03" and novo["versao"], "cria diagrama", novo)
 novo2 = c.criar_diagrama("santos-sp", "CTO Gonzaga 03", r.to_dict())
@@ -98,7 +98,7 @@ checar(c2.cidades() == [] and erro_de(lambda: c2.diagramas("santos-sp")).status 
 
 print("== salvar e conflito ==")
 r2 = Rede.from_dict(aberto["conteudo"])
-r2.add_equipamento("DIO 2", TIPO_DIO, 24)
+r2.add_equipamento("Cabo 2", TIPO_CABO, 24)
 s1 = c.salvar("santos-sp", "cto-gonzaga-03", r2.to_dict(), aberto["versao"])
 checar(s1["versao"] != aberto["versao"], "salva e ganha versao nova")
 e = erro_de(lambda: c.salvar("santos-sp", "cto-gonzaga-03", r2.to_dict(), aberto["versao"]))
@@ -118,7 +118,7 @@ print("== sem conexao: guarda e envia depois ==")
 fora = nuvem.Conexao("http://127.0.0.1:9", c.token)
 e = erro_de(lambda: fora.salvar("santos-sp", "cto-gonzaga-03", r2.to_dict(), forcado["versao"]))
 checar(e and e.sem_conexao, "servidor fora: erro sem_conexao")
-r2.add_equipamento("DIO 3", TIPO_DIO, 12)
+r2.add_equipamento("Cabo 3", TIPO_CABO, 12)
 nuvem.enfileirar("santos-sp", "cto-gonzaga-03", r2.to_dict(), forcado["versao"], "CTO Gonzaga 03")
 checar(len(nuvem.pendentes()) == 1 and nuvem.pendente_de("santos-sp", "cto-gonzaga-03"),
        "fica na fila de envio")
@@ -237,6 +237,18 @@ for _ in range(3):
     time.sleep(1.1)
     ws.fazer_backup(dados, pasta_bk)
 checar(len(os.listdir(pasta_bk)) == 2, "guarda so os ultimos backups", os.listdir(pasta_bk))
+print("== cabos entre locais no resumo (B0.48) ==")
+rl = Rede()
+rl.definir_local({"tipo": "CEO", "nome": "CEO Ligada", "cidade": "Santos - SP"})
+cl = rl.add_equipamento("Cabo 24", TIPO_CABO, 24)
+cl.enlace = {"diagrama": "cto-gonzaga-03", "cabo": "CABO-001", "titulo": "CTO Gonzaga 03",
+             "saida": "B", "saida_outro": "A", "rota": [[-23.96, -46.33], [-23.97, -46.34]], "metros": 1500.0}
+nl = c.criar_diagrama("santos-sp", "CEO Ligada", rl.to_dict())
+item = next(i for i in c.diagramas("santos-sp") if i["id"] == nl["id"])
+checar(len(item.get("cabos") or []) == 1 and item["cabos"][0]["enlace"]["metros"] == 1500.0
+       and item["cabos"][0]["fibras"] == 24, "resumo da cidade traz o cabo ligado e a rota", item.get("cabos"))
+checar(all(i.get("cabos") == [] for i in c.diagramas("santos-sp") if i["id"] != nl["id"]),
+       "locais sem cabo ligado: lista vazia")
 c.sair()
 checar(erro_de(lambda: c.cidades()) is not None and "token" not in nuvem.ler_sessao(),
        "sair encerra a sessao")

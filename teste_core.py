@@ -521,6 +521,49 @@ for tipo_local in ("CEO", "CTO"):
             checar(False, "%s recusa %s" % (tipo_local, proibido))
         except ValueError:
             checar(True, "%s recusa %s" % (tipo_local, proibido))
+print("== cabo entre locais (B0.48) ==")
+pop = Rede()
+pop.definir_local({"tipo": "POP", "nome": "POP Centro"})
+olt = pop.add_equipamento("OLT", "OLT")
+pl = olt.add_placa("GPON-16")
+dio = pop.add_equipamento("DIO", TIPO_DIO, 12)
+c_pop = pop.add_equipamento("Cabo Rua A", TIPO_CABO, 12)
+pop.criar_fusao(olt.id, pl.id, 1, dio.id, "F", 1)
+pop.criar_fusao(dio.id, "T", 1, c_pop.id, "A", 1)
+pop.definir_potencia(olt.id, pl.id, 1, 5.0)
+cto = Rede()
+cto.definir_local({"tipo": "CTO", "nome": "CTO Prata 01"})
+c_cto = cto.add_equipamento("Cabo Rua A", TIPO_CABO, 12)
+aco = cto.add_equipamento("Acomodador", TIPO_ACOMODADOR)
+spl = aco.add_splitter("1x8 - CTO")
+cto.criar_fusao(c_cto.id, "B", 1, aco.id, spl.id, 1)
+rota = [[-7.2245, -35.8790], [-7.2210, -35.8830], [-7.2170, -35.8905]]
+metros = distancia_rota(rota)
+c_pop.enlace = {"diagrama": "cto-prata-01", "cabo": c_cto.id, "titulo": "CTO Prata 01",
+                "saida": "B", "saida_outro": "A", "rota": rota, "metros": metros}
+c_cto.enlace = {"diagrama": "pop-centro", "cabo": c_pop.id, "titulo": "POP Centro",
+                "saida": "A", "saida_outro": "B", "rota": rota[::-1], "metros": metros}
+checar(Rede.from_dict(pop.to_dict()).equipamentos[c_pop.id].enlace["metros"] == metros,
+       "enlace do cabo sobrevive salvar/abrir")
+checar(800 < metros < 2000, "metragem da rota pela rua", "%.0f m" % metros)
+banco = {"pop-centro": pop.to_dict(), "cto-prata-01": cto.to_dict()}
+comp, titulos = montar_rede_composta(cto.to_dict(), "cto-prata-01", banco.get)
+pot = calcular_potencias(comp)
+esperado = 5.0 - 0.1 - 0.5 - 0.1 - perda_do_enlace(metros) - 0.1
+checar(abs(pot["portas"][(aco.id, spl.id, 1)] - esperado) < 1e-9,
+       "sinal da OLT do POP chega na CTO (com a perda do cabo)",
+       formatar_dbm(pot["portas"][(aco.id, spl.id, 1)]))
+checar(abs(pot["portas"][(aco.id, spl.id, 9)] - (esperado - 10.5)) < 1e-9, "e sai no S8 do splitter")
+checar(titulos == {"cto-prata-01": "CTO Prata 01", "pop-centro": "POP Centro"}, "achou o POP pelo cabo")
+checar(any(n.startswith("POP Centro · ") for n in (e.nome for e in comp.equipamentos.values())),
+       "equipamentos do outro local com o nome do local")
+comp2, _ = montar_rede_composta(pop.to_dict(), "pop-centro", banco.get)
+arv = rastrear_caminho(comp2, (olt.id, pl.id, 1), 5.0)
+checar(any(no["chave"] == ("cto-prata-01::" + aco.id, spl.id, 9) for no in pontas_finais(arv)),
+       "rastreio do POP segue o cabo ate as saidas da CTO")
+comp3, t3 = montar_rede_composta(cto.to_dict(), "cto-prata-01", lambda d: None)
+checar(len(t3) == 1 and not calcular_potencias(comp3)["fontes"], "sem o outro lado: so o local")
+
 rp = Rede()
 rp.definir_local({"tipo": "POP", "nome": "P"})
 checar(rp.tipos_permitidos() == TODOS_TIPOS and Rede().tipos_permitidos() == TODOS_TIPOS,
