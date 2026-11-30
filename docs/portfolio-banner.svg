@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="280" viewBox="0 0 1200 280" role="img" aria-labelledby="title desc">
+<title id="title">WaspFiber</title><desc id="desc">Diagramas, rastreabilidade e documentação de redes ópticas.</desc>
+<defs><linearGradient id="bg"><stop stop-color="#08111f"/><stop offset="1" stop-color="#29251a"/></linearGradient><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#fbbf24" stroke-opacity=".10"/></pattern></defs>
+<rect width="1200" height="280" rx="22" fill="url(#bg)"/>
+<rect x="820" y="0" width="380" height="280" fill="url(#grid)" opacity=".8"/>
+<g fill="none" stroke="#fbbf24" stroke-width="2" opacity=".45"><path d="M870 55h90l40 45h125M830 220h100l62-65h133M1000 100v55"/><circle cx="870" cy="55" r="5"/><circle cx="830" cy="220" r="5"/><circle cx="1125" cy="100" r="5"/><circle cx="1125" cy="155" r="5"/></g>
+<rect x="64" y="52" width="70" height="5" rx="2.5" fill="#fbbf24"/>
+<text x="64" y="117" font-family="Segoe UI,Arial,sans-serif" font-size="56" font-weight="700" fill="#f8fafc">WaspFiber</text>
+<text x="66" y="162" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="600" fill="#fbbf24">TELECOMUNICAÇÕES • FIBRA ÓPTICA • FTTx</text>
+<text x="66" y="207" font-family="Segoe UI,Arial,sans-serif" font-size="20" fill="#cbd5e1">Diagramas, rastreabilidade e documentação de redes ópticas.</text>
+<path d="M64 243H1136" stroke="#fbbf24" opacity=".65"/>
+</svg>
