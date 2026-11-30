@@ -3,7 +3,9 @@ package com.waspfiber.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -123,6 +127,10 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
     var origem by remember { mutableStateOf<Ponta?>(null) }    // escolhendo com quem fundir
     var portaAberta by remember { mutableStateOf<Ponta?>(null) }
     var caminho by remember { mutableStateOf<Ponta?>(null) }        // caminho do sinal
+    // fusao em sequencia (o Shift+clique do PC): segura a 1a porta, toca na ultima
+    var ancora by remember { mutableStateOf<Ponta?>(null) }
+    val lote = remember { mutableStateListOf<Ponta>() }
+    var qtdLote by remember { mutableIntStateOf(1) }
     var novoEquipamento by remember { mutableStateOf(false) }
     var novoModulo by remember { mutableStateOf(false) }
     var renomear by remember { mutableStateOf(false) }
@@ -247,9 +255,10 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         if (alterado) salvar { aoAbrirOutro(alvo) } else aoAbrirOutro(alvo)
     }
 
-    BackHandler(enabled = origem != null || abertos.isNotEmpty() || alterado) {
+    BackHandler(enabled = origem != null || lote.isNotEmpty() || abertos.isNotEmpty() || alterado) {
         when {
-            origem != null -> origem = null
+            origem != null -> { origem = null; qtdLote = 1 }
+            lote.isNotEmpty() -> { lote.clear(); ancora = null }
             abertos.isNotEmpty() -> abertos.removeAt(abertos.lastIndex)
             else -> perguntarSair = true
         }
@@ -286,7 +295,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 navigationIcon = {
                     IconButton(onClick = {
                         when {
-                            origem != null -> origem = null
+                            origem != null -> { origem = null; qtdLote = 1 }
+                            lote.isNotEmpty() -> { lote.clear(); ancora = null }
                             abertos.isNotEmpty() -> abertos.removeAt(abertos.lastIndex)
                             alterado -> perguntarSair = true
                             else -> aoVoltar()
@@ -322,6 +332,23 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
+        bottomBar = {
+            if (lote.isNotEmpty() && origem == null && m != null) BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    val e0 = m.equipamento(lote.first().eq)
+                    val rot = { pt: Ponta -> e0?.modulos?.firstOrNull { it.id == pt.modulo }
+                        ?.portas?.firstOrNull { it.ponta == pt }?.rotulo ?: pt.porta.toString() }
+                    Text(if (lote.size == 1) "Toque na ULTIMA porta da sequencia"
+                         else "${lote.size} portas: ${rot(lote.first())} a ${rot(lote.last())}", fontSize = 15.sp)
+                    Text(if (lote.size == 1) "(ou segure outra porta para recomecar)" else "segure outra porta para recomecar",
+                         fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { lote.clear(); ancora = null }) { Text("Cancelar") }
+                Button(onClick = {
+                    qtdLote = lote.size; origem = lote.first(); lote.clear(); ancora = null
+                }, enabled = lote.size > 1) { Text("Fundir com...") }
+            }
+        },
         floatingActionButton = {
             if (m != null && origem == null && eqAberto == null) ExtendedFloatingActionButton(
                 onClick = { novoEquipamento = true },
@@ -336,11 +363,11 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                     Text(erro.ifEmpty { "Nao foi possivel abrir." }, color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { carregar() }) { Text("Tentar de novo") }
                 }
-                origem != null -> EscolherDestino(m, origem!!, rev) { destino, qtd, rotulo ->
+                origem != null -> EscolherDestino(m, origem!!, rev, qtdLote) { destino, qtd, rotulo ->
                     try {
                         val n = if (qtd <= 1) { m.criarFusao(origem!!, destino, rotulo); 1 }
                                 else m.criarEmSequencia(origem!!, destino, qtd, rotulo)
-                        origem = null
+                        origem = null; qtdLote = 1
                         mudou()
                         avisar(if (n == 1) "Fusao criada" else "$n fusoes criadas")
                     } catch (e: ErroModelo) { avisar(e.message ?: "Nao foi possivel") }
@@ -365,9 +392,20 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             }
                         },
                         aoDesligar = { desligar = eqAberto.id })
-                })) { p ->
+                }), marcadas = lote.toSet(), aoSegurar = { p ->
+                    ancora = p; lote.clear(); lote.add(p)
+                }) { p ->
+                    val a = ancora
                     val segue = Enlaces.pontasDeSaida(m)[p]
-                    if (segue != null && m.fusoesNa(p).isEmpty())
+                    if (a != null) {
+                        if (p.eq == a.eq && p.modulo == a.modulo) {
+                            val nums = m.equipamento(p.eq)?.modulos?.firstOrNull { it.id == p.modulo }
+                                ?.portas?.map { it.ponta.porta }.orEmpty()
+                            val (de, ate) = if (a.porta <= p.porta) a.porta to p.porta else p.porta to a.porta
+                            lote.clear()
+                            lote.addAll(nums.filter { it in de..ate }.map { Ponta(p.eq, p.modulo, it) })
+                        } else avisar("Marque portas da mesma ponta / do mesmo splitter (ou Cancelar).")
+                    } else if (segue != null && m.fusoesNa(p).isEmpty())
                         avisar("Esta ponta segue no cabo ate $segue. Faca as fusoes na outra ponta.")
                     else if (m.fusoesNa(p).isEmpty() && !m.ehAtivo(p.eq)) origem = p else portaAberta = p
                 }
@@ -516,8 +554,10 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
 
 // ---------------- portas de um equipamento ----------------
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Modelo.Potencias,
-                                topo: (@Composable () -> Unit)?, aoTocar: (Ponta) -> Unit) {
+                                topo: (@Composable () -> Unit)?, marcadas: Set<Ponta> = emptySet(),
+                                aoSegurar: (Ponta) -> Unit = {}, aoTocar: (Ponta) -> Unit) {
     val fusoes = remember(rev) { m.fusoes() }
     val saidas = remember(rev) { Enlaces.pontasDeSaida(m) }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -528,6 +568,13 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                  else "Sem sinal neste diagrama: informe a potencia nas portas da OLT.",
                  fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+        if (e.modulos.isNotEmpty()) item {
+            // fica sempre no lugar (sumir empurraria as portas e o toque cairia na de baixo)
+            Text(if (marcadas.isEmpty()) "Dica: segure uma porta e toque em outra para marcar varias e fundir em sequencia."
+                 else "Marcando: toque na ultima porta da sequencia.",
+                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
         if (e.modulos.isEmpty()) item {
             Text(when (e.tipo) {
@@ -546,7 +593,10 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
             items(mod.portas, key = { "p-" + mod.id + "-" + it.ponta.porta }) { p ->
                 val minhas = fusoes.filter { it.a == p.ponta || it.b == p.ponta }
                 val limite = m.limite(p.ponta)
-                Row(Modifier.fillMaxWidth().clickable { aoTocar(p.ponta) }
+                val marcada = p.ponta in marcadas
+                Row(Modifier.fillMaxWidth()
+                        .background(if (marcada) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+                        .combinedClickable(onClick = { aoTocar(p.ponta) }, onLongClick = { aoSegurar(p.ponta) })
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Bolinha(p.corFibra)
@@ -588,12 +638,13 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
 // ---------------- escolher a outra ponta ----------------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, aoEscolher: (Ponta, Int, String) -> Unit) {
+private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, qtdInicial: Int = 1,
+                            aoEscolher: (Ponta, Int, String) -> Unit) {
     val eqs = remember(rev) { m.equipamentos() }
     val saidas = remember(rev) { Enlaces.pontasDeSaida(m) }
     var eqId by remember { mutableStateOf<String?>(null) }
     var modId by remember { mutableStateOf<String?>(null) }
-    var qtd by remember { mutableStateOf("1") }
+    var qtd by remember { mutableStateOf(qtdInicial.coerceAtLeast(1).toString()) }
     var rotulo by remember { mutableStateOf("") }
     val eq = eqId?.let { id -> eqs.firstOrNull { it.id == id } }
 
@@ -601,8 +652,13 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, aoEscolher: (Pon
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(14.dp)) {
-                Text("De", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(m.nomePonta(origem), fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                val n = qtd.toIntOrNull() ?: 1
+                Text(if (n > 1) "De ($n portas em sequencia)" else "De", fontSize = 12.sp,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val ultima = m.equipamento(origem.eq)?.modulos?.firstOrNull { it.id == origem.modulo }
+                    ?.portas?.firstOrNull { it.ponta.porta == origem.porta + n - 1 }?.rotulo
+                Text(m.nomePonta(origem) + if (n > 1 && ultima != null) "  ate  $ultima" else "",
+                     fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -654,7 +710,8 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, aoEscolher: (Pon
                     }
                 }
             }
-            Text("Verde = livre. Toque na porta para fundir.", fontSize = 12.sp,
+            Text(if ((qtd.toIntOrNull() ?: 1) > 1) "Toque na PRIMEIRA porta de destino: as ${qtd} ficam em sequencia (1-1, 2-2...)."
+                 else "Verde = livre. Toque na porta para fundir.", fontSize = 12.sp,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
