@@ -60,12 +60,12 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoSair: () -> Unit,
 
     LaunchedEffect(recarregar) {
         erro = ""
-        try { cidades = Api.cidades() } catch (e: ErroServidor) { erro = tratar(e) }
+        try { cidades = Repo.cidades() } catch (e: ErroServidor) { erro = tratar(e) }
     }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = {
                     Column {
@@ -84,7 +84,8 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoSair: () -> Unit,
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
-        },
+            FaixaOffline()
+        } },
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { novaCidade = true },
                                          icon = { Icon(Icons.Default.Add, null) },

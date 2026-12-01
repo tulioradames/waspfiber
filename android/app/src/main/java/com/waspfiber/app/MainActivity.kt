@@ -1,5 +1,7 @@
 package com.waspfiber.app
 
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -51,6 +53,11 @@ class MainActivity : ComponentActivity() {
             osmdroidBasePath = File(filesDir, "osmdroid")
             osmdroidTileCache = File(cacheDir, "tiles")
         }
+        // modo offline: quando a internet volta, manda o que ficou guardado no celular
+        (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager)
+            .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { Repo.enviarDepois() }
+            })
         setContent { MaterialTheme(colorScheme = Cores) { App() } }
     }
 }
@@ -60,6 +67,8 @@ fun App() {
     val ctx = LocalContext.current
     var sessao by remember { mutableStateOf(Preferencias.sessao(ctx)) }
     Api.token = sessao?.token
+    // a copia local e a fila do modo offline sao por empresa
+    remember(sessao?.empresa) { sessao?.let { Repo.iniciar(ctx, it.empresa); Repo.enviarDepois() } }
     val pilha = remember {
         mutableStateListOf<Tela>(if (sessao == null) Tela.Login else Tela.Cidades)
     }

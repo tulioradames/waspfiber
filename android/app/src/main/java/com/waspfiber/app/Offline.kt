@@ -1,0 +1,317 @@
+package com.waspfiber.app
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** um diagrama alterado (ou criado) neste celular sem internet */
+data class Pendente(val cidade: String, val diagrama: String, val titulo: String, val criar: Boolean,
+                    val conflito: String, val erro: String, val quando: Long)
+
+/** o que as telas mostram sobre o modo offline */
+object EstadoOffline {
+    var semConexao by mutableStateOf(false)
+    var pendentes by mutableStateOf<List<Pendente>>(emptyList())
+    var enviando by mutableStateOf(false)
+    /** quando a copia local mostrada foi baixada (ms), so pra mensagem */
+    var baixadoEm by mutableStateOf(0L)
+    /** sobe a cada envio que muda dados no servidor: as telas recarregam */
+    var rodada by mutableStateOf(0)
+}
+
+class Salvo(val versao: String, val enviado: Boolean)
+
+/**
+ * Modo offline (M0.8): as telas falam com o Repo, nao direto com a Api.
+ *  - com internet: vai ao servidor e guarda uma copia no celular;
+ *  - sem internet: le a copia; salvar/criar vai pra uma fila no celular;
+ *  - quando a internet volta: envia a fila sozinho. Se alguem salvou o
+ *    mesmo diagrama antes (409), vira um conflito pra pessoa decidir.
+ * Tudo fica em files/offline/<empresa>/ (cada empresa separada).
+ */
+object Repo {
+    private var base: File? = null
+    private val trava = Mutex()
+    val escopo = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private const val PREFIXO_LOCAL = "local-"
+
+    fun iniciar(ctx: Context, empresa: String) {
+        base = File(ctx.filesDir, "offline/" + empresa.ifEmpty { "_" }).also { it.mkdirs() }
+        atualizarEstado()
+    }
+
+    private fun pasta(nome: String) = File(base ?: error("Repo nao iniciado"), nome).also { it.mkdirs() }
+    private fun ler(f: File): JSONObject? = try { if (f.exists()) JSONObject(f.readText()) else null } catch (e: Exception) { null }
+    private fun gravar(f: File, j: Any) {
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(j.toString()); tmp.renameTo(f).let { if (!it) { f.delete(); tmp.renameTo(f) } }
+    }
+    private fun arqCache(cid: String, did: String) = File(pasta("cache"), "${cid}__${did}.json")
+    private fun arqLista(cid: String) = File(pasta("cache"), "lista_${cid}.json")
+    private fun arqCidades() = File(pasta("cache"), "cidades.json")
+    private fun arqFila(cid: String, did: String) = File(pasta("fila"), "${cid}__${did}.json")
+    private fun arqRenomeados() = File(pasta("cache"), "renomeados.json")
+
+    /** id local (criado sem internet) que ja ganhou id do servidor */
+    private fun resolver(did: String): String = ler(arqRenomeados())?.optString(did)?.ifEmpty { null } ?: did
+
+    private fun online() { if (EstadoOffline.semConexao) { EstadoOffline.semConexao = false; enviarDepois() } }
+    private fun offline(quando: Long) { EstadoOffline.semConexao = true; if (quando > 0) EstadoOffline.baixadoEm = quando }
+
+    fun textoBaixado(): String =
+        if (EstadoOffline.baixadoEm <= 0) "" else SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date(EstadoOffline.baixadoEm))
+
+    // ---------------- leitura ----------------
+    suspend fun cidades(): List<Cidade> {
+        val lista = try {
+            Api.cidadesJson().also { gravar(arqCidades(), JSONObject().put("lista", it).put("quando", System.currentTimeMillis())); online() }
+        } catch (e: ErroServidor) {
+            if (!e.semConexao) throw e
+            val c = ler(arqCidades()) ?: throw e
+            offline(c.optLong("quando")); c.getJSONArray("lista")
+        }
+        return (0 until lista.length()).map { Api.cidadeDeJson(lista.getJSONObject(it)) }
+    }
+
+    suspend fun diagramas(cid: String): List<ItemDiagrama> {
+        val lista = try {
+            Api.diagramasJson(cid).also {
+                gravar(arqLista(cid), JSONObject().put("lista", it).put("quando", System.currentTimeMillis()))
+                online()
+                baixarCidade(cid, it)
+            }
+        } catch (e: ErroServidor) {
+            if (!e.semConexao) throw e
+            val c = ler(arqLista(cid)) ?: if (pendentesDa(cid).isNotEmpty()) JSONObject().put("lista", JSONArray()) else throw e
+            offline(c.optLong("quando")); c.getJSONArray("lista")
+        }
+        // o que esta na fila deste celular vale mais (e os criados sem internet aparecem)
+        val itens = LinkedHashMap<String, JSONObject>()
+        for (i in 0 until lista.length()) lista.getJSONObject(i).let { itens[it.getString("id")] = it }
+        for (f in pasta("fila").listFiles().orEmpty()) {
+            val p = ler(f) ?: continue
+            if (p.optString("cidade") != cid) continue
+            val did = p.getString("diagrama")
+            itens[did] = resumo(did, p.getJSONObject("conteudo")).put("_pendente", true)
+        }
+        return itens.values.map { Api.itemDe(it) }
+    }
+
+    /** com internet: deixa todos os diagramas da cidade guardados (so os que mudaram) */
+    private fun baixarCidade(cid: String, lista: JSONArray) {
+        escopo.launch {
+            for (i in 0 until lista.length()) {
+                val it0 = lista.getJSONObject(i)
+                val did = it0.getString("id")
+                val guardado = ler(arqCache(cid, did))
+                if (guardado?.optString("versao") == it0.optString("versao")) continue
+                try {
+                    val d = Api.abrir(cid, did)
+                    gravar(arqCache(cid, did), JSONObject().put("conteudo", d.conteudo).put("versao", d.versao)
+                        .put("quando", System.currentTimeMillis()))
+                } catch (e: ErroServidor) { if (e.semConexao) return@launch }
+            }
+        }
+    }
+
+    suspend fun abrir(cid: String, did0: String): Diagrama {
+        val did = resolver(did0)
+        ler(arqFila(cid, did))?.let { p ->       // alterado aqui e nao enviado: vale o daqui
+            return Diagrama(did, p.getJSONObject("conteudo"), p.optString("versao_base"))
+        }
+        return try {
+            Api.abrir(cid, did).also {
+                gravar(arqCache(cid, did), JSONObject().put("conteudo", it.conteudo).put("versao", it.versao)
+                    .put("quando", System.currentTimeMillis()))
+                online()
+            }
+        } catch (e: ErroServidor) {
+            if (!e.semConexao) throw e
+            val c = ler(arqCache(cid, did)) ?: throw ErroServidor(
+                "Sem internet, e este local ainda nao foi baixado neste celular.", semConexao = true)
+            offline(c.optLong("quando"))
+            Diagrama(did, c.getJSONObject("conteudo"), c.optString("versao"))
+        }
+    }
+
+    // ---------------- escrita ----------------
+    suspend fun criarDiagrama(cid: String, nome: String, conteudo: JSONObject): Diagrama = try {
+        Api.criarDiagrama(cid, nome, conteudo).also {
+            gravar(arqCache(cid, it.id), JSONObject().put("conteudo", conteudo).put("versao", it.versao)
+                .put("quando", System.currentTimeMillis()))
+            online()
+        }
+    } catch (e: ErroServidor) {
+        if (!e.semConexao) throw e
+        val did = PREFIXO_LOCAL + System.currentTimeMillis()
+        enfileirar(cid, did, conteudo, "", criar = true, nome = nome)
+        offline(0)
+        Diagrama(did, conteudo, "")
+    }
+
+    suspend fun salvar(cid: String, did0: String, conteudo: JSONObject, versaoBase: String,
+                       forcar: Boolean = false): Salvo {
+        val did = resolver(did0)
+        val fila = ler(arqFila(cid, did))
+        if (fila?.optBoolean("criar") == true) {
+            // ainda nem chegou no servidor: so atualiza o que vai ser criado
+            enfileirar(cid, did, conteudo, "", criar = true, nome = fila.optString("nome"))
+            enviarDepois()
+            return Salvo("", false)
+        }
+        // id local que ja foi criado no servidor: a versao e a da copia guardada
+        val vb = if (versaoBase.isEmpty() && did != did0) ler(arqCache(cid, did))?.optString("versao").orEmpty() else versaoBase
+        return try {
+            val v = Api.salvar(cid, did, conteudo, vb, forcar)
+            gravar(arqCache(cid, did), JSONObject().put("conteudo", conteudo).put("versao", v)
+                .put("quando", System.currentTimeMillis()))
+            arqFila(cid, did).delete()
+            atualizarEstado(); online()
+            Salvo(v, true)
+        } catch (e: ErroServidor) {
+            if (!e.semConexao) throw e
+            enfileirar(cid, did, conteudo, fila?.optString("versao_base") ?: vb, criar = false, nome = "")
+            offline(0)
+            Salvo(vb, false)
+        }
+    }
+
+    private fun enfileirar(cid: String, did: String, conteudo: JSONObject, versaoBase: String,
+                           criar: Boolean, nome: String) {
+        gravar(arqFila(cid, did), JSONObject().put("cidade", cid).put("diagrama", did)
+            .put("conteudo", conteudo).put("versao_base", versaoBase).put("criar", criar)
+            .put("nome", nome).put("quando", System.currentTimeMillis()).put("conflito", "").put("erro", ""))
+        atualizarEstado()
+    }
+
+    // ---------------- fila ----------------
+    fun pendentesDa(cid: String) = EstadoOffline.pendentes.filter { it.cidade == cid }
+
+    fun atualizarEstado() {
+        if (base == null) return
+        EstadoOffline.pendentes = pasta("fila").listFiles().orEmpty().mapNotNull { f ->
+            val p = ler(f) ?: return@mapNotNull null
+            Pendente(p.optString("cidade"), p.optString("diagrama"),
+                     p.optJSONObject("conteudo")?.optJSONObject("local")?.optString("nome")?.ifEmpty { null }
+                         ?: p.optString("nome").ifEmpty { p.optString("diagrama") },
+                     p.optBoolean("criar"), p.optString("conflito"), p.optString("erro"), p.optLong("quando"))
+        }.sortedBy { it.quando }
+    }
+
+    fun enviarDepois() { escopo.launch { enviarPendentes() } }
+
+    /** manda a fila pro servidor. Devolve quantos foram. */
+    suspend fun enviarPendentes(): Int = trava.withLock {
+        if (base == null || Api.token == null) return 0
+        var enviados = 0
+        withContext(Dispatchers.Main) { EstadoOffline.enviando = true }
+        try {
+            val arquivos = pasta("fila").listFiles().orEmpty().mapNotNull { f -> ler(f)?.let { f to it } }
+                .sortedWith(compareBy({ !it.second.optBoolean("criar") }, { it.second.optLong("quando") }))
+            for ((f, p) in arquivos) {
+                if (p.optString("conflito").isNotEmpty() || p.optString("erro").isNotEmpty()) continue
+                val cid = p.getString("cidade"); val did = p.getString("diagrama")
+                val conteudo = p.getJSONObject("conteudo")
+                try {
+                    if (p.optBoolean("criar")) {
+                        val nome = conteudo.optJSONObject("local")?.optString("nome")?.ifEmpty { null } ?: p.optString("nome")
+                        val d = Api.criarDiagrama(cid, nome, conteudo)
+                        gravar(arqCache(cid, d.id), JSONObject().put("conteudo", conteudo).put("versao", d.versao)
+                            .put("quando", System.currentTimeMillis()))
+                        f.delete()
+                        renomear(did, d.id)
+                    } else {
+                        val v = Api.salvar(cid, did, conteudo, p.optString("versao_base"), p.optBoolean("forcar"))
+                        gravar(arqCache(cid, did), JSONObject().put("conteudo", conteudo).put("versao", v)
+                            .put("quando", System.currentTimeMillis()))
+                        f.delete()
+                    }
+                    enviados++
+                    withContext(Dispatchers.Main) { EstadoOffline.semConexao = false }
+                } catch (e: ErroServidor) {
+                    when {
+                        e.semConexao -> { withContext(Dispatchers.Main) { EstadoOffline.semConexao = true }; break }
+                        e.status == 401 -> break
+                        e.status == 409 -> gravar(f, p.put("conflito",
+                            e.extra?.optString("alterado_por").orEmpty().ifEmpty { "Outra pessoa" }))
+                        else -> gravar(f, p.put("erro", e.message ?: "erro"))
+                    }
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) {
+                atualizarEstado(); EstadoOffline.enviando = false
+                if (enviados > 0) EstadoOffline.rodada++
+            }
+        }
+        enviados
+    }
+
+    /** o criado sem internet ganhou id no servidor: troca as referencias (cabos ligados) */
+    private fun renomear(antigo: String, novo: String) {
+        gravar(arqRenomeados(), (ler(arqRenomeados()) ?: JSONObject()).put(antigo, novo))
+        for (f in pasta("fila").listFiles().orEmpty().toList() + pasta("cache").listFiles().orEmpty().toList()) {
+            if (!f.name.endsWith(".json") || f.name == "renomeados.json" || f.name.startsWith("lista_") || f.name == "cidades.json") continue
+            val j = ler(f) ?: continue
+            val c = j.optJSONObject("conteudo") ?: continue
+            if (Enlaces.ligados(c).contains(antigo)) {
+                val eqs = c.optJSONArray("equipamentos") ?: continue
+                for (i in 0 until eqs.length()) eqs.getJSONObject(i).optJSONObject("enlace")?.let {
+                    if (it.optString("diagrama") == antigo) it.put("diagrama", novo)
+                }
+                gravar(f, j)
+            }
+        }
+    }
+
+    /** conflito: manter a versao deste celular (manda por cima) */
+    fun manterMinha(p: Pendente) {
+        val f = arqFila(p.cidade, p.diagrama)
+        ler(f)?.let { gravar(f, it.put("conflito", "").put("erro", "").put("forcar", true)) }
+        atualizarEstado(); enviarDepois()
+    }
+
+    /** conflito: ficar com a do servidor (descarta o que foi feito aqui) */
+    fun usarDoServidor(p: Pendente) {
+        arqFila(p.cidade, p.diagrama).delete()
+        arqCache(p.cidade, p.diagrama).delete()
+        atualizarEstado(); EstadoOffline.rodada++
+    }
+
+    /** resumo (o mesmo do servidor) de um diagrama que so existe/mudou aqui */
+    private fun resumo(did: String, c: JSONObject): JSONObject {
+        val local = c.optJSONObject("local") ?: JSONObject()
+        val r = JSONObject().put("id", did).put("titulo", local.optString("nome").ifEmpty { did })
+            .put("tipo", local.optString("tipo")).put("endereco", local.optString("endereco"))
+            .put("equipamentos", c.optJSONArray("equipamentos")?.length() ?: 0)
+            .put("fusoes", c.optJSONArray("fusoes")?.length() ?: 0).put("alterado_por", "")
+            .put("versao", "")
+        if (local.has("lat") && !local.isNull("lat") && local.has("lon") && !local.isNull("lon")) {
+            r.put("lat", local.optDouble("lat")).put("lon", local.optDouble("lon"))
+        }
+        val cabos = JSONArray()
+        val eqs = c.optJSONArray("equipamentos") ?: JSONArray()
+        for (i in 0 until eqs.length()) {
+            val e = eqs.getJSONObject(i)
+            val enl = e.optJSONObject("enlace") ?: continue
+            if (e.optString("tipo") == "CABO" && enl.optString("diagrama").isNotEmpty())
+                cabos.put(JSONObject().put("id", e.optString("id")).put("nome", e.optString("nome"))
+                    .put("fibras", e.optInt("num_portas")).put("enlace", enl))
+        }
+        return r.put("cabos", cabos)
+    }
+}

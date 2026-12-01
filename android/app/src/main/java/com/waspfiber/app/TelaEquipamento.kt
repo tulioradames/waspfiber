@@ -92,7 +92,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
     // equipamento existente: busca o diagrama inteiro (o servidor precisa dele pra salvar)
     LaunchedEffect(item?.id) {
         if (item != null) {
-            try { diagrama = Api.abrir(cidade.id, item.id) } catch (e: ErroServidor) { mensagem = tratar(e) }
+            try { diagrama = Repo.abrir(cidade.id, item.id) } catch (e: ErroServidor) { mensagem = tratar(e) }
             carregando = false
         }
     }
@@ -123,12 +123,12 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             try {
                 if (item == null) {
                     val conteudo = Local.novoDiagrama(tipo, nome.trim(), cidade.titulo, endereco.trim(), lat, lon)
-                    Api.criarDiagrama(cidade.id, nome.trim(), conteudo)
+                    Repo.criarDiagrama(cidade.id, nome.trim(), conteudo)
                 } else {
-                    val d = diagrama ?: Api.abrir(cidade.id, item.id)
+                    val d = diagrama ?: Repo.abrir(cidade.id, item.id)
                     val conteudo = Local.atualizar(JSONObject(d.conteudo.toString()), tipo, nome.trim(),
                                                    endereco.trim(), lat, lon)
-                    Api.salvar(cidade.id, item.id, conteudo, d.versao, forcar)
+                    Repo.salvar(cidade.id, item.id, conteudo, d.versao, forcar)
                 }
                 aoVoltar()
             } catch (e: ErroServidor) {
@@ -142,13 +142,14 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
                 title = { Text(if (item == null) "Novo equipamento" else item.titulo, fontSize = 19.sp) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
-        },
+            FaixaOffline()
+        } },
     ) { pad ->
         if (carregando) Box(Modifier.fillMaxSize().padding(pad)) {
             CircularProgressIndicator(Modifier.align(Alignment.Center))

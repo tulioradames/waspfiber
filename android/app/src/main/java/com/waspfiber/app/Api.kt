@@ -29,6 +29,8 @@ data class ItemDiagrama(
     val alteradoPor: String, val modificado: Double, val versao: String,
     /** cabos deste local ligados a outro local (B0.48) */
     val cabos: List<CaboLigado> = emptyList(),
+    /** alterado neste celular e ainda nao enviado (modo offline) */
+    val pendente: Boolean = false,
 )
 
 data class CaboLigado(val id: String, val nome: String, val fibras: Int, val enlace: JSONObject) {
@@ -132,10 +134,20 @@ object Api {
 
     // ---------------- diagramas ----------------
     suspend fun diagramas(cidadeId: String): List<ItemDiagrama> {
-        val lista = pedir("GET", "/api/cidades/${q(cidadeId)}/diagramas").getJSONArray("diagramas")
-        return (0 until lista.length()).map { i ->
-            val d = lista.getJSONObject(i)
-            ItemDiagrama(
+        val lista = diagramasJson(cidadeId)
+        return (0 until lista.length()).map { i -> itemDe(lista.getJSONObject(i)) }
+    }
+
+    /** a lista crua (o modo offline guarda ela) */
+    suspend fun diagramasJson(cidadeId: String): JSONArray =
+        pedir("GET", "/api/cidades/${q(cidadeId)}/diagramas").getJSONArray("diagramas")
+
+    suspend fun cidadesJson(): JSONArray = pedir("GET", "/api/cidades").getJSONArray("cidades")
+
+    fun cidadeDeJson(c: JSONObject) = cidadeDe(c)
+
+    fun itemDe(d: JSONObject): ItemDiagrama {
+            return ItemDiagrama(
                 d.getString("id"), d.optString("titulo"), d.optString("tipo"),
                 d.optString("endereco"),
                 if (d.has("lat")) d.getDouble("lat") else null,
@@ -147,8 +159,8 @@ object Api {
                         val c = cs.getJSONObject(k)
                         c.optJSONObject("enlace")?.let { CaboLigado(c.optString("id"), c.optString("nome"), c.optInt("fibras"), it) }
                     }
-                } ?: emptyList())
-        }
+                } ?: emptyList(),
+                d.optBoolean("_pendente", false))
     }
 
     suspend fun abrir(cidadeId: String, diagramaId: String): Diagrama {

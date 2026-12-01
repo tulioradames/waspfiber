@@ -161,9 +161,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             }
         }
     }
-    LaunchedEffect(recarregar) {
+    LaunchedEffect(recarregar, EstadoOffline.rodada, EstadoOffline.pendentes.size) {
         erro = ""
-        try { itens = Api.diagramas(cidade.id) } catch (e: ErroServidor) { erro = tratar(e) }
+        try { itens = Repo.diagramas(cidade.id) } catch (e: ErroServidor) { erro = tratar(e) }
     }
 
     // pinos: refaz quando muda a lista ou o escolhido
@@ -255,7 +255,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
                 title = {
@@ -277,7 +277,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
-        },
+            FaixaOffline()
+        } },
         floatingActionButton = {
             if (escolhido == null && grupo.isEmpty() && pontoNovo == null && caboEscolhido == null) Column(horizontalAlignment = Alignment.End,
                                           verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -429,11 +430,12 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     corrigir = null
                     escopo.launch {
                         try {
-                            val d = Api.abrir(cidade.id, item.id)
+                            val d = Repo.abrir(cidade.id, item.id)
                             Local.atualizar(d.conteudo, item.tipo,
                                             item.titulo, item.endereco, p!!.latitude, p.longitude)
-                            Api.salvar(cidade.id, item.id, d.conteudo, d.versao)
-                            aviso = "Localizacao de ${item.titulo} corrigida."
+                            val sv = Repo.salvar(cidade.id, item.id, d.conteudo, d.versao)
+                            aviso = "Localizacao de ${item.titulo} corrigida" +
+                                    if (sv.enviado) "." else " (salva no celular, envia quando tiver internet)."
                             escolhido = null
                             recarregar++
                         } catch (e: ErroServidor) { aviso = tratar(e) }

@@ -150,7 +150,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         carregando = true; erro = ""
         escopo.launch {
             try {
-                val d = Api.abrir(cidade.id, item.id)
+                val d = Repo.abrir(cidade.id, item.id)
                 modelo = Modelo(d.conteudo); versao = d.versao; alterado = false; rev++
                 abertos.removeAll { modelo?.equipamento(it) == null }
                 // os locais ligados por cabo (pro sinal atravessar), em cadeia
@@ -160,7 +160,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                     val did = fila.removeFirst()
                     if (did == item.id || did in mapa) continue
                     try {
-                        val o = Api.abrir(cidade.id, did)
+                        val o = Repo.abrir(cidade.id, did)
                         mapa[did] = o.conteudo
                         fila.addAll(Enlaces.ligados(o.conteudo))
                     } catch (e: ErroServidor) { if (e.status == 401) throw e }
@@ -190,13 +190,13 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 Enlaces.definir(rp.conteudoDestino, caboLa, JSONObject().put("diagrama", item.id).put("cabo", rp.cabo)
                     .put("titulo", item.titulo).put("saida", saidaLa).put("saida_outro", saidaAqui)
                     .put("rota", Enlaces.rotaJson(pontos.reversed())).put("metros", metros))
-                Api.salvar(cidade.id, rp.destino.id, rp.conteudoDestino, rp.versaoDestino)
+                Repo.salvar(cidade.id, rp.destino.id, rp.conteudoDestino, rp.versaoDestino)
                 Enlaces.definir(m0.json, rp.cabo, JSONObject().put("diagrama", rp.destino.id).put("cabo", caboLa)
                     .put("titulo", rp.destino.titulo).put("saida", saidaAqui).put("saida_outro", saidaLa)
                     .put("rota", Enlaces.rotaJson(pontos)).put("metros", metros))
                 outros = outros + (rp.destino.id to rp.conteudoDestino)
                 rev++
-                versao = Api.salvar(cidade.id, item.id, m0.json, versao)
+                versao = Repo.salvar(cidade.id, item.id, m0.json, versao).versao
                 alterado = false
                 avisar("Cabo ligado a ${rp.destino.titulo} (${formatarMetros(metros)})")
             } catch (e: ErroServidor) {
@@ -214,17 +214,17 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
             try {
                 val did = enl.optString("diagrama")
                 try {
-                    val d = Api.abrir(cidade.id, did)
+                    val d = Repo.abrir(cidade.id, did)
                     val outroCabo = enl.optString("cabo")
                     if (Enlaces.enlace(d.conteudo, outroCabo)?.optString("diagrama") == item.id) {
                         Enlaces.definir(d.conteudo, outroCabo, null)
-                        Api.salvar(cidade.id, did, d.conteudo, d.versao)
+                        Repo.salvar(cidade.id, did, d.conteudo, d.versao)
                     }
                 } catch (e: ErroServidor) { if (e.status != 404) throw e }
                 Enlaces.definir(m0.json, cabo, null)
                 outros = outros - did
                 rev++
-                versao = Api.salvar(cidade.id, item.id, m0.json, versao)
+                versao = Repo.salvar(cidade.id, item.id, m0.json, versao).versao
                 alterado = false
                 avisar("Cabo desligado")
             } catch (e: ErroServidor) { avisar(tratar(e)) }
@@ -237,9 +237,10 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         salvando = true
         escopo.launch {
             try {
-                versao = Api.salvar(cidade.id, item.id, m.json, versao, forcar)
+                val sv = Repo.salvar(cidade.id, item.id, m.json, versao, forcar)
+                versao = sv.versao
                 alterado = false
-                avisar("Salvo no servidor")
+                avisar(if (sv.enviado) "Salvo no servidor" else "Sem internet: salvo no celular, envia quando a rede voltar")
                 depois()
             } catch (e: ErroServidor) {
                 if (e.status == 409) conflito = e.extra?.optString("alterado_por").orEmpty().ifEmpty { "Outra pessoa" }
@@ -290,7 +291,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(avisos) },
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = {
@@ -331,7 +332,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
-        },
+            FaixaOffline()
+        } },
         bottomBar = {
             if (lote.isNotEmpty() && origem == null && m != null) BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
@@ -376,7 +378,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                     CartaoEnlace(Enlaces.enlace(m.json, eqAberto.id),
                         aoLigar = {
                             ligar = eqAberto.id; locais = null
-                            escopo.launch { try { locais = Api.diagramas(cidade.id) } catch (e: ErroServidor) { ligar = null; avisar(tratar(e)) } }
+                            escopo.launch { try { locais = Repo.diagramas(cidade.id) } catch (e: ErroServidor) { ligar = null; avisar(tratar(e)) } }
                         },
                         aoAbrir = { abrirOutroLado(eqAberto.id) },
                         aoRota = {
@@ -384,8 +386,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             escopo.launch {
                                 try {
                                     val did = enl.optString("diagrama")
-                                    val d = Api.abrir(cidade.id, did)
-                                    val dest = (try { Api.diagramas(cidade.id) } catch (e: ErroServidor) { emptyList() })
+                                    val d = Repo.abrir(cidade.id, did)
+                                    val dest = (try { Repo.diagramas(cidade.id) } catch (e: ErroServidor) { emptyList() })
                                         .firstOrNull { it.id == did } ?: itemMinimo(did, enl.optString("titulo"))
                                     rota = RotaPendente(eqAberto.id, dest, d.conteudo, d.versao, enl.optString("cabo"), Enlaces.rota(enl))
                                 } catch (e: ErroServidor) { avisar(tratar(e)) }
@@ -420,7 +422,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         DialogoEscolherLocal(locais, item.id, aoFechar = { ligar = null }, aoEscolher = { dest ->
             ligar = null
             escopo.launch {
-                try { destino = Triple(cabo, dest, Api.abrir(cidade.id, dest.id)) } catch (e: ErroServidor) { avisar(tratar(e)) }
+                try { destino = Triple(cabo, dest, Repo.abrir(cidade.id, dest.id)) } catch (e: ErroServidor) { avisar(tratar(e)) }
             }
         })
     }
