@@ -112,9 +112,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         MapView(ctx).apply {
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            setTileSource(fonteDeTiles(fonte))
             minZoomLevel = 3.0
-            maxZoomLevel = if (fonte == "satelite") 18.0 else 19.0
+            MapaOffline.aplicar(this, ctx, fonte)
             controller.setZoom(5.0)
             controller.setCenter(GeoPoint(-7.2, -36.5))
             overlays.add(MapEventsOverlay(object : MapEventsReceiver {
@@ -244,9 +243,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     fun trocarFonte() {
         fonte = if (fonte == "mapa") "satelite" else "mapa"
         Preferencias.guardarFonteMapa(ctx, fonte)
-        mapa.setTileSource(fonteDeTiles(fonte))
-        mapa.maxZoomLevel = if (fonte == "satelite") 18.0 else 19.0
-        if (mapa.zoomLevelDouble > mapa.maxZoomLevel) mapa.controller.setZoom(mapa.maxZoomLevel)
+        MapaOffline.aplicar(mapa, ctx, fonte)
     }
 
     fun minhaPosicao(): GeoPoint? = if (permitido) eu.myLocation else null

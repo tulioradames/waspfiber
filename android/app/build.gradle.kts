@@ -24,8 +24,8 @@ android {
         applicationId = "com.waspfiber.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "M0.8"
+        versionCode = 9
+        versionName = "M0.9"
     }
 
     signingConfigs {
@@ -87,6 +87,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // mapa (OpenStreetMap / satelite Esri), sem chave e sem Google
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // M0.9: mapa de ruas sem internet (arquivo Mapsforge baixado uma vez do servidor)
+    implementation("org.osmdroid:osmdroid-mapsforge:6.1.20")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

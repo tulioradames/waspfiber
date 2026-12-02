@@ -1,9 +1,11 @@
 package com.waspfiber.app
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -172,6 +174,53 @@ object Api {
         val r = pedir("POST", "/api/cidades/${q(cidadeId)}/diagramas",
                       JSONObject().put("nome", nome).put("conteudo", conteudo))
         return Diagrama(r.getString("id"), conteudo, r.getString("versao"))
+    }
+
+    // ---------------- mapas sem internet (B0.49) ----------------
+    suspend fun mapas(): List<MapaRemoto> {
+        val l = pedir("GET", "/api/mapas").getJSONArray("mapas")
+        return (0 until l.length()).map { i -> l.getJSONObject(i).let {
+            MapaRemoto(it.getString("id"), it.optString("titulo"), it.optString("descricao"),
+                       it.optLong("bytes"), it.optString("versao")) } }
+    }
+
+    /** baixa /api/mapas/<id> pra `parte`, continuando de onde parou (Range) */
+    suspend fun baixarMapa(id: String, parte: File, progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+        val inicio = if (parte.exists()) parte.length() else 0L
+        val c = try { URL(servidor + "/api/mapas/" + q(id)).openConnection() as HttpURLConnection }
+                catch (e: IOException) { throw ErroServidor("Sem conexao com o WaspFiber.", semConexao = true) }
+        try {
+            c.connectTimeout = 20000; c.readTimeout = 60000
+            token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            if (inicio > 0) c.setRequestProperty("Range", "bytes=$inicio-")
+            val st = c.responseCode
+            if (st == 416) return@withContext           // ja estava completo
+            if (st != 200 && st != 206) {
+                val txt = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                val j = try { JSONObject(txt) } catch (e: Exception) { JSONObject() }
+                throw ErroServidor(j.optString("erro").ifBlank { "O servidor respondeu $st." }, st)
+            }
+            val continuar = st == 206
+            val total = (if (continuar) inicio else 0L) + c.contentLengthLong.coerceAtLeast(0)
+            var feito = if (continuar) inicio else 0L
+            java.io.FileOutputStream(parte, continuar).use { sai ->
+                c.inputStream.use { ent ->
+                    val buf = ByteArray(1 shl 16)
+                    var ultimo = 0L
+                    while (true) {
+                        ensureActive()
+                        val n = ent.read(buf)
+                        if (n < 0) break
+                        sai.write(buf, 0, n); feito += n
+                        if (feito - ultimo > (1 shl 20)) { progresso(feito, total); ultimo = feito }
+                    }
+                }
+            }
+            progresso(feito, total)
+            if (total > 0 && feito < total) throw ErroServidor("Download incompleto.", semConexao = true)
+        } catch (e: ErroServidor) { throw e
+        } catch (e: IOException) { throw ErroServidor("Sem conexao com o WaspFiber.", semConexao = true)
+        } finally { c.disconnect() }
     }
 
     suspend fun salvar(cidadeId: String, diagramaId: String, conteudo: JSONObject,

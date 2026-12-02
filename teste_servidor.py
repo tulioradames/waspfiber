@@ -249,6 +249,33 @@ checar(len(item.get("cabos") or []) == 1 and item["cabos"][0]["enlace"]["metros"
        and item["cabos"][0]["fibras"] == 24, "resumo da cidade traz o cabo ligado e a rota", item.get("cabos"))
 checar(all(i.get("cabos") == [] for i in c.diagramas("santos-sp") if i["id"] != nl["id"]),
        "locais sem cabo ligado: lista vazia")
+print("== mapas sem internet (B0.49) ==")
+import json
+import urllib.request as _ur
+_arm = srv.RequestHandlerClass.armazem
+_arm.pasta_mapas = tempfile.mkdtemp(prefix="waspfiber_mapas_")
+_conteudo = os.urandom(3 * 1024 * 1024 + 123)
+with open(os.path.join(_arm.pasta_mapas, "nordeste.map"), "wb") as _f:
+    _f.write(_conteudo)
+with open(os.path.join(_arm.pasta_mapas, "mapas.json"), "w") as _f:
+    json.dump({"nordeste": {"titulo": "Nordeste", "descricao": "9 estados"}}, _f)
+_lista = c.pedir("GET", "/api/mapas")["mapas"]
+checar(len(_lista) == 1 and _lista[0]["id"] == "nordeste" and _lista[0]["titulo"] == "Nordeste"
+       and _lista[0]["bytes"] == len(_conteudo), "lista de mapas com tamanho e titulo", _lista)
+def _baixar(inicio=0):
+    r = _ur.Request(url + "/api/mapas/nordeste", headers={"Authorization": "Bearer " + c.token,
+                                                         **({"Range": "bytes=%d-" % inicio} if inicio else {})})
+    with _ur.urlopen(r) as resp:
+        return resp.status, resp.headers, resp.read()
+_st, _h, _dados = _baixar()
+checar(_st == 200 and _dados == _conteudo and _h.get("Accept-Ranges") == "bytes", "baixa o mapa inteiro")
+_st, _h, _dados = _baixar(1000000)
+checar(_st == 206 and _dados == _conteudo[1000000:] and
+       _h.get("Content-Range") == "bytes 1000000-%d/%d" % (len(_conteudo) - 1, len(_conteudo)),
+       "continua de onde parou (Range)")
+checar(erro_de(lambda: c.pedir("GET", "/api/mapas/..%2fsessoes")) is not None, "nome de mapa invalido: recusa")
+_sem = nuvem.Conexao(url)
+checar(erro_de(lambda: _sem.pedir("GET", "/api/mapas")) is not None, "sem login nao baixa mapa")
 c.sair()
 checar(erro_de(lambda: c.cidades()) is not None and "token" not in nuvem.ler_sessao(),
        "sair encerra a sessao")

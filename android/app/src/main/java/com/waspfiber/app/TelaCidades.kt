@@ -35,6 +35,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +51,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoSair: () -> Unit,
+fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit, aoSair: () -> Unit,
                 tratar: (ErroServidor) -> String) {
     val escopo = rememberCoroutineScope()
     var cidades by remember { mutableStateOf<List<Cidade>?>(null) }
@@ -75,6 +77,9 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoSair: () -> Unit,
                     }
                 },
                 actions = {
+                    IconButton(onClick = aoMapas) {
+                        Icon(Icons.Default.Map, "Mapa sem internet")
+                    }
                     IconButton(onClick = { cidades = null; recarregar++ }) {
                         Icon(Icons.Default.Refresh, "Atualizar")
                     }
@@ -106,9 +111,25 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoSair: () -> Unit,
                     Text("Toque em Nova cidade pra comecar.",
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding =
+                else -> { val lista = cidades.orEmpty(); LazyColumn(Modifier.fillMaxSize(), contentPadding =
                     androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 96.dp)) {
-                    items(cidades!!, key = { it.id }) { cidade ->
+                    if (MapaOffline.instalados.isEmpty()) item {
+                        // empurrao pro tecnico: sem o mapa baixado, sem internet nao tem ruas
+                        Card(onClick = aoMapas, colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2416),
+                                                                                  contentColor = MaterialTheme.colorScheme.onSurface),
+                             modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Map, null, tint = Color(0xFFF2B84B))
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Baixe o mapa para usar sem internet", fontSize = 15.sp)
+                                    Text("Uma vez so, de preferencia no Wi-Fi.", fontSize = 12.sp,
+                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    items(lista, key = { it.id }) { cidade ->
                         Card(onClick = { aoAbrir(cidade) },
                              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                                               contentColor = MaterialTheme.colorScheme.onSurface),
@@ -126,7 +147,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoSair: () -> Unit,
                             }
                         }
                     }
-                }
+                } }
             }
         }
     }
@@ -150,7 +171,10 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoSair: () -> Unit,
                 TextButton(onClick = {
                     escopo.launch {
                         try {
-                            val c = Api.criarCidade(nome.trim(), uf.trim())
+                            val u = uf.trim().uppercase()
+                            if (nome.isBlank()) { erroDialogo = "Informe o nome da cidade."; return@launch }
+                            if (u.isNotEmpty() && u !in UFS) { erroDialogo = "UF invalida: $u."; return@launch }
+                            val c = Repo.criarCidade(nome.trim(), u)
                             novaCidade = false
                             aoAbrir(c)
                         } catch (e: ErroServidor) { erroDialogo = tratar(e) }
@@ -182,3 +206,7 @@ internal fun Carregando() = Box(Modifier.fillMaxSize()) {
 }
 
 internal fun Modifier.tocavel(acao: () -> Unit) = this.clickable(onClick = acao)
+
+/** as 27 UFs (sem internet o servidor nao confere: o app confere) */
+val UFS = setOf("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB",
+                "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")

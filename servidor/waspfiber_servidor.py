@@ -25,6 +25,8 @@ Uso:
 
 API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     GET  /api/saude
+    GET  /api/mapas                    (B0.49) mapas de ruas pra usar sem internet
+    GET  /api/mapas/<id>               (B0.49) o arquivo .map (aceita Range: retoma)
     GET  /api/empresas                       (publico: nome e dominio de e-mail)
     POST /api/entrar                         {empresa, usuario, senha}
     POST /api/sair
@@ -56,7 +58,7 @@ import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSAO_SERVIDOR = "B0.48"
+VERSAO_SERVIDOR = "B0.49"
 EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
@@ -120,12 +122,40 @@ class Armazem:
     """Tudo o que o servidor guarda. Uma trava por armazem: as gravacoes sao
     rapidas e assim duas pessoas salvando ao mesmo tempo nunca se misturam."""
 
-    def __init__(self, pasta):
+    def __init__(self, pasta, pasta_mapas=None):
         self.pasta = os.path.abspath(os.path.expanduser(pasta))
+        # B0.49: mapas offline (centenas de MB) ficam fora dos dados - e dos backups
+        self.pasta_mapas = os.path.abspath(os.path.expanduser(
+            pasta_mapas or os.path.join(os.path.dirname(self.pasta), "waspfiber-mapas")))
         os.makedirs(os.path.join(self.pasta, "empresas"), exist_ok=True)
         self.trava = threading.RLock()
         self.sessoes = _ler_json(os.path.join(self.pasta, "sessoes.json"), {}) or {}
         self.erros_login = {}        # (empresa, login) -> [instantes dos erros]
+
+    # ---------------- mapas offline (B0.49) ----------------
+    def listar_mapas(self):
+        """[{id, titulo, bytes, versao}] dos .map da pasta de mapas. Titulo e
+        descricao opcionais em mapas.json: {"nordeste": {"titulo": "Nordeste"}}."""
+        extra = _ler_json(os.path.join(self.pasta_mapas, "mapas.json"), {}) or {}
+        itens = []
+        for nome in sorted(os.listdir(self.pasta_mapas)) if os.path.isdir(self.pasta_mapas) else []:
+            if not nome.endswith(".map") or not re.fullmatch(r"[a-z0-9-]+\.map", nome):
+                continue
+            mid = nome[:-4]
+            st = os.stat(os.path.join(self.pasta_mapas, nome))
+            info = extra.get(mid) or {}
+            itens.append({"id": mid, "titulo": info.get("titulo") or mid.replace("-", " ").title(),
+                          "descricao": info.get("descricao", ""), "bytes": st.st_size,
+                          "versao": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))})
+        return itens
+
+    def caminho_mapa(self, mapa_id):
+        if not re.fullmatch(r"[a-z0-9-]{1,60}", mapa_id or ""):
+            raise ErroApi(404, "Mapa nao encontrado.")
+        caminho = os.path.join(self.pasta_mapas, mapa_id + ".map")
+        if not os.path.isfile(caminho):
+            raise ErroApi(404, "Mapa nao encontrado.")
+        return caminho
 
     # ---------------- empresas e usuarios ----------------
     def _p_empresa(self, empresa):
@@ -627,6 +657,36 @@ class Manipulador(BaseHTTPRequestHandler):
         except ValueError:
             raise ErroApi(400, "JSON invalido.")
 
+    def _enviar_arquivo(self, caminho, versao):
+        """Manda o arquivo em pedacos; com "Range: bytes=N-" continua de onde parou."""
+        total = os.path.getsize(caminho)
+        inicio = 0
+        faixa = self.headers.get("Range") or ""
+        m = re.fullmatch(r"bytes=(\d+)-", faixa.strip())
+        if m:
+            inicio = int(m.group(1))
+            if inicio >= total:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % total)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        self.send_response(206 if inicio else 200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(total - inicio))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", '"%s"' % versao)
+        if inicio:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (inicio, total - 1, total))
+        self.end_headers()
+        with open(caminho, "rb") as arq:
+            arq.seek(inicio)
+            while True:
+                bloco = arq.read(1 << 20)
+                if not bloco:
+                    break
+                self.wfile.write(bloco)
+
     def _sessao(self):
         cab = self.headers.get("Authorization") or ""
         token = cab[7:] if cab.startswith("Bearer ") else ""
@@ -675,6 +735,12 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._responder(200, {"usuario": s["usuario"], "nome": s["nome"],
                                              "papel": s.get("papel", "usuario"), "empresa": emp,
                                              "empresa_nome": a.empresa(emp)["nome"]})
+            if rota == ["mapas"] and metodo == "GET":
+                return self._responder(200, {"mapas": a.listar_mapas()})
+            if len(rota) == 2 and rota[0] == "mapas" and metodo == "GET":
+                caminho = a.caminho_mapa(rota[1])
+                versao = next((m["versao"] for m in a.listar_mapas() if m["id"] == rota[1]), "")
+                return self._enviar_arquivo(caminho, versao)
             if rota[:1] == ["pedidos"]:
                 if s.get("papel") != "admin":
                     raise ErroApi(403, "So o administrador da empresa aprova pedidos de acesso.")
@@ -745,8 +811,8 @@ class Manipulador(BaseHTTPRequestHandler):
         self._tratar("DELETE")
 
 
-def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765):
-    armazem = Armazem(pasta_dados)
+def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None):
+    armazem = Armazem(pasta_dados, pasta_mapas)
     classe = type("ManipuladorWasp", (Manipulador,), {"armazem": armazem})
     return ThreadingHTTPServer((endereco, porta), classe)
 

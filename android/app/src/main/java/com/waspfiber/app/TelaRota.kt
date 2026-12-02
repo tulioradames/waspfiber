@@ -61,8 +61,7 @@ fun TelaRota(origem: Pair<Double, Double>, tipoOrigem: String, nomeOrigem: Strin
         MapView(ctx).apply {
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            setTileSource(fonteDeTiles(fonte))
-            maxZoomLevel = if (fonte == "satelite") 18.0 else 19.0
+            MapaOffline.aplicar(this, ctx, fonte)
             overlays.add(MapEventsOverlay(object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
                     p?.let { meio.add(it.latitude to it.longitude) }; return true

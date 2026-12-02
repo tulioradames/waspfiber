@@ -10,3 +10,5 @@ assinatura.properties
 *.p12
 *.jks
 *.keystore
+# mapa offline gerado (centenas de MB): fica fora do git, ver mapa/gerar_mapa_nordeste.bat
+mapa/*.map

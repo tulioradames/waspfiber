@@ -65,6 +65,12 @@ object Repo {
     private fun arqCidades() = File(pasta("cache"), "cidades.json")
     private fun arqFila(cid: String, did: String) = File(pasta("fila"), "${cid}__${did}.json")
     private fun arqRenomeados() = File(pasta("cache"), "renomeados.json")
+    /** cidades criadas sem internet (M0.9): enviadas antes dos locais delas */
+    private fun pastaCidadesNovas() = pasta("fila_cidades")
+    private const val PREFIXO_CIDADE = "local-cidade-"
+    private fun cidadeLocal(cid: String) = cid.startsWith(PREFIXO_CIDADE)
+    private fun semAcento(t: String) = java.text.Normalizer.normalize(t.trim().lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
 
     /** id local (criado sem internet) que ja ganhou id do servidor */
     private fun resolver(did: String): String = ler(arqRenomeados())?.optString(did)?.ifEmpty { null } ?: did
@@ -81,14 +87,36 @@ object Repo {
             Api.cidadesJson().also { gravar(arqCidades(), JSONObject().put("lista", it).put("quando", System.currentTimeMillis())); online() }
         } catch (e: ErroServidor) {
             if (!e.semConexao) throw e
-            val c = ler(arqCidades()) ?: throw e
+            val c = ler(arqCidades()) ?: if (pastaCidadesNovas().listFiles().orEmpty().isNotEmpty())
+                JSONObject().put("lista", JSONArray()) else throw e
             offline(c.optLong("quando")); c.getJSONArray("lista")
         }
-        return (0 until lista.length()).map { Api.cidadeDeJson(lista.getJSONObject(it)) }
+        val r = (0 until lista.length()).map { Api.cidadeDeJson(lista.getJSONObject(it)) }.toMutableList()
+        for (f in pastaCidadesNovas().listFiles().orEmpty().sortedBy { it.name }) {
+            val c = ler(f) ?: continue
+            val id = c.getString("id")
+            r += Cidade(id, c.optString("nome"), c.optString("uf"), c.optString("titulo"), pendentesDa(id).size)
+        }
+        return r
     }
 
-    suspend fun diagramas(cid: String): List<ItemDiagrama> {
-        val lista = try {
+    /** sem internet: a cidade fica no celular e ja pode receber locais; sobe quando a rede voltar */
+    suspend fun criarCidade(nome: String, uf: String): Cidade {
+        try {
+            return Api.criarCidade(nome, uf).also { online() }
+        } catch (e: ErroServidor) { if (!e.semConexao) throw e }
+        val id = PREFIXO_CIDADE + System.currentTimeMillis()
+        val u = uf.trim().uppercase()
+        val titulo = if (u.isEmpty()) nome.trim() else "${nome.trim()} - $u"
+        gravar(File(pastaCidadesNovas(), "$id.json"), JSONObject().put("id", id).put("nome", nome.trim())
+            .put("uf", u).put("titulo", titulo).put("quando", System.currentTimeMillis()).put("erro", ""))
+        atualizarEstado(); offline(0)
+        return Cidade(id, nome.trim(), u, titulo, 0)
+    }
+
+    suspend fun diagramas(cid0: String): List<ItemDiagrama> {
+        val cid = resolver(cid0)
+        val lista = if (cidadeLocal(cid)) JSONArray() else try {
             Api.diagramasJson(cid).also {
                 gravar(arqLista(cid), JSONObject().put("lista", it).put("quando", System.currentTimeMillis()))
                 online()
@@ -96,7 +124,10 @@ object Repo {
             }
         } catch (e: ErroServidor) {
             if (!e.semConexao) throw e
-            val c = ler(arqLista(cid)) ?: if (pendentesDa(cid).isNotEmpty()) JSONObject().put("lista", JSONArray()) else throw e
+            val c = ler(arqLista(cid)) ?: if (pendentesDa(cid).isNotEmpty()) JSONObject().put("lista", JSONArray()) else throw ErroServidor(
+                "Sem internet, e esta cidade ainda nao foi aberta com internet neste celular. " +
+                "O mapa de ruas funciona; os equipamentos aparecem depois de abrir a cidade uma vez com internet.",
+                semConexao = true)
             offline(c.optLong("quando")); c.getJSONArray("lista")
         }
         // o que esta na fila deste celular vale mais (e os criados sem internet aparecem)
@@ -128,7 +159,8 @@ object Repo {
         }
     }
 
-    suspend fun abrir(cid: String, did0: String): Diagrama {
+    suspend fun abrir(cid0: String, did0: String): Diagrama {
+        val cid = resolver(cid0)
         val did = resolver(did0)
         ler(arqFila(cid, did))?.let { p ->       // alterado aqui e nao enviado: vale o daqui
             return Diagrama(did, p.getJSONObject("conteudo"), p.optString("versao_base"))
@@ -149,7 +181,17 @@ object Repo {
     }
 
     // ---------------- escrita ----------------
-    suspend fun criarDiagrama(cid: String, nome: String, conteudo: JSONObject): Diagrama = try {
+    suspend fun criarDiagrama(cid0: String, nome: String, conteudo: JSONObject): Diagrama {
+        val cid = resolver(cid0)
+        if (cidadeLocal(cid)) {         // a cidade ainda nem existe no servidor
+            val did = PREFIXO_LOCAL + System.currentTimeMillis()
+            enfileirar(cid, did, conteudo, "", criar = true, nome = nome)
+            return Diagrama(did, conteudo, "")
+        }
+        return criarDiagramaNoServidor(cid, nome, conteudo)
+    }
+
+    private suspend fun criarDiagramaNoServidor(cid: String, nome: String, conteudo: JSONObject): Diagrama = try {
         Api.criarDiagrama(cid, nome, conteudo).also {
             gravar(arqCache(cid, it.id), JSONObject().put("conteudo", conteudo).put("versao", it.versao)
                 .put("quando", System.currentTimeMillis()))
@@ -163,8 +205,9 @@ object Repo {
         Diagrama(did, conteudo, "")
     }
 
-    suspend fun salvar(cid: String, did0: String, conteudo: JSONObject, versaoBase: String,
+    suspend fun salvar(cid0: String, did0: String, conteudo: JSONObject, versaoBase: String,
                        forcar: Boolean = false): Salvo {
+        val cid = resolver(cid0)
         val did = resolver(did0)
         val fila = ler(arqFila(cid, did))
         if (fila?.optBoolean("criar") == true) {
@@ -209,7 +252,10 @@ object Repo {
                      p.optJSONObject("conteudo")?.optJSONObject("local")?.optString("nome")?.ifEmpty { null }
                          ?: p.optString("nome").ifEmpty { p.optString("diagrama") },
                      p.optBoolean("criar"), p.optString("conflito"), p.optString("erro"), p.optLong("quando"))
-        }.sortedBy { it.quando }
+        }.plus(pastaCidadesNovas().listFiles().orEmpty().mapNotNull { f ->
+            val c = ler(f) ?: return@mapNotNull null
+            Pendente(c.optString("id"), "", "Cidade " + c.optString("titulo"), true, "", c.optString("erro"), c.optLong("quando"))
+        }).sortedBy { it.quando }
     }
 
     fun enviarDepois() { escopo.launch { enviarPendentes() } }
@@ -220,11 +266,34 @@ object Repo {
         var enviados = 0
         withContext(Dispatchers.Main) { EstadoOffline.enviando = true }
         try {
+            var parar = false
+            for (f in pastaCidadesNovas().listFiles().orEmpty().sortedBy { it.name }) {
+                val c = ler(f) ?: continue
+                if (c.optString("erro").isNotEmpty()) continue
+                try {
+                    val nova = try { Api.criarCidade(c.optString("nome"), c.optString("uf")) } catch (e: ErroServidor) {
+                        if (e.status != 409) throw e
+                        // alguem criou a mesma cidade nesse meio tempo: usa a de la (nao duplica)
+                        Api.cidades().firstOrNull { semAcento(it.titulo) == semAcento(c.optString("titulo")) } ?: throw e
+                    }
+                    f.delete()
+                    renomearCidade(c.getString("id"), nova.id)
+                    enviados++
+                } catch (e: ErroServidor) {
+                    when {
+                        e.semConexao -> { withContext(Dispatchers.Main) { EstadoOffline.semConexao = true }; parar = true; break }
+                        e.status == 401 -> { parar = true; break }
+                        else -> gravar(f, c.put("erro", e.message ?: "erro"))
+                    }
+                }
+            }
+            if (parar) return@withLock enviados
             val arquivos = pasta("fila").listFiles().orEmpty().mapNotNull { f -> ler(f)?.let { f to it } }
                 .sortedWith(compareBy({ !it.second.optBoolean("criar") }, { it.second.optLong("quando") }))
             for ((f, p) in arquivos) {
                 if (p.optString("conflito").isNotEmpty() || p.optString("erro").isNotEmpty()) continue
                 val cid = p.getString("cidade"); val did = p.getString("diagrama")
+                if (cidadeLocal(cid)) continue          // a cidade dele ainda nao subiu
                 val conteudo = p.getJSONObject("conteudo")
                 try {
                     if (p.optBoolean("criar")) {
@@ -261,6 +330,18 @@ object Repo {
         enviados
     }
 
+    /** a cidade criada sem internet ganhou id no servidor: os locais dela passam a apontar pra ele */
+    private fun renomearCidade(antigo: String, novo: String) {
+        gravar(arqRenomeados(), (ler(arqRenomeados()) ?: JSONObject()).put(antigo, novo))
+        for (f in pasta("fila").listFiles().orEmpty()) {
+            val p = ler(f) ?: continue
+            if (p.optString("cidade") != antigo) continue
+            p.put("cidade", novo)
+            gravar(arqFila(novo, p.getString("diagrama")), p)
+            f.delete()
+        }
+    }
+
     /** o criado sem internet ganhou id no servidor: troca as referencias (cabos ligados) */
     private fun renomear(antigo: String, novo: String) {
         gravar(arqRenomeados(), (ler(arqRenomeados()) ?: JSONObject()).put(antigo, novo))
@@ -280,6 +361,11 @@ object Repo {
 
     /** conflito: manter a versao deste celular (manda por cima) */
     fun manterMinha(p: Pendente) {
+        if (p.diagrama.isEmpty()) {             // cidade recusada: tenta de novo
+            val fc = File(pastaCidadesNovas(), "${p.cidade}.json")
+            ler(fc)?.let { gravar(fc, it.put("erro", "")) }
+            atualizarEstado(); enviarDepois(); return
+        }
         val f = arqFila(p.cidade, p.diagrama)
         ler(f)?.let { gravar(f, it.put("conflito", "").put("erro", "").put("forcar", true)) }
         atualizarEstado(); enviarDepois()
@@ -287,6 +373,11 @@ object Repo {
 
     /** conflito: ficar com a do servidor (descarta o que foi feito aqui) */
     fun usarDoServidor(p: Pendente) {
+        if (p.diagrama.isEmpty()) {             // desiste da cidade (e do que foi feito nela)
+            File(pastaCidadesNovas(), "${p.cidade}.json").delete()
+            pasta("fila").listFiles().orEmpty().filter { ler(it)?.optString("cidade") == p.cidade }.forEach { it.delete() }
+            atualizarEstado(); EstadoOffline.rodada++; return
+        }
         arqFila(p.cidade, p.diagrama).delete()
         arqCache(p.cidade, p.diagrama).delete()
         atualizarEstado(); EstadoOffline.rodada++

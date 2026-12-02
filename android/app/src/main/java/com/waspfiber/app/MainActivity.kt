@@ -24,6 +24,8 @@ import java.io.File
 sealed interface Tela {
     data object Login : Tela
     data object Cidades : Tela
+    /** baixar / atualizar o mapa de ruas pra usar sem internet */
+    data object Mapas : Tela
     data class Mapa(val cidade: Cidade) : Tela
     /** item == null: equipamento novo (no ponto sugerido) */
     data class Equipamento(val cidade: Cidade, val item: ItemDiagrama?, val ponto: GeoPoint?) : Tela
@@ -58,6 +60,8 @@ class MainActivity : ComponentActivity() {
             .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) { Repo.enviarDepois() }
             })
+        // mapa offline: o desenhista de ruas do Mapsforge
+        org.osmdroid.mapsforge.MapsForgeTileSource.createInstance(application)
         setContent { MaterialTheme(colorScheme = Cores) { App() } }
     }
 }
@@ -91,6 +95,8 @@ fun App() {
     }
 
     BackHandler(enabled = pilha.size > 1) { voltar() }
+    // o mapa de ruas sem internet que ja esta no celular
+    remember { MapaOffline.carregar(ctx) }
 
     when (val tela = pilha.last()) {
         Tela.Login -> TelaLogin(aviso) { nova ->
@@ -100,7 +106,8 @@ fun App() {
             pilha.clear()
             pilha.add(Tela.Cidades)
         }
-        Tela.Cidades -> TelaCidades(sessao, aoAbrir = { ir(Tela.Mapa(it)) },
+        Tela.Mapas -> TelaMapasOffline(aoVoltar = ::voltar, tratar = ::tratar)
+        Tela.Cidades -> TelaCidades(sessao, aoAbrir = { ir(Tela.Mapa(it)) }, aoMapas = { ir(Tela.Mapas) },
                                     aoSair = { sair() }, tratar = ::tratar)
         is Tela.Mapa -> TelaMapa(tela.cidade, aoVoltar = ::voltar,
                                  aoEquipamento = { item, ponto -> ir(Tela.Equipamento(tela.cidade, item, ponto)) },
