@@ -155,9 +155,14 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             eu.enableMyLocation()
             if (!mapa.overlays.contains(eu)) mapa.overlays.add(eu)
             eu.runOnFirstFix {
-                // cidade sem nenhum ponto: comeca onde o tecnico esta
+                // cidade sem nenhum ponto: vai pro tecnico SO se ele estiver dentro da
+                // cidade aberta (M0.12: antes ia pro GPS e saia da cidade)
+                val area = Municipios.achar(ctx, cidade.nome, cidade.uf)?.area
                 if (itens.orEmpty().none { it.lat != null }) mapa.post {
-                    eu.myLocation?.let { mapa.controller.animateTo(it, 17.0, 800L) }
+                    eu.myLocation?.let { p ->
+                        if (area == null || dentroDaArea(area, p.latitude, p.longitude))
+                            mapa.controller.animateTo(p, 17.0, 800L)
+                    }
                 }
             }
         }

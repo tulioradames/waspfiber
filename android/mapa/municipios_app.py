@@ -18,7 +18,8 @@ def main():
     with open(os.path.join(RAIZ, "servidor", "municipios.json"), encoding="utf-8") as f:
         dados = json.load(f)["municipios"]
     saida = {}
-    for uf in sorted(dados):
+    # so os estados que a Zaaz atende (igual ao ESTADOS_ATENDIDOS do servidor)
+    for uf in ("BA", "CE", "PB", "PE", "RN"):
         lista = sorted(dados[uf].values(), key=lambda m: chave(m["nome"]))
         saida[uf] = [[m["nome"]] + [round(v, 4) for v in m["bbox"]] for m in lista]
     pasta = os.path.join(RAIZ, "android", "app", "src", "main", "assets")

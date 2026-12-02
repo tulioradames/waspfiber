@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.51"
+VERSAO = "B0.52"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -4639,8 +4639,9 @@ class DialogNovaCidade(DialogoBase):
     ao escolher, o mapa da tela vai pra cidade (ao_escolher(bbox)).
     buscar_municipios(uf) -> [{nome, bbox}] (vazio/erro = digita o nome)."""
 
-    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None):
+    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None, ufs=None):
         self.cidade = cidade            # editando uma cidade existente (B0.45)
+        self.ufs = tuple(ufs or nuvem.UFS)   # B0.52: so os estados atendidos
         self.buscar_municipios = buscar_municipios
         self.ao_escolher = ao_escolher
         self.municipios = []
@@ -4653,7 +4654,7 @@ class DialogNovaCidade(DialogoBase):
         ttk.Label(master, text="1. Estado:").grid(row=0, column=0, sticky="w", pady=3)
         self.var_uf = tk.StringVar(value=(self.cidade or {}).get("uf", ""))
         self.cb_uf = ttk.Combobox(master, textvariable=self.var_uf, width=6, state="readonly",
-                                  values=nuvem.UFS)
+                                  values=self.ufs)
         self.cb_uf.grid(row=0, column=1, sticky="w", pady=3)
         self.cb_uf.bind("<<ComboboxSelected>>", lambda e: self._carregar_uf())
         ttk.Label(master, text="2. Cidade:").grid(row=1, column=0, sticky="w", pady=(10, 3))
@@ -5566,7 +5567,8 @@ class TelaInicio(tk.Frame):
     def editar_cidade(self):
         if not self.cidade:
             return
-        dialogo = DialogNovaCidade(self.app, self.cidade, self._buscar_municipios, self._ir_para_area)
+        dialogo = DialogNovaCidade(self.app, self.cidade, self._buscar_municipios, self._ir_para_area,
+                                   self._ufs_atendidas())
         if not dialogo.resultado:
             self._atualizar_mapa(self._itens_mapa)      # desistiu: o mapa volta
             return
@@ -5579,6 +5581,15 @@ class TelaInicio(tk.Frame):
             self.cidade = cidade
             self.atualizar()
 
+    def _ufs_atendidas(self):
+        """(B0.52) estados que aparecem ao criar cidade (do servidor; sem rede = todos)"""
+        if "_ufs" not in self._municipios:
+            try:
+                self._municipios["_ufs"] = self.conexao.ufs_municipios() or None
+            except Exception:
+                return None
+        return self._municipios["_ufs"]
+
     def _buscar_municipios(self, uf):
         """(B0.51) cidades do estado (lista do servidor, guardada enquanto o programa roda)"""
         if uf not in self._municipios:
@@ -5587,6 +5598,7 @@ class TelaInicio(tk.Frame):
 
     def _ir_para_area(self, bbox):
         """(B0.51) escolheu a cidade no dialogo: o mapa vai pra ela"""
+        self._vez_mapa = getattr(self, "_vez_mapa", 0) + 1   # cancela a busca pelo nome
         self.mapa_cidade.aviso = ""
         self.mapa_cidade.mostrar_area(bbox)
 
@@ -5679,7 +5691,12 @@ class TelaInicio(tk.Frame):
             return
         # sem nenhum ponto: centraliza na propria cidade (busca pelo nome)
 
+        vez = self._vez_mapa = getattr(self, "_vez_mapa", 0) + 1
+
         def pronto(achados, erro):
+            # B0.52: se o mapa ja foi levado pra outra cidade (dialogo), nao volta
+            if vez != self._vez_mapa:
+                return
             if not erro and achados and self.cidade is cidade and not self.mapa_cidade.marcadores:
                 self.mapa_cidade.centralizar(achados[0][1], achados[0][2], 13)
         em_segundo_plano(self, lambda: mapa.buscar_endereco(cidade["titulo"], 1), pronto)
@@ -5727,7 +5744,8 @@ class TelaInicio(tk.Frame):
     def nova_cidade(self):
         if not self.conexao:
             return
-        dialogo = DialogNovaCidade(self.app, None, self._buscar_municipios, self._ir_para_area)
+        dialogo = DialogNovaCidade(self.app, None, self._buscar_municipios, self._ir_para_area,
+                                   self._ufs_atendidas())
         if not dialogo.resultado:
             if self.cidade:
                 self._atualizar_mapa(self._itens_mapa)  # desistiu: o mapa volta

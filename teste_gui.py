@@ -685,7 +685,7 @@ checar(app.paleta is None or not app.paleta.winfo_exists(), "Ctrl+K nao abre por
 
 
 class CidadeFalsa:
-    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None):
+    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None, ufs=None):
         self.resultado = ("Santos", "SP")
 
 
@@ -705,6 +705,7 @@ class _NovaCidadeRoteiro(fttx.DialogNovaCidade):
     def wait_window(self, janela=None):
         # o dialogo de verdade, sem esperar o usuario: estado -> procurar -> escolher
         _visto["foco_no_estado"] = self.focus_get() is self.cb_uf or not self.var_uf.get()
+        _visto["ufs"] = tuple(self.cb_uf.cget("values"))
         self.var_uf.set("PB")
         self._carregar_uf()
         _visto["qtd_pb"] = self.lista.size()
@@ -725,6 +726,7 @@ app.update()
 checar(_visto.get("foco_no_estado") and _visto.get("qtd_pb") == 223,
        "pergunta o estado primeiro e lista as cidades dele", _visto)
 checar(_visto.get("filtrados") == ["Campina Grande"], "digitar procura na lista", _visto.get("filtrados"))
+checar(_visto.get("ufs") == ("BA", "CE", "PB", "PE", "RN"), "so os estados atendidos (B0.52)", _visto.get("ufs"))
 _lat, _lon, _z = _visto["mapa"]
 checar(-7.4 < _lat < -7.1 and -36.1 < _lon < -35.8 and _z >= 10,
        "ao escolher, o mapa vai pra cidade", _visto["mapa"])
@@ -878,7 +880,7 @@ checar([b.nome_icone for b in _l.botoes_acao] == ["pencil", "trash-2"],
 
 
 class _CidadeEditada:
-    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None):
+    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None, ufs=None):
         self.cidade = cidade
         self.resultado = ("Santos Novo", "SP")
 

@@ -64,7 +64,7 @@ import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSAO_SERVIDOR = "B0.51"
+VERSAO_SERVIDOR = "B0.52"
 EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
@@ -154,9 +154,17 @@ def MUNICIPIOS_POR_ID():
     return _carregar_municipios()["id"]
 
 
+# B0.52: estados que a Zaaz atende (mapa "Documentacao pxx"): so eles aparecem
+# na hora de criar cidade. A tabela continua com o Nordeste inteiro.
+ESTADOS_ATENDIDOS = ("BA", "CE", "PB", "PE", "RN")
+
+
 def municipios_da_uf(uf):
     """(B0.51) [{nome, bbox}] da UF, em ordem alfabetica (sem acento)."""
-    por_uf = _carregar_municipios()["uf"].get((uf or "").strip().upper(), {})
+    uf = (uf or "").strip().upper()
+    if uf not in ESTADOS_ATENDIDOS:
+        return []
+    por_uf = _carregar_municipios()["uf"].get(uf, {})
     return sorted(({"nome": m["nome"], "bbox": m["bbox"]} for m in por_uf.values()),
                   key=lambda m: slug(m["nome"]))
 
@@ -989,7 +997,8 @@ class Manipulador(BaseHTTPRequestHandler):
                                                                  d.get("papel") or "tecnico"))
             admin = eh_gestor(s.get("papel"))
             if rota == ["municipios"] and metodo == "GET":
-                return self._responder(200, {"ufs": sorted(_carregar_municipios()["uf"])})
+                return self._responder(200, {"ufs": [u for u in ESTADOS_ATENDIDOS
+                                                     if u in _carregar_municipios()["uf"]]})
             if len(rota) == 2 and rota[0] == "municipios" and metodo == "GET":
                 return self._responder(200, {"municipios": municipios_da_uf(rota[1])})
             if rota == ["usuarios"] and metodo == "GET":
