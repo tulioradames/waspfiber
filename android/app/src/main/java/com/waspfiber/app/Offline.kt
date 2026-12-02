@@ -144,19 +144,30 @@ object Repo {
 
     /** com internet: deixa todos os diagramas da cidade guardados (so os que mudaram) */
     private fun baixarCidade(cid: String, lista: JSONArray) {
-        escopo.launch {
-            for (i in 0 until lista.length()) {
-                val it0 = lista.getJSONObject(i)
-                val did = it0.getString("id")
-                val guardado = ler(arqCache(cid, did))
-                if (guardado?.optString("versao") == it0.optString("versao")) continue
-                try {
-                    val d = Api.abrir(cid, did)
-                    gravar(arqCache(cid, did), JSONObject().put("conteudo", d.conteudo).put("versao", d.versao)
-                        .put("quando", System.currentTimeMillis()))
-                } catch (e: ErroServidor) { if (e.semConexao) return@launch }
-            }
+        escopo.launch { baixarTudo(cid, lista) }
+    }
+
+    private suspend fun baixarTudo(cid: String, lista: JSONArray) {
+        for (i in 0 until lista.length()) {
+            val it0 = lista.getJSONObject(i)
+            val did = it0.getString("id")
+            val guardado = ler(arqCache(cid, did))
+            if (guardado?.optString("versao") == it0.optString("versao")) continue
+            try {
+                val d = Api.abrir(cid, did)
+                gravar(arqCache(cid, did), JSONObject().put("conteudo", d.conteudo).put("versao", d.versao)
+                    .put("quando", System.currentTimeMillis()))
+            } catch (e: ErroServidor) { if (e.semConexao) return }
         }
+    }
+
+    val iniciado get() = base != null
+
+    /** (M0.10) deixa a cidade inteira no celular agora (lista + todos os locais) */
+    suspend fun guardarCidade(cid: String) {
+        val lista = Api.diagramasJson(cid)
+        gravar(arqLista(cid), JSONObject().put("lista", lista).put("quando", System.currentTimeMillis()))
+        baixarTudo(cid, lista)
     }
 
     suspend fun abrir(cid0: String, did0: String): Diagrama {

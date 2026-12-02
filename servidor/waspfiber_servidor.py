@@ -27,11 +27,14 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     GET  /api/saude
     GET  /api/mapas                    (B0.49) mapas de ruas pra usar sem internet
     GET  /api/mapas/<id>               (B0.49) o arquivo .map (aceita Range: retoma)
+    GET  /api/usuarios                 (B0.50) usuarios ativos da empresa (escolher tecnicos)
+    POST /api/cidades/<c>/tecnicos     (B0.50, admin) {tecnicos: [login...]}
+    GET  /api/cidades/<c>/mapa         (B0.50) mapa de ruas so da cidade (aceita Range)
     GET  /api/empresas                       (publico: nome e dominio de e-mail)
     POST /api/entrar                         {empresa, usuario, senha}
     POST /api/sair
     GET  /api/cidades
-    POST /api/cidades                        {nome, uf}
+    POST /api/cidades                        {nome, uf, tecnicos?}
     GET  /api/cidades/<c>/diagramas
     POST /api/cidades/<c>/diagramas          {nome, conteudo}
     GET  /api/cidades/<c>/diagramas/<d>
@@ -58,7 +61,7 @@ import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSAO_SERVIDOR = "B0.49"
+VERSAO_SERVIDOR = "B0.50"
 EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
@@ -118,6 +121,136 @@ def versao_de(conteudo_bytes):
     return hashlib.sha256(conteudo_bytes).hexdigest()[:16]
 
 
+# ============================================================================
+#  MAPA DE CADA CIDADE (B0.50)
+#  municipios.json (ao lado deste arquivo) tem a area (bbox) de cada municipio,
+#  tirada dos limites do OpenStreetMap. Ao cadastrar a cidade o servidor recorta
+#  o mapa so dela (1 a 5 MB) e os celulares dos tecnicos baixam sozinhos.
+# ============================================================================
+
+_MUNICIPIOS = {}
+
+
+def _carregar_municipios():
+    if "uf" not in _MUNICIPIOS:
+        dados = _ler_json(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                       "municipios.json"), {}) or {}
+        _MUNICIPIOS["uf"] = dados.get("municipios", {})
+        _MUNICIPIOS["id"] = {m["id"]: m for por_uf in _MUNICIPIOS["uf"].values()
+                             for m in por_uf.values()}
+    return _MUNICIPIOS
+
+
+def municipio(nome, uf):
+    """{id, nome, uf, bbox:[sul, oeste, norte, leste]} ou None."""
+    uf = (uf or "").strip().upper()
+    return _carregar_municipios()["uf"].get(uf, {}).get(slug(nome))
+
+
+def MUNICIPIOS_POR_ID():
+    return _carregar_municipios()["id"]
+
+
+class GeradorMapas:
+    """Fila de recortes: um por vez, numa thread. O recorte usa Osmosis + o
+    mapsforge-map-writer (Java) sobre o .osm.pbf da regiao, tudo dentro da
+    pasta de mapas:
+        waspfiber-mapas/fonte/<regiao>.osm.pbf
+        waspfiber-mapas/ferramentas/{jdk*/, osmosis-*/, mapsforge-map-writer-*.jar}
+        waspfiber-mapas/municipios/<id>.map       (o resultado)
+    `executar` pode ser trocado (testes)."""
+
+    MARGEM = 0.01        # graus (~1 km) em volta do municipio
+
+    def __init__(self, pasta_mapas, executar=None):
+        self.pasta = pasta_mapas
+        self.executar = executar or self._executar_java
+        self.de_verdade = executar is None       # o recorte com Java (nao o dos testes)
+        self.fila = []
+        self.erros = {}
+        self.trava = threading.Lock()
+        self.evento = threading.Event()
+        threading.Thread(target=self._laco, daemon=True).start()
+
+    # ------- ferramentas -------
+    def _achar(self, padrao):
+        import glob
+        achados = sorted(glob.glob(os.path.join(self.pasta, padrao)))
+        return achados[-1] if achados else None
+
+    def _ferramentas(self):
+        pbf = self._achar("fonte/*.osm.pbf")
+        osmosis = self._achar("ferramentas/osmosis-*/lib")
+        escritor = self._achar("ferramentas/mapsforge-map-writer-*.jar")
+        java = self._achar("ferramentas/jdk*/bin/java")
+        if not java:
+            import shutil
+            java = shutil.which("java")
+        return (pbf, osmosis, escritor, java) if all((pbf, osmosis, escritor, java)) else None
+
+    def disponivel(self):
+        return not self.de_verdade or self._ferramentas() is not None
+
+    # ------- fila -------
+    def pedir(self, mapa_id, bbox, destino):
+        with self.trava:
+            if any(i == mapa_id for i, _, _ in self.fila):
+                return
+            self.erros.pop(mapa_id, None)
+            self.fila.append((mapa_id, bbox, destino))
+        self.evento.set()
+
+    def _laco(self):
+        while True:
+            self.evento.wait()
+            with self.trava:
+                if not self.fila:
+                    self.evento.clear()
+                    continue
+                mapa_id, bbox, destino = self.fila[0]
+            parte = destino + ".parte"
+            try:
+                os.makedirs(os.path.dirname(destino), exist_ok=True)
+                sul, oeste, norte, leste = bbox
+                m = self.MARGEM
+                t = time.time()
+                self.executar((sul - m, oeste - m, norte + m, leste + m), parte)
+                os.replace(parte, destino)
+                print("mapa %s pronto em %ds" % (mapa_id, time.time() - t), flush=True)
+            except Exception as erro:
+                self.erros[mapa_id] = str(erro)[:300] or "falhou"
+                print("mapa %s falhou: %s" % (mapa_id, erro), flush=True)
+                try:
+                    os.remove(parte)
+                except OSError:
+                    pass
+            with self.trava:
+                self.fila.pop(0)
+
+    def _executar_java(self, bbox, saida):
+        import subprocess
+        ferr = self._ferramentas()
+        if not ferr:
+            raise RuntimeError("Gerador de mapas nao instalado no servidor.")
+        pbf, osmosis, escritor, java = ferr
+        tmp = os.path.join(self.pasta, "tmp")
+        os.makedirs(tmp, exist_ok=True)
+        sul, oeste, norte, leste = bbox
+        cmd = [java, "-Xmx2g", "-Djava.io.tmpdir=" + tmp,
+               "-cp", os.path.join(osmosis, "*") + os.pathsep + escritor,
+               "org.openstreetmap.osmosis.core.Osmosis",
+               "--read-pbf-fast", "file=" + pbf, "workers=2",
+               "--bounding-box", "top=%.5f" % norte, "left=%.5f" % oeste,
+               "bottom=%.5f" % sul, "right=%.5f" % leste, "completeWays=yes",
+               "--mapfile-writer", "file=" + saida, "type=ram", "threads=2",
+               "comment=WaspFiber - dados (c) colaboradores do OpenStreetMap (ODbL)"]
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=3600, cwd=tmp)
+        if r.returncode != 0 or not os.path.isfile(saida):
+            raise RuntimeError("Osmosis saiu com %d: %s" % (
+                r.returncode, r.stdout.decode("utf-8", "replace")[-300:]))
+
+
 class Armazem:
     """Tudo o que o servidor guarda. Uma trava por armazem: as gravacoes sao
     rapidas e assim duas pessoas salvando ao mesmo tempo nunca se misturam."""
@@ -129,7 +262,8 @@ class Armazem:
             pasta_mapas or os.path.join(os.path.dirname(self.pasta), "waspfiber-mapas")))
         os.makedirs(os.path.join(self.pasta, "empresas"), exist_ok=True)
         self.trava = threading.RLock()
-        self.sessoes = _ler_json(os.path.join(self.pasta, "sessoes.json"), {}) or {}
+        self.gerador = None          # B0.50: GeradorMapas (recorta o mapa de cada cidade)
+        self.sessoes =_ler_json(os.path.join(self.pasta, "sessoes.json"), {}) or {}
         self.erros_login = {}        # (empresa, login) -> [instantes dos erros]
 
     # ---------------- mapas offline (B0.49) ----------------
@@ -156,6 +290,44 @@ class Armazem:
         if not os.path.isfile(caminho):
             raise ErroApi(404, "Mapa nao encontrado.")
         return caminho
+
+    # ---------------- mapa de cada cidade (B0.50) ----------------
+    def mapa_da_cidade(self, nome, uf):
+        """Id do mapa recortado do municipio ("pb-campina-grande") ou "" se o
+        nome/UF nao e um municipio da tabela."""
+        mun = municipio(nome, uf)
+        return mun["id"] if mun else ""
+
+    def caminho_mapa_cidade(self, mapa_id):
+        return os.path.join(self.pasta_mapas, "municipios", mapa_id + ".map")
+
+    def estado_mapa(self, mapa_id):
+        """{estado: pronto|gerando|erro|sem_area|sem_gerador, bytes, versao}"""
+        if not mapa_id:
+            return {"estado": "sem_area"}
+        caminho = self.caminho_mapa_cidade(mapa_id)
+        if os.path.isfile(caminho):
+            st = os.stat(caminho)
+            return {"estado": "pronto", "id": mapa_id, "bytes": st.st_size,
+                    "versao": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))}
+        g = self.gerador
+        if g and mapa_id in g.erros:
+            return {"estado": "erro", "id": mapa_id, "erro": g.erros[mapa_id]}
+        if g and g.disponivel():
+            return {"estado": "gerando", "id": mapa_id}
+        return {"estado": "sem_gerador", "id": mapa_id}
+
+    def pedir_mapa(self, mapa_id):
+        if mapa_id and self.gerador and self.gerador.disponivel() and not os.path.isfile(self.caminho_mapa_cidade(mapa_id)):
+            mun = MUNICIPIOS_POR_ID().get(mapa_id)
+            if mun:
+                self.gerador.pedir(mapa_id, mun["bbox"], self.caminho_mapa_cidade(mapa_id))
+
+    def pedir_mapas_faltando(self):
+        """Ao ligar: toda cidade sem o mapa pronto entra na fila."""
+        for eid, _ in self._empresas():
+            for c in self.listar_cidades(eid):
+                self.pedir_mapa(c.get("mapa_id", ""))
 
     # ---------------- empresas e usuarios ----------------
     def _p_empresa(self, empresa):
@@ -381,10 +553,43 @@ class Armazem:
             pasta_d = os.path.join(base, cid, "diagramas")
             qtd = len([n for n in os.listdir(pasta_d) if n.endswith(EXTENSAO)]) \
                 if os.path.isdir(pasta_d) else 0
-            cidades.append(dict(dados, id=cid, diagramas=qtd))
+            mapa_id = dados.get("mapa_id")
+            if mapa_id is None:      # cidade de antes da B0.50
+                mapa_id = self.mapa_da_cidade(dados.get("nome", ""), dados.get("uf", ""))
+            cidades.append(dict(dados, id=cid, diagramas=qtd, mapa_id=mapa_id,
+                                tecnicos=dados.get("tecnicos") or [],
+                                mapa=self.estado_mapa(mapa_id)))
         return sorted(cidades, key=lambda c: slug(c.get("titulo", c["id"])))
 
-    def criar_cidade(self, empresa_id, nome, uf, por):
+    def usuarios_ativos(self, empresa_id):
+        return sorted(({"login": login, "nome": u.get("nome", login), "papel": u.get("papel", "usuario")}
+                       for login, u in self._usuarios(empresa_id).items()
+                       if u.get("status", "ativo") == "ativo"), key=lambda u: slug(u["nome"]))
+
+    def _limpar_tecnicos(self, empresa_id, tecnicos):
+        validos = {u["login"] for u in self.usuarios_ativos(empresa_id)}
+        lista = []
+        for t in tecnicos or []:
+            t = str(t).strip().lower()
+            if t not in validos:
+                raise ErroApi(400, "Tecnico desconhecido: %s" % t)
+            if t not in lista:
+                lista.append(t)
+        return lista
+
+    def definir_tecnicos(self, empresa_id, cidade_id, tecnicos, por):
+        """Quem vai documentar a cidade: o celular desses tecnicos baixa sozinho
+        a cidade e o mapa dela e avisa com uma notificacao."""
+        p = self._p_cidade(empresa_id, cidade_id)
+        lista = self._limpar_tecnicos(empresa_id, tecnicos)
+        with self.trava:
+            dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
+            dados.update(tecnicos=lista, tecnicos_por=por,
+                         tecnicos_em=time.strftime("%Y-%m-%d %H:%M:%S"))
+            _gravar_json(os.path.join(p, "cidade.json"), dados)
+        return next(c for c in self.listar_cidades(empresa_id) if c["id"] == cidade_id)
+
+    def criar_cidade(self, empresa_id, nome, uf, por, tecnicos=None):
         nome, uf = (nome or "").strip(), (uf or "").strip().upper()
         if not nome:
             raise ErroApi(400, "Informe o nome da cidade.")
@@ -394,6 +599,8 @@ class Armazem:
         base = slug(titulo)
         if not base:
             raise ErroApi(400, "Nome de cidade invalido.")
+        lista = self._limpar_tecnicos(empresa_id, tecnicos)
+        mapa_id = self.mapa_da_cidade(nome, uf)
         with self.trava:
             self._titulo_livre(empresa_id, titulo)
             cid, n = base, 2
@@ -401,10 +608,12 @@ class Armazem:
                 cid, n = "%s-%d" % (base, n), n + 1
             p = os.path.join(self._p_empresa(empresa_id), "cidades", cid)
             dados = {"nome": nome, "uf": uf, "titulo": titulo, "criada_por": por,
-                     "criada_em": time.strftime("%Y-%m-%d %H:%M:%S")}
+                     "criada_em": time.strftime("%Y-%m-%d %H:%M:%S"),
+                     "mapa_id": mapa_id, "tecnicos": lista}
             _gravar_json(os.path.join(p, "cidade.json"), dados)
             os.makedirs(os.path.join(p, "diagramas"), exist_ok=True)
-        return dict(dados, id=cid, diagramas=0)
+        self.pedir_mapa(mapa_id)
+        return dict(dados, id=cid, diagramas=0, mapa=self.estado_mapa(mapa_id))
 
     def _titulo_livre(self, empresa_id, titulo, menos=None):
         for c in self.listar_cidades(empresa_id):
@@ -424,9 +633,11 @@ class Armazem:
             self._titulo_livre(empresa_id, titulo, menos=cidade_id)
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
             dados.update(nome=nome, uf=uf, titulo=titulo, renomeada_por=por,
-                         renomeada_em=time.strftime("%Y-%m-%d %H:%M:%S"))
+                         renomeada_em=time.strftime("%Y-%m-%d %H:%M:%S"),
+                         mapa_id=self.mapa_da_cidade(nome, uf))
             _gravar_json(os.path.join(p, "cidade.json"), dados)
-        return dict(dados, id=cidade_id)
+        self.pedir_mapa(dados["mapa_id"])
+        return dict(dados, id=cidade_id, mapa=self.estado_mapa(dados["mapa_id"]))
 
     def excluir_cidade(self, empresa_id, cidade_id, por):
         """Nao apaga: move a pasta inteira pra lixeira da empresa."""
@@ -750,13 +961,30 @@ class Manipulador(BaseHTTPRequestHandler):
                     d = self._corpo()
                     return self._responder(200, a.decidir_pedido(emp, d.get("email"),
                                                                  rota[1] == "aprovar"))
+            admin = s.get("papel") == "admin"
+            if rota == ["usuarios"] and metodo == "GET":
+                return self._responder(200, {"usuarios": a.usuarios_ativos(emp)})
             if rota == ["cidades"]:
                 if metodo == "GET":
                     return self._responder(200, {"cidades": a.listar_cidades(emp)})
                 if metodo == "POST":
                     d = self._corpo()
-                    return self._responder(201, a.criar_cidade(emp, d.get("nome"), d.get("uf"), por))
-            admin = s.get("papel") == "admin"
+                    if d.get("tecnicos") and not admin:
+                        raise ErroApi(403, "So o administrador escolhe os tecnicos da cidade.")
+                    return self._responder(201, a.criar_cidade(emp, d.get("nome"), d.get("uf"), por,
+                                                               d.get("tecnicos")))
+            if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "tecnicos" and metodo == "POST":
+                if not admin:
+                    raise ErroApi(403, "So o administrador escolhe os tecnicos da cidade.")
+                d = self._corpo()
+                return self._responder(200, a.definir_tecnicos(emp, rota[1], d.get("tecnicos"), por))
+            if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "mapa" and metodo == "GET":
+                a._p_cidade(emp, rota[1])
+                c = next((c for c in a.listar_cidades(emp) if c["id"] == rota[1]), None)
+                est = c["mapa"] if c else {}
+                if est.get("estado") != "pronto":
+                    raise ErroApi(404, "O mapa dessa cidade ainda nao esta pronto.", {"mapa": est})
+                return self._enviar_arquivo(a.caminho_mapa_cidade(est["id"]), est["versao"])
             if len(rota) == 2 and rota[0] == "cidades" and metodo == "DELETE":
                 if not admin:
                     raise ErroApi(403, "So o administrador da empresa exclui cidades.")
@@ -811,8 +1039,12 @@ class Manipulador(BaseHTTPRequestHandler):
         self._tratar("DELETE")
 
 
-def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None):
+def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None,
+                   gerar_mapa=None):
+    """gerar_mapa(bbox, saida): troca o recorte de verdade (Java) - so nos testes."""
     armazem = Armazem(pasta_dados, pasta_mapas)
+    armazem.gerador = GeradorMapas(armazem.pasta_mapas, gerar_mapa)
+    armazem.pedir_mapas_faltando()
     classe = type("ManipuladorWasp", (Manipulador,), {"armazem": armazem})
     return ThreadingHTTPServer((endereco, porta), classe)
 

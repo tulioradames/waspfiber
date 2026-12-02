@@ -1,8 +1,16 @@
 package com.waspfiber.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -62,9 +70,25 @@ class MainActivity : ComponentActivity() {
             })
         // mapa offline: o desenhista de ruas do Mapsforge
         org.osmdroid.mapsforge.MapsForgeTileSource.createInstance(application)
+        Campo.criarCanal(this)
+        abrirDaNotificacao(intent)
         setContent { MaterialTheme(colorScheme = Cores) { App() } }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        abrirDaNotificacao(intent)
+    }
+
+    /** tocou na notificacao "Nova cidade pra documentar": abre a cidade */
+    private fun abrirDaNotificacao(intent: Intent?) {
+        intent?.getStringExtra(Campo.EXTRA_CIDADE)?.let { AbrirCidade.id = it }
+        intent?.removeExtra(Campo.EXTRA_CIDADE)
+    }
 }
+
+/** cidade pedida pela notificacao, ate a tela abrir */
+object AbrirCidade { var id by mutableStateOf<String?>(null) }
 
 @Composable
 fun App() {
@@ -81,6 +105,7 @@ fun App() {
     fun ir(tela: Tela) = pilha.add(tela)
     fun voltar() { if (pilha.size > 1) pilha.removeAt(pilha.lastIndex) }
     fun sair(mensagem: String = "") {
+        Campo.parar(ctx)
         Preferencias.esquecerToken(ctx)
         Api.token = null
         sessao = null
@@ -95,6 +120,24 @@ fun App() {
     }
 
     BackHandler(enabled = pilha.size > 1) { voltar() }
+    // M0.10: o celular confere sozinho se o administrador colocou o tecnico numa cidade nova
+    val pedirAviso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(sessao?.token) {
+        if (sessao == null) return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            pedirAviso.launch(Manifest.permission.POST_NOTIFICATIONS)
+        Campo.agendar(ctx)
+    }
+    LaunchedEffect(AbrirCidade.id, sessao?.token) {
+        val id = AbrirCidade.id ?: return@LaunchedEffect
+        if (sessao == null) return@LaunchedEffect
+        val c = try { Repo.cidades().firstOrNull { it.id == id } } catch (e: ErroServidor) { null }
+        AbrirCidade.id = null
+        if (c != null) {
+            pilha.clear(); pilha.add(Tela.Cidades); pilha.add(Tela.Mapa(c))
+        }
+    }
     // o mapa de ruas sem internet que ja esta no celular
     remember { MapaOffline.carregar(ctx) }
 
@@ -106,7 +149,7 @@ fun App() {
             pilha.clear()
             pilha.add(Tela.Cidades)
         }
-        Tela.Mapas -> TelaMapasOffline(aoVoltar = ::voltar, tratar = ::tratar)
+        Tela.Mapas -> TelaMapasOffline(sessao, aoVoltar = ::voltar, tratar = ::tratar)
         Tela.Cidades -> TelaCidades(sessao, aoAbrir = { ir(Tela.Mapa(it)) }, aoMapas = { ir(Tela.Mapas) },
                                     aoSair = { sair() }, tratar = ::tratar)
         is Tela.Mapa -> TelaMapa(tela.cidade, aoVoltar = ::voltar,

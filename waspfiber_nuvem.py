@@ -209,8 +209,19 @@ class Conexao:
             c.setdefault("titulo", c.get("nome", c["id"]))
         return cidades
 
-    def criar_cidade(self, nome, uf=""):
-        return self.pedir("POST", "/api/cidades", {"nome": nome, "uf": uf})
+    def criar_cidade(self, nome, uf="", tecnicos=None):
+        corpo = {"nome": nome, "uf": uf}
+        if tecnicos:
+            corpo["tecnicos"] = list(tecnicos)
+        return self.pedir("POST", "/api/cidades", corpo)
+
+    def usuarios(self):
+        """(B0.50) usuarios ativos da empresa: [{login, nome, papel}]"""
+        return self.pedir("GET", "/api/usuarios")["usuarios"]
+
+    def definir_tecnicos(self, cidade_id, tecnicos):
+        """(B0.50, admin) quem documenta a cidade: o celular deles baixa sozinho e avisa"""
+        return self.pedir("POST", "/api/cidades/%s/tecnicos" % cidade_id, {"tecnicos": list(tecnicos)})
 
     def renomear_cidade(self, cidade_id, nome, uf=""):
         return self.pedir("POST", "/api/cidades/%s/renomear" % cidade_id, {"nome": nome, "uf": uf})

@@ -276,6 +276,84 @@ checar(_st == 206 and _dados == _conteudo[1000000:] and
 checar(erro_de(lambda: c.pedir("GET", "/api/mapas/..%2fsessoes")) is not None, "nome de mapa invalido: recusa")
 _sem = nuvem.Conexao(url)
 checar(erro_de(lambda: _sem.pedir("GET", "/api/mapas")) is not None, "sem login nao baixa mapa")
+print("== tecnicos e mapa de cada cidade (B0.50) ==")
+checar(ws.municipio("Campina Grande", "pb")["id"] == "pb-campina-grande" and
+       ws.municipio("SAO JOSE DE PIRANHAS", "PB") is not None and ws.municipio("Campina Grande", "BA") is None,
+       "tabela de municipios: acha pelo nome e UF (sem acento/maiuscula)")
+checar(c.cidades()[0]["mapa"]["estado"] == "sem_area", "cidade fora do Nordeste: sem mapa", c.cidades()[0]["mapa"])
+_cg0 = c.criar_cidade("Campina Grande", "PB")
+checar(c.cidades()[0]["mapa"]["estado"] == "sem_gerador" if c.cidades()[0]["id"] == _cg0["id"] else
+       next(x for x in c.cidades() if x["id"] == _cg0["id"])["mapa"]["estado"] == "sem_gerador",
+       "servidor sem Java: avisa que nao prepara mapas (nao da erro)",
+       next(x for x in c.cidades() if x["id"] == _cg0["id"])["mapa"])
+_recortes = []
+def _falso_recorte(bbox, saida):
+    _recortes.append(bbox)
+    time.sleep(0.3)
+    if bbox[0] < -12:                       # Salvador: simula falha
+        raise RuntimeError("deu ruim")
+    with open(saida, "wb") as f:
+        f.write(b"MAPA" * 1000)
+dados2 = tempfile.mkdtemp(prefix="waspfiber_dados2_")
+srv2 = ws.criar_servidor(dados2, "127.0.0.1", 0, tempfile.mkdtemp(prefix="waspfiber_mapas2_"), _falso_recorte)
+threading.Thread(target=srv2.serve_forever, daemon=True).start()
+url2 = "http://127.0.0.1:%d" % srv2.server_address[1]
+a2 = srv2.RequestHandlerClass.armazem
+a2.criar_empresa("zaaz", "Zaaz NE")
+a2.definir_usuario("zaaz", "chefe@zaaz.com", "Chefe", "senha-chefe-123", "admin")
+a2.definir_usuario("zaaz", "tec1@zaaz.com", "Tecnico Um", "senha-tec-1234")
+a2.definir_usuario("zaaz", "tec2@zaaz.com", "Tecnico Dois", "senha-tec-1234")
+a2.definir_usuario("zaaz", "novo@zaaz.com", "Pendente", "senha-tec-1234", status="pendente")
+chefe = nuvem.Conexao.entrar(url2, "zaaz", "chefe@zaaz.com", "senha-chefe-123")
+tec1 = nuvem.Conexao.entrar(url2, "zaaz", "tec1@zaaz.com", "senha-tec-1234")
+us = chefe.pedir("GET", "/api/usuarios")["usuarios"]
+checar([u["login"] for u in us] == ["chefe@zaaz.com", "tec2@zaaz.com", "tec1@zaaz.com"],
+       "lista de usuarios ativos (sem pendentes) pra escolher tecnicos", us)
+cg = chefe.pedir("POST", "/api/cidades", {"nome": "Campina Grande", "uf": "PB", "tecnicos": ["TEC1@zaaz.com"]})
+checar(cg["tecnicos"] == ["tec1@zaaz.com"] and cg["mapa_id"] == "pb-campina-grande"
+       and cg["mapa"]["estado"] == "gerando", "cria cidade com tecnico e o mapa comeca a ser recortado", cg)
+e = erro_de(lambda: chefe.pedir("POST", "/api/cidades", {"nome": "Patos", "uf": "PB", "tecnicos": ["fulano@x.com"]}))
+checar(e and e.status == 400, "tecnico desconhecido: recusa")
+e = erro_de(lambda: tec1.pedir("POST", "/api/cidades", {"nome": "Patos", "uf": "PB", "tecnicos": ["tec1@zaaz.com"]}))
+checar(e and e.status == 403, "so o admin escolhe tecnicos")
+e = erro_de(lambda: tec1.pedir("GET", "/api/cidades/campina-grande-pb/mapa"))
+checar(e and e.status == 404, "mapa ainda nao pronto: 404")
+for _ in range(50):
+    if tec1.cidades()[0]["mapa"]["estado"] == "pronto":
+        break
+    time.sleep(0.1)
+cg2 = tec1.cidades()[0]
+checar(cg2["mapa"]["estado"] == "pronto" and cg2["mapa"]["bytes"] == 4000, "mapa da cidade pronto", cg2["mapa"])
+b = _recortes[0]
+checar(abs(b[0] - (-7.38707 - 0.01)) < 1e-6 and abs(b[3] - (-35.70414 + 0.01)) < 1e-6,
+       "recorte na area do municipio (com margem)", b)
+_r = _ur.Request(url2 + "/api/cidades/campina-grande-pb/mapa", headers={"Authorization": "Bearer " + tec1.token})
+with _ur.urlopen(_r) as resp:
+    checar(resp.status == 200 and resp.read() == b"MAPA" * 1000, "tecnico baixa o mapa da cidade")
+chefe.pedir("POST", "/api/cidades", {"nome": "Lagoa Seca", "uf": "PB"})
+checar(len(_recortes) <= 2, "nao recorta duas vezes o mesmo municipio")
+r = chefe.pedir("POST", "/api/cidades/lagoa-seca-pb/tecnicos", {"tecnicos": ["tec1@zaaz.com", "tec2@zaaz.com"]})
+checar(r["tecnicos"] == ["tec1@zaaz.com", "tec2@zaaz.com"], "admin troca os tecnicos de uma cidade", r)
+e = erro_de(lambda: tec1.pedir("POST", "/api/cidades/lagoa-seca-pb/tecnicos", {"tecnicos": []}))
+checar(e and e.status == 403, "tecnico nao troca os tecnicos")
+chefe.pedir("POST", "/api/cidades", {"nome": "Salvador", "uf": "BA"})
+for _ in range(50):
+    est = next(x for x in chefe.cidades() if x["id"] == "salvador-ba")["mapa"]
+    if est["estado"] == "erro":
+        break
+    time.sleep(0.1)
+checar(est["estado"] == "erro" and "deu ruim" in est.get("erro", ""), "falha no recorte aparece como erro", est)
+outra = chefe.pedir("POST", "/api/cidades", {"nome": "Cidade Inventada", "uf": "PB"})
+checar(outra["mapa"]["estado"] == "sem_area", "nome que nao e municipio: sem area (nao trava)", outra["mapa"])
+# servidor reiniciado: o que faltava recortar volta pra fila
+srv2.shutdown()
+os.remove(a2.caminho_mapa_cidade("pb-campina-grande"))
+_recortes.clear()
+srv3 = ws.criar_servidor(dados2, "127.0.0.1", 0, a2.pasta_mapas, _falso_recorte)
+time.sleep(1.5)
+checar(os.path.isfile(a2.caminho_mapa_cidade("pb-campina-grande")), "ao ligar, recorta os mapas que faltam")
+srv3.server_close()
+
 c.sair()
 checar(erro_de(lambda: c.cidades()) is not None and "token" not in nuvem.ler_sessao(),
        "sair encerra a sessao")

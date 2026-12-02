@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.48"
+VERSAO = "B0.50"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -4633,11 +4633,32 @@ def marca_wordmark(pai, tema, fonte_titulo, fonte, tamanho_logo=48, subtitulo=Tr
     return caixa
 
 
+def texto_campo_cidade(cidade):
+    """(B0.50) 'Tecnicos: ana, ze  -  Mapa no celular: pronto (1,3 MB)'"""
+    tecs = [t.split("@")[0] for t in cidade.get("tecnicos") or []]
+    mapa_c = cidade.get("mapa") or {}
+    estado = mapa_c.get("estado")
+    if estado == "pronto":
+        m = "pronto (%.1f MB)" % (mapa_c.get("bytes", 0) / 1048576.0)
+    else:
+        m = {"gerando": "sendo preparado no servidor (alguns minutos)",
+             "erro": "falhou ao preparar",
+             "sem_gerador": "o servidor ainda nao prepara mapas",
+             "sem_area": "cidade nao encontrada na lista de municipios do Nordeste"}.get(estado, "")
+    partes = ["Tecnicos: " + (", ".join(tecs) if tecs else "nenhum (o administrador escolhe no lapis)")]
+    if m:
+        partes.append("Mapa no celular: " + m)
+    return "   -   ".join(partes)
+
+
 class DialogNovaCidade(DialogoBase):
     """Cadastra uma cidade no servidor da empresa."""
 
-    def __init__(self, parent, cidade=None):
+    def __init__(self, parent, cidade=None, usuarios=None):
         self.cidade = cidade            # editando uma cidade existente (B0.45)
+        # B0.50: o administrador marca os tecnicos que vao documentar a cidade
+        # (o celular deles baixa a cidade e o mapa sozinho e avisa)
+        self.usuarios = usuarios
         self.resultado = None
         super().__init__(parent, "Editar cidade" if cidade else "Nova cidade")
 
@@ -4655,6 +4676,23 @@ class DialogNovaCidade(DialogoBase):
                                "ve a mesma lista e os mesmos diagramas.",
                   style="Fraco.TLabel", wraplength=340, justify="left").grid(
             row=2, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        self.vars_tecnicos = {}
+        if self.usuarios:
+            ttk.Label(master, text="Tecnicos que vao documentar:").grid(
+                row=3, column=0, columnspan=2, sticky="w", pady=(12, 2))
+            quadro = ttk.Frame(master)
+            quadro.grid(row=4, column=0, columnspan=2, sticky="we")
+            marcados = set((self.cidade or {}).get("tecnicos") or [])
+            for n, u in enumerate(self.usuarios):
+                var = tk.BooleanVar(value=u["login"] in marcados)
+                self.vars_tecnicos[u["login"]] = var
+                ttk.Checkbutton(quadro, text="%s  (%s)" % (u["nome"], u["login"]), variable=var).grid(
+                    row=n // 2 if len(self.usuarios) > 8 else n, column=n % 2 if len(self.usuarios) > 8 else 0,
+                    sticky="w", padx=(0, 12))
+            ttk.Label(master, text="O celular desses tecnicos baixa a cidade e o mapa de ruas dela "
+                                   "sozinho (funciona sem internet) e mostra uma notificacao.",
+                      style="Fraco.TLabel", wraplength=340, justify="left").grid(
+                row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
         return self.e_nome
 
     def validate(self):
@@ -4665,6 +4703,8 @@ class DialogNovaCidade(DialogoBase):
 
     def apply(self):
         self.resultado = (self.e_nome.get().strip(), self.var_uf.get().strip())
+        # tecnicos marcados (None = o dialogo nao mostrou a lista)
+        self.tecnicos = [l for l, v in self.vars_tecnicos.items() if v.get()] if self.usuarios else None
 
 
 class PainelAcesso(tk.Frame):
@@ -5161,6 +5201,10 @@ class TelaInicio(tk.Frame):
         self.bt_excluir_cidade.pack(side="left", pady=(6, 0))
         self.resumo = tk.Frame(self.cab_cidade, bg=profundo)
         self.resumo.pack(anchor="w", pady=(6, 0))
+        # B0.50: quem documenta e como esta o mapa de ruas pro celular
+        self.lbl_campo = tk.Label(self.cab_cidade, text="", bg=profundo, fg=t["ui_texto_fraco"],
+                                  font=(self.app.fonte_ui, 9), anchor="w", justify="left")
+        self.lbl_campo.pack(anchor="w", pady=(4, 0))
         self.barra_diagramas = tk.Frame(self.direita, bg=profundo)
         self.barra_diagramas.pack(fill="x", padx=30, pady=(16, 10))
         BotaoIcone(self.barra_diagramas, t, "plus", texto="Novo diagrama", variante="acento",
@@ -5380,6 +5424,7 @@ class TelaInicio(tk.Frame):
             linha.marcar(chave == cidade["id"])
         self._esconder_aviso()
         self.lbl_cidade.configure(text=cidade["titulo"])
+        self.lbl_campo.configure(text=texto_campo_cidade(cidade))
         if self._admin():
             self.bt_excluir_cidade.pack(side="left", pady=(6, 0))
         else:
@@ -5478,15 +5523,29 @@ class TelaInicio(tk.Frame):
     def editar_cidade(self):
         if not self.cidade:
             return
-        dialogo = DialogNovaCidade(self.app, self.cidade)
+        dialogo = DialogNovaCidade(self.app, self.cidade, self._usuarios_p_tecnicos())
         if not dialogo.resultado:
             return
         nome, uf = dialogo.resultado
-        ok, cidade = self._chamar(lambda: self.conexao.renomear_cidade(self.cidade["id"], nome, uf),
-                                  "Editar cidade")
+        cid = self.cidade["id"]
+        ok, cidade = True, self.cidade
+        if (nome, uf) != (self.cidade.get("nome"), self.cidade.get("uf")):
+            ok, cidade = self._chamar(lambda: self.conexao.renomear_cidade(cid, nome, uf), "Editar cidade")
+        tecnicos = getattr(dialogo, "tecnicos", None)
+        if ok and tecnicos is not None and tecnicos != (self.cidade.get("tecnicos") or []):
+            ok, cidade = self._chamar(lambda: self.conexao.definir_tecnicos(cid, tecnicos), "Tecnicos")
         if ok:
             self.cidade = cidade
             self.atualizar()
+
+    def _usuarios_p_tecnicos(self):
+        """(B0.50) so o administrador escolhe tecnicos; sem lista = dialogo sem a escolha"""
+        if not self._admin():
+            return None
+        try:
+            return self.conexao.usuarios()
+        except Exception:
+            return None
 
     def excluir_cidade(self):
         if not self.cidade:
@@ -5620,11 +5679,12 @@ class TelaInicio(tk.Frame):
     def nova_cidade(self):
         if not self.conexao:
             return
-        dialogo = DialogNovaCidade(self.app)
+        dialogo = DialogNovaCidade(self.app, None, self._usuarios_p_tecnicos())
         if not dialogo.resultado:
             return
         nome, uf = dialogo.resultado
-        ok, cidade = self._chamar(lambda: self.conexao.criar_cidade(nome, uf), "Nova cidade")
+        tecnicos = getattr(dialogo, "tecnicos", None)
+        ok, cidade = self._chamar(lambda: self.conexao.criar_cidade(nome, uf, tecnicos), "Nova cidade")
         if ok:
             self.cidade = cidade
             s = nuvem.ler_sessao()

@@ -685,8 +685,9 @@ checar(app.paleta is None or not app.paleta.winfo_exists(), "Ctrl+K nao abre por
 
 
 class CidadeFalsa:
-    def __init__(self, parent):
+    def __init__(self, parent, cidade=None, usuarios=None):
         self.resultado = ("Santos", "SP")
+        self.tecnicos = None
 
 
 _orig_cidade = fttx.DialogNovaCidade
@@ -836,9 +837,12 @@ checar([b.nome_icone for b in _l.botoes_acao] == ["pencil", "trash-2"],
 
 
 class _CidadeEditada:
-    def __init__(self, parent, cidade=None):
+    def __init__(self, parent, cidade=None, usuarios=None):
         self.cidade = cidade
         self.resultado = ("Santos Novo", "SP")
+        _CidadeEditada.usuarios = usuarios
+        # B0.50: o admin marca um tecnico
+        self.tecnicos = [usuarios[0]["login"]] if usuarios else None
 
 
 _orig_dc = fttx.DialogNovaCidade
@@ -848,6 +852,10 @@ fttx.DialogNovaCidade = _orig_dc
 app.update()
 checar(tela.lbl_cidade.cget("text") == "Santos Novo - SP" and tela.cidade["id"] == "santos-sp",
        "editar o nome da cidade", tela.lbl_cidade.cget("text"))
+checar(_CidadeEditada.usuarios and tela.cidade.get("tecnicos") == [_CidadeEditada.usuarios[0]["login"]],
+       "admin escolhe os tecnicos da cidade (B0.50)", tela.cidade.get("tecnicos"))
+checar(tela.lbl_campo.cget("text").startswith("Tecnicos: " + _CidadeEditada.usuarios[0]["login"].split("@")[0]),
+       "cabecalho mostra os tecnicos e o mapa", tela.lbl_campo.cget("text"))
 _orig_pt = fttx.perguntar_texto
 fttx.perguntar_texto = lambda *a, **k: "POP Central"
 tela.renomear_diagrama(next(i for i in tela.itens if i["id"] == _pop["id"]))

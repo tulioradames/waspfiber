@@ -113,23 +113,10 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                 }
                 else -> { val lista = cidades.orEmpty(); LazyColumn(Modifier.fillMaxSize(), contentPadding =
                     androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 96.dp)) {
-                    if (MapaOffline.instalados.isEmpty()) item {
-                        // empurrao pro tecnico: sem o mapa baixado, sem internet nao tem ruas
-                        Card(onClick = aoMapas, colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2416),
-                                                                                  contentColor = MaterialTheme.colorScheme.onSurface),
-                             modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Map, null, tint = Color(0xFFF2B84B))
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("Baixe o mapa para usar sem internet", fontSize = 15.sp)
-                                    Text("Uma vez so, de preferencia no Wi-Fi.", fontSize = 12.sp,
-                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                    items(lista, key = { it.id }) { cidade ->
+                    // M0.10: as cidades que o tecnico documenta primeiro
+                    items(lista.sortedBy { !it.ehMinha(sessao?.email) }, key = { it.id }) { cidade ->
+                        val minha = cidade.ehMinha(sessao?.email)
+                        val mapaNoCelular = cidade.mapaId.isNotEmpty() && MapaOffline.instalados.containsKey(cidade.mapaId)
                         Card(onClick = { aoAbrir(cidade) },
                              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                                               contentColor = MaterialTheme.colorScheme.onSurface),
@@ -139,8 +126,12 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(cidade.titulo, fontSize = 17.sp)
-                                    Text("${cidade.diagramas} equipamento${if (cidade.diagramas == 1) "" else "s"}",
+                                    Text("${cidade.diagramas} equipamento${if (cidade.diagramas == 1) "" else "s"}" +
+                                         (if (mapaNoCelular) "  •  mapa no celular" else ""),
                                          color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                    if (minha) Text(if (mapaNoCelular || cidade.mapaId.isEmpty()) "Sua cidade"
+                                                    else "Sua cidade  •  mapa chegando...",
+                                                    color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                                 }
                                 Icon(Icons.Default.ChevronRight, null,
                                      tint = MaterialTheme.colorScheme.onSurfaceVariant)

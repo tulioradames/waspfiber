@@ -23,7 +23,14 @@ class ErroServidor(
 data class Empresa(val id: String, val nome: String, val dominios: List<String>)
 
 data class Cidade(val id: String, val nome: String, val uf: String, val titulo: String,
-                  val diagramas: Int)
+                  val diagramas: Int,
+                  /** (M0.10) logins dos tecnicos que documentam a cidade */
+                  val tecnicos: List<String> = emptyList(),
+                  /** (M0.10) mapa de ruas so da cidade: id, estado (pronto/gerando/...), tamanho, versao */
+                  val mapaId: String = "", val mapaEstado: String = "",
+                  val mapaBytes: Long = 0, val mapaVersao: String = "") {
+    fun ehMinha(email: String?) = !email.isNullOrBlank() && email.trim().lowercase() in tecnicos
+}
 
 data class ItemDiagrama(
     val id: String, val titulo: String, val tipo: String, val endereco: String,
@@ -127,9 +134,16 @@ object Api {
         return (0 until lista.length()).map { i -> cidadeDe(lista.getJSONObject(i)) }
     }
 
-    private fun cidadeDe(c: JSONObject) = Cidade(
-        c.getString("id"), c.optString("nome"), c.optString("uf"),
-        c.optString("titulo").ifBlank { c.optString("nome") }, c.optInt("diagramas"))
+    private fun cidadeDe(c: JSONObject): Cidade {
+        val m = c.optJSONObject("mapa") ?: JSONObject()
+        val t = c.optJSONArray("tecnicos") ?: JSONArray()
+        return Cidade(
+            c.getString("id"), c.optString("nome"), c.optString("uf"),
+            c.optString("titulo").ifBlank { c.optString("nome") }, c.optInt("diagramas"),
+            (0 until t.length()).map { t.optString(it).lowercase() },
+            m.optString("id").ifBlank { c.optString("mapa_id") }, m.optString("estado"),
+            m.optLong("bytes"), m.optString("versao"))
+    }
 
     suspend fun criarCidade(nome: String, uf: String): Cidade =
         cidadeDe(pedir("POST", "/api/cidades", JSONObject().put("nome", nome).put("uf", uf)))
@@ -184,10 +198,13 @@ object Api {
                        it.optLong("bytes"), it.optString("versao")) } }
     }
 
-    /** baixa /api/mapas/<id> pra `parte`, continuando de onde parou (Range) */
-    suspend fun baixarMapa(id: String, parte: File, progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+    fun caminhoMapa(id: String) = "/api/mapas/" + q(id)
+    fun caminhoMapaCidade(cidadeId: String) = "/api/cidades/${q(cidadeId)}/mapa"
+
+    /** baixa o mapa (`caminho`) pra `parte`, continuando de onde parou (Range) */
+    suspend fun baixarMapa(caminho: String, parte: File, progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         val inicio = if (parte.exists()) parte.length() else 0L
-        val c = try { URL(servidor + "/api/mapas/" + q(id)).openConnection() as HttpURLConnection }
+        val c = try { URL(servidor + caminho).openConnection() as HttpURLConnection }
                 catch (e: IOException) { throw ErroServidor("Sem conexao com o WaspFiber.", semConexao = true) }
         try {
             c.connectTimeout = 20000; c.readTimeout = 60000

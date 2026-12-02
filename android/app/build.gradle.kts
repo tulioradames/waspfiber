@@ -24,8 +24,8 @@ android {
         applicationId = "com.waspfiber.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "M0.9"
+        versionCode = 10
+        versionName = "M0.10"
     }
 
     signingConfigs {
@@ -89,6 +89,8 @@ dependencies {
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     // M0.9: mapa de ruas sem internet (arquivo Mapsforge baixado uma vez do servidor)
     implementation("org.osmdroid:osmdroid-mapsforge:6.1.20")
+    // M0.10: conferir cidades novas no fundo (sem Google)
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
