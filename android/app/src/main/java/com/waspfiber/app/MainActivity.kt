@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
             .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) { Repo.enviarDepois() }
             })
+        // M0.13: com rede o mapa e online; sem rede, o mapa baixado
+        MapaOffline.vigiarRede(this)
         // mapa offline: o desenhista de ruas do Mapsforge
         org.osmdroid.mapsforge.MapsForgeTileSource.createInstance(application)
         setContent { MaterialTheme(colorScheme = Cores) { App() } }

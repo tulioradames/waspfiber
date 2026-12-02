@@ -34,6 +34,10 @@ object MapaOffline {
     var baixando by mutableStateOf<String?>(null)
     var progresso by mutableFloatStateOf(0f)
     var erro by mutableStateOf("")
+    /** M0.13: o celular tem internet? (com rede usa o mapa online; sem rede, o baixado) */
+    var comRede by mutableStateOf(true)
+        private set
+    private val aplicado = java.util.WeakHashMap<MapView, String>()
     private var tarefa: Job? = null
     private var pasta: File? = null
 
@@ -47,6 +51,27 @@ object MapaOffline {
     }
 
     private fun arquivos(ctx: Context) = instalados.keys.map { File(dir(ctx), "$it.map") }.filter { it.exists() }
+
+    private fun temInternet(cm: ConnectivityManager): Boolean {
+        val cap = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /** acompanha a rede do celular (chamar uma vez, ao abrir o app) */
+    fun vigiarRede(ctx: Context) {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val principal = android.os.Handler(android.os.Looper.getMainLooper())
+        comRede = temInternet(cm)
+        val atualizar = { principal.post { comRede = temInternet(cm) }; Unit }
+        cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) = atualizar()
+            override fun onLost(network: android.net.Network) { principal.post { comRede = false } }
+            override fun onCapabilitiesChanged(network: android.net.Network, c: NetworkCapabilities) = atualizar()
+        })
+    }
+
+    /** o mapa da tela vem do arquivo baixado? (so sem rede e com o mapa no celular) */
+    fun usandoBaixado(ctx: Context) = !comRede && arquivos(ctx).isNotEmpty()
 
     fun noWifi(ctx: Context): Boolean {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -103,10 +128,17 @@ object MapaOffline {
     fun bytesNoCelular(ctx: Context, id: String) = File(dir(ctx), "$id.map").takeIf { it.exists() }?.length() ?: 0L
     fun bytesParte(ctx: Context, id: String) = File(dir(ctx), "$id.map.parte").takeIf { it.exists() }?.length() ?: 0L
 
-    /** poe no MapView o mapa escolhido: "mapa" = ruas do celular (se baixado), "satelite" = internet */
+    /**
+     * Poe no MapView o mapa certo (M0.13): com internet, o mapa online escolhido
+     * ("mapa" = ruas, "satelite" = Esri); sem internet, as ruas do mapa baixado
+     * (o satelite nao funciona sem rede). Chamar de novo quando a rede mudar.
+     */
     fun aplicar(mapa: MapView, ctx: Context, fonte: String) {
         val fs = arquivos(ctx)
-        if (fonte != "satelite" && fs.isNotEmpty()) {
+        val modo = if (!comRede && fs.isNotEmpty()) "baixado" else fonte
+        if (aplicado[mapa] == modo) return
+        aplicado[mapa] = modo
+        if (modo == "baixado") {
             val origem = MapsForgeTileSource.createFromFiles(fs.toTypedArray(), null, "offline")
             // o tema padrao desenha texto e icones grandes demais nas telas de celular
             origem.setUserScaleFactor(0.62f)

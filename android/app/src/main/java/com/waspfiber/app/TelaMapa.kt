@@ -248,6 +248,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         }
     }
 
+    // M0.13: caiu ou voltou a rede -> troca entre o mapa online e o baixado
+    LaunchedEffect(MapaOffline.comRede) { MapaOffline.aplicar(mapa, ctx, fonte) }
+
     fun trocarFonte() {
         fonte = if (fonte == "mapa") "satelite" else "mapa"
         Preferencias.guardarFonteMapa(ctx, fonte)
@@ -324,7 +327,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     Text(aviso, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
                 }
             }
-            Text(if (fonte == "satelite") "Imagens © Esri, Maxar" else "© OpenStreetMap",
+            Text(if (fonte == "satelite" && !MapaOffline.usandoBaixado(ctx))
+                     "Imagens © Esri, Maxar" else "© OpenStreetMap",
                  fontSize = 9.sp, color = Color(0xFF202020),
                  modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
             if (escolhido == null && grupo.isNotEmpty()) {
