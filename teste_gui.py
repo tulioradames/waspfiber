@@ -685,9 +685,8 @@ checar(app.paleta is None or not app.paleta.winfo_exists(), "Ctrl+K nao abre por
 
 
 class CidadeFalsa:
-    def __init__(self, parent, cidade=None, usuarios=None):
+    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None):
         self.resultado = ("Santos", "SP")
-        self.tecnicos = None
 
 
 _orig_cidade = fttx.DialogNovaCidade
@@ -697,6 +696,48 @@ fttx.DialogNovaCidade = _orig_cidade
 app.update()
 checar(list(tela.linhas_cidade) == ["santos-sp"] and tela.cidade["titulo"] == "Santos - SP",
        "nova cidade criada no servidor e escolhida")
+
+print("== nova cidade: estado, lista de cidades e o mapa vai pra ela (B0.51) ==")
+_visto = {}
+
+
+class _NovaCidadeRoteiro(fttx.DialogNovaCidade):
+    def wait_window(self, janela=None):
+        # o dialogo de verdade, sem esperar o usuario: estado -> procurar -> escolher
+        _visto["foco_no_estado"] = self.focus_get() is self.cb_uf or not self.var_uf.get()
+        self.var_uf.set("PB")
+        self._carregar_uf()
+        _visto["qtd_pb"] = self.lista.size()
+        self.var_nome.set("campina gr")
+        _visto["filtrados"] = list(self.lista.get(0, "end"))
+        self.lista.selection_set(0)
+        self._escolheu()
+        app.update()
+        _visto["mapa"] = (tela.mapa_cidade.lat, tela.mapa_cidade.lon, tela.mapa_cidade.zoom)
+        self.ok()
+
+
+_orig_cidade = fttx.DialogNovaCidade
+fttx.DialogNovaCidade = _NovaCidadeRoteiro
+tela.nova_cidade()
+fttx.DialogNovaCidade = _orig_cidade
+app.update()
+checar(_visto.get("foco_no_estado") and _visto.get("qtd_pb") == 223,
+       "pergunta o estado primeiro e lista as cidades dele", _visto)
+checar(_visto.get("filtrados") == ["Campina Grande"], "digitar procura na lista", _visto.get("filtrados"))
+_lat, _lon, _z = _visto["mapa"]
+checar(-7.4 < _lat < -7.1 and -36.1 < _lon < -35.8 and _z >= 10,
+       "ao escolher, o mapa vai pra cidade", _visto["mapa"])
+checar(tela.cidade["titulo"] == "Campina Grande - PB" and tela.cidade.get("area"),
+       "cidade criada com o nome oficial e a area", tela.cidade.get("titulo"))
+checar(-7.4 < tela.mapa_cidade.lat < -7.1 and -36.1 < tela.mapa_cidade.lon < -35.8,
+       "cidade nova (sem equipamentos) abre no mapa dela",
+       (tela.mapa_cidade.lat, tela.mapa_cidade.lon))
+_c = tela.conexao
+_c.excluir_cidade(tela.cidade["id"])
+tela.cidade = next(x for x in _c.cidades() if x["id"] == "santos-sp")
+tela.atualizar()
+app.update()
 
 
 class DiagramaFalso:
@@ -837,12 +878,9 @@ checar([b.nome_icone for b in _l.botoes_acao] == ["pencil", "trash-2"],
 
 
 class _CidadeEditada:
-    def __init__(self, parent, cidade=None, usuarios=None):
+    def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None):
         self.cidade = cidade
         self.resultado = ("Santos Novo", "SP")
-        _CidadeEditada.usuarios = usuarios
-        # B0.50: o admin marca um tecnico
-        self.tecnicos = [usuarios[0]["login"]] if usuarios else None
 
 
 _orig_dc = fttx.DialogNovaCidade
@@ -852,10 +890,6 @@ fttx.DialogNovaCidade = _orig_dc
 app.update()
 checar(tela.lbl_cidade.cget("text") == "Santos Novo - SP" and tela.cidade["id"] == "santos-sp",
        "editar o nome da cidade", tela.lbl_cidade.cget("text"))
-checar(_CidadeEditada.usuarios and tela.cidade.get("tecnicos") == [_CidadeEditada.usuarios[0]["login"]],
-       "admin escolhe os tecnicos da cidade (B0.50)", tela.cidade.get("tecnicos"))
-checar(tela.lbl_campo.cget("text").startswith("Tecnicos: " + _CidadeEditada.usuarios[0]["login"].split("@")[0]),
-       "cabecalho mostra os tecnicos e o mapa", tela.lbl_campo.cget("text"))
 _orig_pt = fttx.perguntar_texto
 fttx.perguntar_texto = lambda *a, **k: "POP Central"
 tela.renomear_diagrama(next(i for i in tela.itens if i["id"] == _pop["id"]))
@@ -1010,12 +1044,17 @@ checar(tela.bt_pedidos.cget("text") == "Pedidos de acesso (1)", "admin ve 1 pedi
        tela.bt_pedidos.cget("text"))
 janela = fttx.DialogPedidos(app)
 app.update()
-janela.decidir("bruno@junior.com.br", True)
+_textos = [w.cget("text") for w in janela.lista.corpo.winfo_children()[0].winfo_children()
+           if isinstance(w, fttx.nix_ui.BotaoIcone)]
+checar("Liberar gestor" in _textos and "Liberar t\u00e9cnico" in _textos,
+       "pedido: liberar como gestor ou como tecnico (B0.51)", _textos)
+janela.decidir("bruno@junior.com.br", True, "gestor")
 app.update()
 janela.destroy()
 checar(tela.bt_pedidos.cget("text") == "Pedidos de acesso", "aprovado: some da lista")
-checar(nuvem.Conexao.entrar_email("bruno@junior.com.br", "senha-bruno-1").info["nome"] == "Bruno",
-       "depois de aprovado, entra")
+_bruno = nuvem.Conexao.entrar_email("bruno@junior.com.br", "senha-bruno-1")
+checar(_bruno.info["nome"] == "Bruno" and _bruno.info["papel"] == "gestor",
+       "depois de liberado como gestor, entra como gestor", _bruno.info.get("papel"))
 nuvem.gravar_sessao(dict(app.conexao.info, url=app.conexao.url, token=app.conexao.token))
 tela.sair()
 app.update()

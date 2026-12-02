@@ -28,6 +28,9 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     GET  /api/mapas                    (B0.49) mapas de ruas pra usar sem internet
     GET  /api/mapas/<id>               (B0.49) o arquivo .map (aceita Range: retoma)
     GET  /api/usuarios                 (B0.50) usuarios ativos da empresa (escolher tecnicos)
+    GET  /api/municipios               (B0.51) UFs com municipios cadastrados
+    GET  /api/municipios/<UF>          (B0.51) [{nome, bbox}] pra escolher a cidade
+    POST /api/pedidos/aprovar          (gestor) {email, papel: "gestor"|"tecnico"}
     POST /api/cidades/<c>/tecnicos     (B0.50, admin) {tecnicos: [login...]}
     GET  /api/cidades/<c>/mapa         (B0.50) mapa de ruas so da cidade (aceita Range)
     GET  /api/empresas                       (publico: nome e dominio de e-mail)
@@ -61,7 +64,7 @@ import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSAO_SERVIDOR = "B0.50"
+VERSAO_SERVIDOR = "B0.51"
 EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
@@ -149,6 +152,23 @@ def municipio(nome, uf):
 
 def MUNICIPIOS_POR_ID():
     return _carregar_municipios()["id"]
+
+
+def municipios_da_uf(uf):
+    """(B0.51) [{nome, bbox}] da UF, em ordem alfabetica (sem acento)."""
+    por_uf = _carregar_municipios()["uf"].get((uf or "").strip().upper(), {})
+    return sorted(({"nome": m["nome"], "bbox": m["bbox"]} for m in por_uf.values()),
+                  key=lambda m: slug(m["nome"]))
+
+
+# B0.51: quem cuida da empresa. "admin" (dono, criado no servidor) e "gestor"
+# (liberado no programa) podem o mesmo; "tecnico" (e o antigo "usuario") documenta.
+PAPEIS_GESTAO = ("admin", "gestor")
+PAPEIS_LIBERAR = ("gestor", "tecnico")
+
+
+def eh_gestor(papel):
+    return papel in PAPEIS_GESTAO
 
 
 class GeradorMapas:
@@ -447,7 +467,7 @@ class Armazem:
                        for login, u in self._usuarios(empresa_id).items()
                        if u.get("status") == "pendente"), key=lambda p: p["criado_em"])
 
-    def decidir_pedido(self, empresa_id, email, aprovar):
+    def decidir_pedido(self, empresa_id, email, aprovar, papel="tecnico"):
         email = (email or "").strip().lower()
         caminho = os.path.join(self._p_empresa(empresa_id), "usuarios.json")
         with self.trava:
@@ -456,7 +476,10 @@ class Armazem:
             if not conta or conta.get("status") != "pendente":
                 raise ErroApi(404, "Pedido de acesso nao encontrado.")
             if aprovar:
+                if papel not in PAPEIS_LIBERAR:
+                    raise ErroApi(400, "Libere como gestor ou como tecnico.")
                 conta["status"] = "ativo"
+                conta["papel"] = papel
             else:
                 del usuarios[email]
             _gravar_json(caminho, usuarios)
@@ -556,7 +579,9 @@ class Armazem:
             mapa_id = dados.get("mapa_id")
             if mapa_id is None:      # cidade de antes da B0.50
                 mapa_id = self.mapa_da_cidade(dados.get("nome", ""), dados.get("uf", ""))
+            mun = MUNICIPIOS_POR_ID().get(mapa_id) if mapa_id else None
             cidades.append(dict(dados, id=cid, diagramas=qtd, mapa_id=mapa_id,
+                                area=mun["bbox"] if mun else None,
                                 tecnicos=dados.get("tecnicos") or [],
                                 mapa=self.estado_mapa(mapa_id)))
         return sorted(cidades, key=lambda c: slug(c.get("titulo", c["id"])))
@@ -953,15 +978,20 @@ class Manipulador(BaseHTTPRequestHandler):
                 versao = next((m["versao"] for m in a.listar_mapas() if m["id"] == rota[1]), "")
                 return self._enviar_arquivo(caminho, versao)
             if rota[:1] == ["pedidos"]:
-                if s.get("papel") != "admin":
-                    raise ErroApi(403, "So o administrador da empresa aprova pedidos de acesso.")
+                if not eh_gestor(s.get("papel")):
+                    raise ErroApi(403, "So os gestores da empresa liberam acessos.")
                 if rota == ["pedidos"] and metodo == "GET":
                     return self._responder(200, {"pedidos": a.pedidos(emp)})
                 if len(rota) == 2 and rota[1] in ("aprovar", "recusar") and metodo == "POST":
                     d = self._corpo()
                     return self._responder(200, a.decidir_pedido(emp, d.get("email"),
-                                                                 rota[1] == "aprovar"))
-            admin = s.get("papel") == "admin"
+                                                                 rota[1] == "aprovar",
+                                                                 d.get("papel") or "tecnico"))
+            admin = eh_gestor(s.get("papel"))
+            if rota == ["municipios"] and metodo == "GET":
+                return self._responder(200, {"ufs": sorted(_carregar_municipios()["uf"])})
+            if len(rota) == 2 and rota[0] == "municipios" and metodo == "GET":
+                return self._responder(200, {"municipios": municipios_da_uf(rota[1])})
             if rota == ["usuarios"] and metodo == "GET":
                 return self._responder(200, {"usuarios": a.usuarios_ativos(emp)})
             if rota == ["cidades"]:
@@ -970,12 +1000,12 @@ class Manipulador(BaseHTTPRequestHandler):
                 if metodo == "POST":
                     d = self._corpo()
                     if d.get("tecnicos") and not admin:
-                        raise ErroApi(403, "So o administrador escolhe os tecnicos da cidade.")
+                        raise ErroApi(403, "So os gestores escolhem os tecnicos da cidade.")
                     return self._responder(201, a.criar_cidade(emp, d.get("nome"), d.get("uf"), por,
                                                                d.get("tecnicos")))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "tecnicos" and metodo == "POST":
                 if not admin:
-                    raise ErroApi(403, "So o administrador escolhe os tecnicos da cidade.")
+                    raise ErroApi(403, "So os gestores escolhem os tecnicos da cidade.")
                 d = self._corpo()
                 return self._responder(200, a.definir_tecnicos(emp, rota[1], d.get("tecnicos"), por))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "mapa" and metodo == "GET":
@@ -987,7 +1017,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._enviar_arquivo(a.caminho_mapa_cidade(est["id"]), est["versao"])
             if len(rota) == 2 and rota[0] == "cidades" and metodo == "DELETE":
                 if not admin:
-                    raise ErroApi(403, "So o administrador da empresa exclui cidades.")
+                    raise ErroApi(403, "So os gestores da empresa excluem cidades.")
                 return self._responder(200, a.excluir_cidade(emp, rota[1], por))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "renomear" \
                     and metodo == "POST":
@@ -1002,7 +1032,7 @@ class Manipulador(BaseHTTPRequestHandler):
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and metodo == "DELETE":
                 if not admin:
-                    raise ErroApi(403, "So o administrador da empresa exclui diagramas.")
+                    raise ErroApi(403, "So os gestores da empresa excluem diagramas.")
                 return self._responder(200, a.excluir_diagrama(emp, rota[1], rota[3], por))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "diagramas":
                 if metodo == "GET":
@@ -1043,8 +1073,11 @@ def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None
                    gerar_mapa=None):
     """gerar_mapa(bbox, saida): troca o recorte de verdade (Java) - so nos testes."""
     armazem = Armazem(pasta_dados, pasta_mapas)
-    armazem.gerador = GeradorMapas(armazem.pasta_mapas, gerar_mapa)
-    armazem.pedir_mapas_faltando()
+    # B0.51: o celular voltou a baixar o mapa do Nordeste inteiro, entao o
+    # recorte por cidade fica desligado (liga com WASPFIBER_RECORTAR_MAPAS=1)
+    if gerar_mapa is not None or os.environ.get("WASPFIBER_RECORTAR_MAPAS") == "1":
+        armazem.gerador = GeradorMapas(armazem.pasta_mapas, gerar_mapa)
+        armazem.pedir_mapas_faltando()
     classe = type("ManipuladorWasp", (Manipulador,), {"armazem": armazem})
     return ThreadingHTTPServer((endereco, porta), classe)
 

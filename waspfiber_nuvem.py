@@ -198,9 +198,18 @@ class Conexao:
     def pedidos(self):
         return self.pedir("GET", "/api/pedidos")["pedidos"]
 
-    def decidir_pedido(self, email, aprovar):
+    def decidir_pedido(self, email, aprovar, papel="tecnico"):
+        """(B0.51) aprovar libera como "gestor" ou "tecnico" """
         return self.pedir("POST", "/api/pedidos/%s" % ("aprovar" if aprovar else "recusar"),
-                          {"email": email})
+                          {"email": email, "papel": papel})
+
+    def ufs_municipios(self):
+        """(B0.51) UFs com a lista de municipios no servidor"""
+        return self.pedir("GET", "/api/municipios")["ufs"]
+
+    def municipios(self, uf):
+        """(B0.51) [{nome, bbox:[sul, oeste, norte, leste]}] da UF"""
+        return self.pedir("GET", "/api/municipios/%s" % uf)["municipios"]
 
     # ---------------- cidades e diagramas ----------------
     def cidades(self):

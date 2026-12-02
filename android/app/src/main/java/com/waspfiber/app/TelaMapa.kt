@@ -116,6 +116,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             MapaOffline.aplicar(this, ctx, fonte)
             controller.setZoom(5.0)
             controller.setCenter(GeoPoint(-7.2, -36.5))
+            // M0.11: ja abre na cidade (lista de municipios); os equipamentos ajustam depois
+            Municipios.achar(ctx, cidade.nome, cidade.uf)?.let { irParaArea(this, it.area) }
             overlays.add(MapEventsOverlay(object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
                     // 1o toque fecha o que estiver aberto; num mapa "limpo", marca o ponto
@@ -235,6 +237,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     pontos.size > 1 -> mapa.zoomToBoundingBox(
                         BoundingBox.fromGeoPoints(pontos).increaseByScale(1.4f), false, 60)
                     pontos.size == 1 -> { mapa.controller.setZoom(17.0); mapa.controller.setCenter(pontos[0]) }
+                    else -> Municipios.achar(ctx, cidade.nome, cidade.uf)?.let { irParaArea(mapa, it.area) }
                 }
             }
         }

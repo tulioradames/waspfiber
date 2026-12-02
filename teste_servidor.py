@@ -166,8 +166,17 @@ e = erro_de(lambda: comum.pedidos())
 checar(e and e.status == 403, "quem nao e admin nao ve pedidos")
 adm.decidir_pedido("ze@juniortelecom.com.br", True)
 ze = nuvem.Conexao.entrar_email("ze@juniortelecom.com.br", "senha-do-ze-1", url)
-checar(ze.info["papel"] == "usuario" and ze.cidades()[0]["id"] == "santos-sp",
-       "aprovado: entra e ve as cidades da empresa")
+checar(ze.info["papel"] == "tecnico" and ze.cidades()[0]["id"] == "santos-sp",
+       "aprovado como tecnico: entra e ve as cidades da empresa")
+e = erro_de(lambda: ze.pedidos())
+checar(e and e.status == 403, "tecnico nao libera acessos")
+nuvem.Conexao.criar_conta("Gestora", "gestora@juniortelecom.com.br", "senha-gestora-1", url)
+e = erro_de(lambda: adm.decidir_pedido("gestora@juniortelecom.com.br", True, "chefao"))
+checar(e and e.status == 400, "papel desconhecido: recusa (B0.51)")
+adm.decidir_pedido("gestora@juniortelecom.com.br", True, "gestor")
+gestora = nuvem.Conexao.entrar_email("gestora@juniortelecom.com.br", "senha-gestora-1", url)
+checar(gestora.info["papel"] == "gestor" and gestora.pedidos() == [],
+       "liberado como gestor: ve os pedidos de acesso (B0.51)")
 nuvem.Conexao.criar_conta("Intruso", "intruso@juniortelecom.com.br", "senha-intruso-1", url)
 adm.decidir_pedido("intruso@juniortelecom.com.br", False)
 e = erro_de(lambda: nuvem.Conexao.entrar_email("intruso@juniortelecom.com.br", "senha-intruso-1", url))
@@ -276,6 +285,21 @@ checar(_st == 206 and _dados == _conteudo[1000000:] and
 checar(erro_de(lambda: c.pedir("GET", "/api/mapas/..%2fsessoes")) is not None, "nome de mapa invalido: recusa")
 _sem = nuvem.Conexao(url)
 checar(erro_de(lambda: _sem.pedir("GET", "/api/mapas")) is not None, "sem login nao baixa mapa")
+print("== estado e municipio ao criar a cidade (B0.51) ==")
+ufs = c.ufs_municipios()
+checar(ufs == ["AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"], "UFs com municipios", ufs)
+pb = c.municipios("pb")
+nomes_pb = [m["nome"] for m in pb]
+checar(len(pb) == 223 and "Campina Grande" in nomes_pb and nomes_pb == sorted(nomes_pb, key=ws.slug)
+       and len(pb[0]["bbox"]) == 4, "municipios da PB em ordem", len(pb))
+checar(c.municipios("SP") == [], "UF sem lista: vazio")
+_jp = c.criar_cidade("João Pessoa", "PB")
+_area = next(x for x in c.cidades() if x["id"] == _jp["id"])["area"]
+checar(_area and _area[0] < -7.1 < _area[2] and _area[1] < -34.87 < _area[3],
+       "cidade criada pelo municipio vem com a area (o mapa vai pra ela)", _area)
+checar(next(x for x in c.cidades() if x["id"] == "santos-sp")["area"] is None, "fora da lista: sem area")
+c.excluir_cidade(_jp["id"])
+
 print("== tecnicos e mapa de cada cidade (B0.50) ==")
 checar(ws.municipio("Campina Grande", "pb")["id"] == "pb-campina-grande" and
        ws.municipio("SAO JOSE DE PIRANHAS", "PB") is not None and ws.municipio("Campina Grande", "BA") is None,

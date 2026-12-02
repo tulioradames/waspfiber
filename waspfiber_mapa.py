@@ -699,6 +699,18 @@ class MapaWidget(tk.Canvas):
                     melhor, dist = l, d
         return melhor
 
+    def mostrar_area(self, bbox, margem=30):
+        """(B0.51) bbox = [sul, oeste, norte, leste]: maior zoom em que a area cabe."""
+        sul, oeste, norte, leste = bbox
+        w, h = self._tamanho()
+        z = ZOOM_MIN
+        for z in range(min(16, self.zoom_max()), ZOOM_MIN - 1, -1):
+            x1, y1 = latlon_para_pixel(norte, oeste, z)
+            x2, y2 = latlon_para_pixel(sul, leste, z)
+            if x2 - x1 <= max(80, w - 2 * margem) and y2 - y1 <= max(80, h - 2 * margem):
+                break
+        self.centralizar((sul + norte) / 2.0, (oeste + leste) / 2.0, z)
+
     def enquadrar(self, margem=90):
         """Zoom e centro pra caber todos os equipamentos na tela."""
         if not self.marcadores:
