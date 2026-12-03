@@ -612,7 +612,8 @@ def dialogo_rapido():
 app.after(50, dialogo_rapido)
 app.acao_local()
 app.update()
-checar(res2.get("radios") == ["Mapa", "Satélite"], "opcoes do mapa: Mapa e Satelite", res2.get("radios"))
+checar(res2.get("radios") == ["Mapa", "Mapa escuro", "Satélite"], "opcoes do mapa: Mapa, escuro e Satelite",
+       res2.get("radios"))
 checar(res2.get("previa"), "mostra a previa ampliada enquanto o tile carrega")
 checar(res2.get("config_fonte") == "satelite", "lembra a escolha de fonte")
 checar(not any("Chave do Google" in r[1] for r in app.resultados_paleta("chave")),
@@ -812,7 +813,7 @@ mb.askyesnocancel = lambda *a, **k: False
 app.mostrar_inicio()
 app.update()
 linhas = tela.linhas_diagrama
-checar(list(linhas) == [did] and "4 equipamentos" in linhas[did].lbl_detalhe.cget("text"),
+checar(list(linhas) == [did] and "4 equipamentos" in linhas[did].lbl_detalhe.cget("text").replace(" ", " "),
        "volta pro inicio e a lista mostra o que esta no servidor", linhas[did].lbl_detalhe.cget("text"))
 checar("por Tulio" in linhas[did].lbl_detalhe.cget("text"), "lista mostra quem alterou",
        linhas[did].lbl_detalhe.cget("text"))
@@ -867,8 +868,13 @@ app.abrir_diagrama = _orig_abrir
 checar(abriu == [_pop["id"]], "duplo clique no pino abre o diagrama")
 _f = tela.mapa_cidade.fonte
 tela._trocar_fonte_mapa()
-checar(tela.mapa_cidade.fonte != _f and tela.bt_fonte_mapa.cget("text") in ("Mapa", "Satelite"),
-       "botao troca mapa / satelite")
+_seq = [tela.mapa_cidade.fonte]
+for _ in range(2):
+    tela._trocar_fonte_mapa()
+    _seq.append(tela.mapa_cidade.fonte)
+checar(_f == "mapa" and _seq == ["escuro", "satelite", "mapa"]
+       and tela.bt_fonte_mapa.cget("text") == "Mapa escuro",
+       "botao roda mapa -> escuro -> satelite -> mapa", (_seq, tela.bt_fonte_mapa.cget("text")))
 tela._trocar_fonte_mapa()
 checar(fttx.mapa.TIPOS_LOCAL[1] == ("CEO", "CEO"), "tipo 'CEO' (sem 'Caixa de emenda')")
 print("== editar e excluir (B0.45) ==")

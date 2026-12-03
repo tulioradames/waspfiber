@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
@@ -270,11 +272,17 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     Column {
                         Text(cidade.titulo, fontSize = 19.sp)
                         val n = itens?.size ?: 0
-                        Text("$n equipamento${if (n == 1) "" else "s"}", fontSize = 12.sp,
+                        Text(quantos(n, "equipamento"), fontSize = 12.sp,
                              color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 actions = {
+                    // Modo Sol: tema claro pra ler na rua, no sol forte
+                    val ctxTema = LocalContext.current
+                    IconButton(onClick = { Tema.alternar(ctxTema) }) {
+                        Icon(if (Tema.sol) Icons.Default.DarkMode else Icons.Default.LightMode,
+                             if (Tema.sol) "Tema escuro" else "Modo Sol")
+                    }
                     IconButton(onClick = { trocarFonte() }) {
                         Icon(if (fonte == "mapa") Icons.Default.Satellite else Icons.Default.Map,
                              if (fonte == "mapa") "Satélite" else "Mapa")
@@ -466,10 +474,13 @@ fun IconeTipo(tipo: String, tamanho: Int = 22) {
 
 @Composable
 fun Selo(tipo: String) {
-    val cor = Color(Tipos.cores[tipo] ?: Tipos.COR_SEM_TIPO)
+    // M0.16: etiqueta so com texto; a cor do tipo fica no icone e no pino do mapa
     if (tipo.isNotEmpty()) Box(Modifier.padding(end = 8.dp)) {
-        androidx.compose.material3.Surface(color = cor.copy(alpha = 0.18f), shape = RoundedCornerShape(4.dp)) {
-            Text(tipo, color = cor, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+        androidx.compose.material3.Surface(color = Color.Transparent, shape = RoundedCornerShape(4.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Text(tipo, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
+                 letterSpacing = 0.6.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
         }
     }
 }

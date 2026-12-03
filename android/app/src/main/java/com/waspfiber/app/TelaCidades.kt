@@ -115,7 +115,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                     androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 96.dp)) {
                     if (MapaOffline.instalados.isEmpty()) item {
                         // empurrao pro tecnico: sem o mapa baixado, sem internet nao tem ruas
-                        Card(onClick = aoMapas, colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2416),
+                        Card(onClick = aoMapas, colors = CardDefaults.cardColors(containerColor = Color(0xFFF2B84B).copy(alpha = 0.14f),
                                                                                   contentColor = MaterialTheme.colorScheme.onSurface),
                              modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,7 +139,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(cidade.titulo, fontSize = 17.sp)
-                                    Text("${cidade.diagramas} equipamento${if (cidade.diagramas == 1) "" else "s"}",
+                                    Text(quantos(cidade.diagramas, "equipamento"),
                                          color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                                 }
                                 Icon(Icons.Default.ChevronRight, null,

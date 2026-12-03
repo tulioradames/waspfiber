@@ -198,7 +198,8 @@ class BotaoIcone(tk.Label):
     def _cores(self, hover=False):
         t = self.tema
         if self.variante == "acento":
-            return {"fundo": t["ui_acento"], "texto": t["ui_acento_texto"], "icone": "escuro"}
+            return {"fundo": t.get("ui_acento_hover", t["ui_acento"]) if hover else t["ui_acento"],
+                    "texto": t["ui_acento_texto"], "icone": "escuro"}
         if self.variante == "normal":
             return {"fundo": t["ui_hover"] if hover else t["ui_painel"],
                     "texto": t["ui_texto"], "icone": "texto"}

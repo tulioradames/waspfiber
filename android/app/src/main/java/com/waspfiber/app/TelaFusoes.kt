@@ -87,17 +87,24 @@ private fun corNivel(dbm: Double?) = when (classificarPotencia(dbm)) {
     "ok" -> VERDE; "alerta" -> AMBAR; "critico" -> VERMELHO; else -> Color.Gray
 }
 
-private fun corDoTipo(tipo: String) = Color(when (tipo) {
-    Modelo.CABO -> 0xFF4DD0E1; Modelo.DIO -> 0xFFB39DFA; Modelo.ACOMODADOR -> 0xFF5AD18A
-    "OLT" -> 0xFFE5736A; else -> 0xFFF2B84B
-})
-
+/** M0.16: etiqueta so com texto e contorno fino (as cores fortes sairam) */
 @Composable
 private fun SeloEq(tipo: String) {
-    val cor = corDoTipo(tipo)
-    Surface(color = cor.copy(alpha = 0.18f), shape = RoundedCornerShape(4.dp)) {
-        Text(if (tipo == Modelo.ACOMODADOR) "ACOMOD." else tipo, color = cor, fontSize = 11.sp,
+    Surface(color = Color.Transparent, shape = RoundedCornerShape(4.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Text(if (tipo == Modelo.ACOMODADOR) "ACOMOD." else tipo,
+             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, letterSpacing = 0.6.sp,
              fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+    }
+}
+
+/** barrinha de ocupacao (2dp) embaixo do cartao: cheia fica ambar */
+@Composable
+private fun BarraOcupacao(usadas: Int, total: Int, modifier: Modifier = Modifier) {
+    val fracao = if (total > 0) (usadas.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Box(modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
+        if (fracao > 0f) Box(Modifier.fillMaxWidth(fracao).fillMaxHeight().background(
+            if (usadas >= total) AMBAR else MaterialTheme.colorScheme.onSurfaceVariant))
     }
 }
 
@@ -537,9 +544,9 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
             val (usadas, total) = m.ocupacao(e)
             Card(onClick = { aoAbrir(e.id) }, modifier = Modifier.fillMaxWidth(),
                  colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SeloEq(e.tipo)
-                    Spacer(Modifier.width(10.dp))
+                Row(Modifier.padding(14.dp, 14.dp, 14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(78.dp)) { SeloEq(e.tipo) }   // coluna fixa: nomes alinhados
+                    Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
                         Text(e.nome, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                              color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
@@ -550,9 +557,10 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
                             else -> "${quantos(e.modulos.size, "módulo", "módulos")}, ${quantos(total, "porta")}"
                         }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text("$usadas/$total", fontSize = 14.sp,
-                         color = if (total > 0 && usadas >= total) Color(0xFFF2B84B) else VERDE)
+                    Text("$usadas/$total", fontSize = 14.sp, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                         color = if (total > 0 && usadas >= total) AMBAR else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                BarraOcupacao(usadas, total)
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.util.GeoPoint
@@ -38,15 +40,50 @@ val Cores = darkColorScheme(
     // M0.15: botoes em branco-gelo com texto grafite (o ciano saturado saiu)
     primary = Color(0xFFF1F5F9), onPrimary = Color(0xFF090B0E),
     primaryContainer = Color(0xFFF1F5F9), onPrimaryContainer = Color(0xFF090B0E),
-    secondaryContainer = Color(0xFF262E37), onSecondaryContainer = Color(0xFFEEF1F4),
-    tertiaryContainer = Color(0xFF262E37), onTertiaryContainer = Color(0xFFEEF1F4),
+    // M0.16: paleta do projeto visual - fundo #090B0E, paineis #101318,
+    // cartoes #161B22, linhas #232A34
+    secondaryContainer = Color(0xFF1D232C), onSecondaryContainer = Color(0xFFF1F5F9),
+    tertiaryContainer = Color(0xFF1D232C), onTertiaryContainer = Color(0xFFF1F5F9),
     secondary = Color(0xFF5AD18A), onSecondary = Color(0xFF06210F),
-    background = Color(0xFF0E1115), onBackground = Color(0xFFEEF1F4),
-    surface = Color(0xFF161A1F), onSurface = Color(0xFFEEF1F4),
-    surfaceVariant = Color(0xFF1E242B), onSurfaceVariant = Color(0xFF8B98A4),
-    surfaceContainer = Color(0xFF1E242B), surfaceContainerHigh = Color(0xFF262E37),
-    outline = Color(0xFF2A323B), error = Color(0xFFE5736A),
+    background = Color(0xFF090B0E), onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF101318), onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF161B22), onSurfaceVariant = Color(0xFF8B95A1),
+    surfaceContainer = Color(0xFF161B22), surfaceContainerHigh = Color(0xFF1D232C),
+    surfaceContainerHighest = Color(0xFF232A34), surfaceContainerLow = Color(0xFF101318),
+    outline = Color(0xFF232A34), outlineVariant = Color(0xFF3A4350), error = Color(0xFFE5736A),
 )
+
+/** Modo Sol (M0.16): tema claro "papel mineral" pra ler no sol forte. */
+val CoresSol = lightColorScheme(
+    primary = Color(0xFF111418), onPrimary = Color(0xFFF7F7F5),
+    primaryContainer = Color(0xFF111418), onPrimaryContainer = Color(0xFFF7F7F5),
+    secondaryContainer = Color(0xFFE6E6E1), onSecondaryContainer = Color(0xFF111418),
+    tertiaryContainer = Color(0xFFE6E6E1), onTertiaryContainer = Color(0xFF111418),
+    secondary = Color(0xFF1F7A4A), onSecondary = Color(0xFFFFFFFF),
+    background = Color(0xFFF7F7F5), onBackground = Color(0xFF111418),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF111418),
+    surfaceVariant = Color(0xFFEDEDE9), onSurfaceVariant = Color(0xFF555D66),
+    surfaceContainer = Color(0xFFEDEDE9), surfaceContainerHigh = Color(0xFFE6E6E1),
+    surfaceContainerHighest = Color(0xFFDDDDD7), surfaceContainerLow = Color(0xFFFFFFFF),
+    outline = Color(0xFFD5D5CF), outlineVariant = Color(0xFFB9B9B2), error = Color(0xFFB4453C),
+)
+
+/** Liga/desliga o Modo Sol; fica guardado pro proximo uso. */
+object Tema {
+    var sol by mutableStateOf(false)
+        private set
+
+    fun carregar(ctx: android.content.Context) {
+        sol = ctx.getSharedPreferences("waspfiber", android.content.Context.MODE_PRIVATE)
+            .getBoolean("modo_sol", false)
+    }
+
+    fun alternar(ctx: android.content.Context) {
+        sol = !sol
+        ctx.getSharedPreferences("waspfiber", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("modo_sol", sol).apply()
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,7 +103,18 @@ class MainActivity : ComponentActivity() {
         MapaOffline.vigiarRede(this)
         // mapa offline: o desenhista de ruas do Mapsforge
         org.osmdroid.mapsforge.MapsForgeTileSource.createInstance(application)
-        setContent { MaterialTheme(colorScheme = Cores) { App() } }
+        Tema.carregar(this)
+        setContent {
+            val esquema = if (Tema.sol) CoresSol else Cores
+            // barra de status acompanha o tema (icones escuros no Modo Sol)
+            androidx.compose.runtime.SideEffect {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = esquema.surface.toArgb()
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    .isAppearanceLightStatusBars = Tema.sol
+            }
+            MaterialTheme(colorScheme = esquema) { App() }
+        }
     }
 }
 

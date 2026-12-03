@@ -446,7 +446,22 @@ checar(mapa.ler_ultima_vista(pasta=os.path.join(PASTA_TESTE, "nada")) == mapa.VI
        "sem vista guardada abre no Brasil")
 
 print("== fontes do mapa (B0.35) ==")
-checar(mapa.fontes_disponiveis() == ("mapa", "satelite"), "fontes: mapa e satelite, sem chave")
+checar(mapa.fontes_disponiveis() == ("mapa", "escuro", "satelite"), "fontes: mapa, escuro e satelite, sem chave")
+# mapa escuro: troca so a paleta do PNG do OSM (e o RGB, pixel a pixel)
+import zlib as _z
+def _png(tipo, corpo_idat, plte=None):
+    def ch(t, c):
+        return len(c).to_bytes(4, "big") + t + c + _z.crc32(t + c).to_bytes(4, "big")
+    ihdr = (2).to_bytes(4, "big") + (1).to_bytes(4, "big") + bytes((8, tipo, 0, 0, 0))
+    return (b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", ihdr) + (ch(b"PLTE", plte) if plte else b"")
+            + ch(b"IDAT", _z.compress(corpo_idat)) + ch(b"IEND", b""))
+_pal = mapa.escurecer_png(_png(3, b"\0\0\1", bytes((0xf2, 0xef, 0xe9, 0, 0, 0))))
+_i = _pal.index(b"PLTE") + 4
+checar(max(_pal[_i:_i + 3]) < 40 and min(_pal[_i + 3:_i + 6]) > 180,
+       "escuro: fundo claro do OSM vira escuro e texto preto vira claro", _pal[_i:_i + 6])
+_rgb = mapa.escurecer_png(_png(2, b"\1\xf2\xef\xe9\x0e\x11\x16"))
+checar(_rgb[:4] == b"\x89PNG" and _rgb != _png(2, b"\1\xf2\xef\xe9\x0e\x11\x16"),
+       "escuro: PNG RGB (com filtro) tambem e convertido")
 checar(mapa.fonte_inicial() == "mapa", "abre no mapa de ruas")
 mapa.gravar_config({"fonte": "satelite"})
 checar(mapa.fonte_inicial() == "satelite", "lembra a fonte escolhida")

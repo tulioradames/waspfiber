@@ -19,6 +19,7 @@ So biblioteca padrao (tkinter + urllib): o PNG e lido pelo proprio Tk.
 """
 
 import base64
+import colorsys
 import json
 import math
 import os
@@ -28,6 +29,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 import tkinter as tk
 
@@ -56,7 +58,108 @@ FONTES = {
                          "&imageSR=3857&size=256,256&format=png&f=image"),
                  "credito": "Imagens © Esri, Maxar, Earthstar Geographics"},
 }
-FONTES_DISPONIVEIS = ("mapa", "satelite")
+# B0.54: mapa escuro = as mesmas ruas do OSM com as cores trocadas aqui no
+# programa (sem servico de terceiros, sem chave). Ver escurecer_png().
+FONTES["escuro"] = {"rotulo": "Mapa escuro", "zoom_max": 19, "base": "mapa",
+                    "credito": FONTES["mapa"]["credito"]}
+FONTES_DISPONIVEIS = ("mapa", "escuro", "satelite")
+
+
+# ============================================================================
+#  MAPA ESCURO
+# ============================================================================
+
+def _cor_escura(r, g, b):
+    """Claro vira escuro e escuro vira claro, mantendo o tom (agua continua
+    azulada, parque esverdeado). O fundo do OSM (#f2efe9) cai perto do
+    fundo do programa; as ruas brancas ficam um pouco acima dele."""
+    h, l, s = colorsys.rgb_to_hls(r / 255.0, g / 255.0, b / 255.0)
+    if l >= 0.93:
+        nl = 0.075 + (l - 0.93) / 0.07 * 0.17
+    else:
+        nl = 0.075 + (0.93 - l) / 0.93 * 0.78
+    nr, ng, nb = colorsys.hls_to_rgb(h, max(0.0, min(1.0, nl)), s * 0.45)
+    return bytes((int(nr * 255 + 0.5), int(ng * 255 + 0.5), int(nb * 255 + 0.5)))
+
+
+def _pedacos_png(dados):
+    pos = 8
+    while pos + 8 <= len(dados):
+        tam = int.from_bytes(dados[pos:pos + 4], "big")
+        tipo = dados[pos + 4:pos + 8]
+        yield tipo, dados[pos + 8:pos + 8 + tam]
+        pos += 12 + tam
+
+
+def _montar_png(pedacos):
+    saida = [b"\x89PNG\r\n\x1a\n"]
+    for tipo, corpo in pedacos:
+        saida.append(len(corpo).to_bytes(4, "big") + tipo + corpo
+                     + zlib.crc32(tipo + corpo).to_bytes(4, "big"))
+    return b"".join(saida)
+
+
+def _desfiltrar(cru, largura, altura, bpp):
+    linha_tam = largura * bpp
+    saida = bytearray()
+    anterior = bytearray(linha_tam)
+    pos = 0
+    for _ in range(altura):
+        filtro = cru[pos]
+        linha = bytearray(cru[pos + 1:pos + 1 + linha_tam])
+        pos += 1 + linha_tam
+        for i in range(linha_tam):
+            a = linha[i - bpp] if i >= bpp else 0
+            b = anterior[i]
+            if filtro == 1:
+                linha[i] = (linha[i] + a) & 255
+            elif filtro == 2:
+                linha[i] = (linha[i] + b) & 255
+            elif filtro == 3:
+                linha[i] = (linha[i] + ((a + b) >> 1)) & 255
+            elif filtro == 4:
+                c = anterior[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                linha[i] = (linha[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        saida += linha
+        anterior = linha
+    return saida
+
+
+def escurecer_png(dados):
+    """Versao escura de um tile PNG. Tile com paleta (o OSM manda assim):
+    so troca as ate 256 cores da paleta - instantaneo. RGB/RGBA de 8 bits:
+    troca pixel a pixel (mais lento, com cache das cores). Outro formato
+    volta como veio."""
+    pedacos = list(_pedacos_png(dados))
+    if not pedacos or pedacos[0][0] != b"IHDR":
+        return dados
+    ihdr = pedacos[0][1]
+    largura, altura = int.from_bytes(ihdr[0:4], "big"), int.from_bytes(ihdr[4:8], "big")
+    bits, tipo, entrelacado = ihdr[8], ihdr[9], ihdr[12]
+    if tipo == 3:
+        novos = []
+        for nome, corpo in pedacos:
+            if nome == b"PLTE":
+                corpo = b"".join(_cor_escura(*corpo[i:i + 3]) for i in range(0, len(corpo) - 2, 3))
+            novos.append((nome, corpo))
+        return _montar_png(novos)
+    if bits != 8 or tipo not in (2, 6) or entrelacado:
+        return dados
+    bpp = 3 if tipo == 2 else 4
+    cru = zlib.decompress(b"".join(c for n, c in pedacos if n == b"IDAT"))
+    px = _desfiltrar(cru, largura, altura, bpp)
+    cache = {}
+    for i in range(0, len(px), bpp):
+        rgb = bytes(px[i:i + 3])
+        nova = cache.get(rgb)
+        if nova is None:
+            nova = cache[rgb] = _cor_escura(*rgb)
+        px[i:i + 3] = nova
+    linha_tam = largura * bpp
+    cru = b"".join(b"\0" + bytes(px[y * linha_tam:(y + 1) * linha_tam]) for y in range(altura))
+    return _montar_png([(b"IHDR", ihdr), (b"IDAT", zlib.compress(cru, 6)), (b"IEND", b"")])
 
 
 # ============================================================================
@@ -245,7 +348,7 @@ def bbox_do_tile(x, y, zoom):
 
 
 def url_do_tile(fonte, zoom, x, y):
-    modelo = FONTES[fonte]["url"]
+    modelo = FONTES[FONTES[fonte].get("base", fonte)]["url"]
     return modelo.format(z=zoom, x=x, y=y, bbox=bbox_do_tile(x, y, zoom))
 
 
@@ -362,6 +465,17 @@ def baixar_tile(fonte, zoom, x, y, pasta=None):
             dados = fp.read()
         if dados[:4] == b"\x89PNG":
             return dados
+    base = FONTES.get(fonte, {}).get("base")
+    if base:
+        # o escuro sai do tile normal (que fica no cache dele tambem)
+        dados = escurecer_png(baixar_tile(base, zoom, x, y, pasta))
+        try:
+            os.makedirs(os.path.dirname(caminho), exist_ok=True)
+            with open(caminho, "wb") as fp:
+                fp.write(dados)
+        except OSError:
+            pass
+        return dados
     try:
         dados = _pedir(url_do_tile(fonte, zoom, x, y))
     except urllib.error.HTTPError as erro:
@@ -877,12 +991,14 @@ class MapaWidget(tk.Canvas):
             self.create_line(w / 2, h / 2 - 6, w / 2, h / 2 + 6, fill="#ffffff", width=1)
 
         credito = FONTES[self.fonte]["credito"]
-        fundo = self.create_text(w - 6, h - 5, text=credito, anchor="se", fill="#202020",
+        escuro = self.fonte == "escuro"
+        fundo = self.create_text(w - 6, h - 5, text=credito, anchor="se",
+                                 fill="#9aa3ad" if escuro else "#202020",
                                  font=("TkDefaultFont", 7))
         caixa = self.bbox(fundo)
         if caixa:
             self.create_rectangle(caixa[0] - 4, caixa[1] - 2, caixa[2] + 2, caixa[3] + 1,
-                                  fill="#f2f2f2", outline="")
+                                  fill="#101318" if escuro else "#f2f2f2", outline="")
             self.tag_raise(fundo)
         self.create_text(w - 8, 8, text="zoom %d" % self.zoom, anchor="ne", fill="#ffffff",
                          font=("TkDefaultFont", 8))
