@@ -171,7 +171,7 @@ fun TelaBaixarMapa(m: MapaRemoto) {
            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Default.Map, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(16.dp))
-        Text("Baixar o mapa de ruas", fontSize = 24.sp)
+        Text("Baixar o mapa de ruas", fontSize = 24.sp, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text("Para trabalhar sem internet, o mapa ${m.titulo} (${formatarBytes(m.bytes)}) fica guardado no celular. " +
              "Baixe agora, uma vez so: o app libera quando chegar a 100%.",
@@ -182,7 +182,8 @@ fun TelaBaixarMapa(m: MapaRemoto) {
             val p = if (baixando) MapaOffline.progresso else parte.toFloat() / m.bytes.coerceAtLeast(1)
             LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(8.dp))
             Spacer(Modifier.height(8.dp))
-            Text("%.0f%%   •   %s de %s".format(p * 100, formatarBytes(feito), formatarBytes(m.bytes)), fontSize = 15.sp)
+            Text("%.0f%%   •   %s de %s".format(p * 100, formatarBytes(feito), formatarBytes(m.bytes)), fontSize = 15.sp,
+                 color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(16.dp))
         }
         if (!baixando && MapaOffline.erro.isNotEmpty()) {
