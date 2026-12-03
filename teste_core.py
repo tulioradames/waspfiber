@@ -584,6 +584,20 @@ rp.definir_local({"tipo": "POP", "nome": "P"})
 checar(rp.tipos_permitidos() == TODOS_TIPOS and Rede().tipos_permitidos() == TODOS_TIPOS,
        "POP e diagrama sem local aceitam tudo")
 
+print("== B0.56: nomes sugeridos, jumper em angulo, legenda fora do desenho ==")
+checar(nome_sugerido(TIPO_CABO, ["Cabo 1", "cabo 2"]) == "Cabo 3", "proximo cabo livre")
+checar(nome_sugerido("OLT", []) == "OLT 1", "OLT sem nenhum")
+checar(nome_local_sugerido("CTO", ["CTO 01", "CEO 01"]) == "CTO 02", "proxima CTO livre")
+import waspfiber as _wf
+_o = _wf._ortogonal((0, 0), (100, 50), 50)
+checar(_o[0] == (0, 0) and _o[-1] == (100, 50) and all(abs(p[0] - 50) < 8 or p[1] in (0, 50) for p in _o),
+       "jumper em angulo reto passa pela descida em x=50")
+_rx = rede_exemplo()
+_c1 = montar_cena(_rx)
+_c2 = montar_cena(_rx, legenda_no_desenho=False)
+checar(any(i["t"] == "fluxo" for i in _c1.itens) and not any(i["t"] == "fluxo" for i in _c2.itens),
+       "na tela a legenda sai do desenho (exportacao continua com ela)")
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

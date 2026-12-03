@@ -41,6 +41,10 @@ object Preferencias {
     fun fonteMapa(ctx: Context): String = prefs(ctx).getString("fonte", "mapa") ?: "mapa"
     fun guardarFonteMapa(ctx: Context, fonte: String) =
         prefs(ctx).edit().putString("fonte", fonte).apply()
+
+    /** M0.18: o aviso de cima das portas, depois de fechado, nao volta */
+    fun dicaPortasFechada(ctx: Context) = prefs(ctx).getBoolean("dica_portas_fechada", false)
+    fun fecharDicaPortas(ctx: Context) = prefs(ctx).edit().putBoolean("dica_portas_fechada", true).apply()
 }
 
 // ---------------- GPS ----------------
@@ -100,7 +104,9 @@ object Tipos {
     val icones = mapOf("POP" to R.drawable.ic_local_pop, "CEO" to R.drawable.ic_local_ceo,
                        "CTO" to R.drawable.ic_local_cto)
     const val COR_SEM_TIPO = 0xFF8B98A4.toInt()
-    const val COR_DESTAQUE = 0xFF4DD0E1.toInt()
+    // M0.18: anel do escolhido no branco-gelo do app (antes ciano), com borda escura
+    const val COR_DESTAQUE = 0xFFF1F5F9.toInt()
+    const val COR_DESTAQUE_BORDA = 0xFF0B0E12.toInt()
 
     /** Pino: gota na cor do tipo, contorno branco e o icone do tipo dentro. */
     fun pino(ctx: Context, tipo: String, escolhido: Boolean): Bitmap {
@@ -117,6 +123,9 @@ object Tipos {
         val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
         if (escolhido) {
             tinta.style = Paint.Style.STROKE
+            tinta.strokeWidth = 6f * d
+            tinta.color = COR_DESTAQUE_BORDA
+            c.drawCircle(cx, cy, r + 3.5f * d, tinta)
             tinta.strokeWidth = 3.5f * d
             tinta.color = COR_DESTAQUE
             c.drawCircle(cx, cy, r + 3.5f * d, tinta)

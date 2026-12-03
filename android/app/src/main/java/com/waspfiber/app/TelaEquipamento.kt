@@ -68,6 +68,22 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
     val escopo = rememberCoroutineScope()
     var tipo by remember { mutableStateOf(item?.tipo?.ifEmpty { "CTO" } ?: "CTO") }
     var nome by remember { mutableStateOf(item?.titulo ?: "") }
+    // M0.18: local novo ja vem com nome sugerido ("CTO 04"), igual ao PC
+    var titulosCidade by remember { mutableStateOf<List<String>>(emptyList()) }
+    var sugestao by remember { mutableStateOf("") }
+    fun sugerir() {
+        if (item != null || (nome.isNotBlank() && nome != sugestao)) return
+        val usados = titulosCidade.map { it.trim().lowercase() }.toSet()
+        var i = 1
+        while ("%s %02d".format(tipo, i).lowercase() in usados) i++
+        sugestao = "%s %02d".format(tipo, i); nome = sugestao
+    }
+    LaunchedEffect(Unit) {
+        if (item == null) {
+            titulosCidade = try { Repo.diagramas(cidade.id).map { it.titulo } } catch (e: ErroServidor) { emptyList() }
+            sugerir()
+        }
+    }
     var endereco by remember { mutableStateOf(item?.endereco ?: "") }
     var lat by remember { mutableStateOf(item?.lat ?: ponto?.latitude) }
     var lon by remember { mutableStateOf(item?.lon ?: ponto?.longitude) }
@@ -161,7 +177,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             Text("Tipo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (t in listOf("POP", "CEO", "CTO")) {
-                    FilterChip(selected = tipo == t, onClick = { tipo = t },
+                    FilterChip(selected = tipo == t, onClick = { tipo = t; sugerir() },
                                label = { Text(t) }, leadingIcon = { IconeTipo(t, 18) })
                 }
             }

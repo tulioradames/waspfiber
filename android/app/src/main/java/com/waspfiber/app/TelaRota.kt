@@ -71,7 +71,7 @@ fun TelaRota(origem: Pair<Double, Double>, tipoOrigem: String, nomeOrigem: Strin
         }
     }
     DisposableEffect(Unit) { mapa.onResume(); onDispose { mapa.onPause(); mapa.onDetach() } }
-    LaunchedEffect(MapaOffline.comRede) { MapaOffline.aplicar(mapa, ctx, fonte) }
+    LaunchedEffect(MapaOffline.comRede, Tema.sol) { MapaOffline.aplicar(mapa, ctx, fonte) }
     BackHandler { if (meio.isNotEmpty()) meio.removeAt(meio.lastIndex) else aoCancelar() }
 
     val todos = listOf(origem) + meio + listOf(destino)

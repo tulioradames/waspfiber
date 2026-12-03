@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.55"
+VERSAO = "B0.56"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -1732,6 +1732,43 @@ def cor_linha_fibra(cor, tema):
     return cor
 
 
+def _ortogonal(p0, p3, xm, raio=7.0):
+    """B0.56: caminho em angulo reto (sai na horizontal, desce/sobe em xm,
+    entra na horizontal), com cantos levemente arredondados."""
+    (x0, y0), (x3, y3) = p0, p3
+    if abs(y3 - y0) < 0.5:
+        return [p0, p3]
+    r = min(raio, abs(y3 - y0) / 2.0, abs(xm - x0) or raio, abs(x3 - xm) or raio)
+    sy = 1.0 if y3 > y0 else -1.0
+    s1 = 1.0 if xm >= x0 else -1.0
+    s2 = 1.0 if x3 >= xm else -1.0
+    pts = [p0]
+    # 1o canto: horizontal -> vertical
+    for k in range(4):
+        a = k / 3.0
+        pts.append((xm - s1 * r * (1 - a) ** 1.6, y0 + sy * r * a ** 1.6))
+    # 2o canto: vertical -> horizontal
+    for k in range(4):
+        a = k / 3.0
+        pts.append((xm + s2 * r * a ** 1.6, y3 - sy * r * (1 - a) ** 1.6))
+    pts.append(p3)
+    return pts
+
+
+def _e_jumper(rede, pa, pb):
+    """Cordao (jumper): liga equipamento ativo ou a frente de DIO."""
+    for eq_id, mod_id, _n in (pa, pb):
+        eq = rede.equipamentos.get(eq_id)
+        if eq is None:
+            return False
+        if eq.tipo in TIPOS_ATIVOS:
+            continue
+        if eq.is_dio() and mod_id == "F":
+            continue
+        return False
+    return True
+
+
 def _bezier(p0, c1, c2, p3, passos=22):
     """Amostra uma curva de bezier cubica como uma lista de pontos."""
     pts = []
@@ -2367,7 +2404,7 @@ def cor_nivel(t, dbm):
 
 
 def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=None,
-                selecao_lote=None, potencias=None):
+                selecao_lote=None, potencias=None, legenda_no_desenho=True):
     """Constroi a cena completa do diagrama a partir da rede.
     destaque: ids de fusoes pra desenhar realcadas (usado pelo rastreio).
     tema: usa o tema ativo do programa se nao for informado."""
@@ -2421,6 +2458,14 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
             s3 = 1.0 if b["lado"] == "direita" else -1.0
             c1, c2 = (p0[0] + s0 * dx, p0[1]), (p3[0] + s3 * dx, p3[1])
         pts = _bezier(p0, c1, c2, p3)
+        if _e_jumper(rede, pa, pb):
+            # B0.56: jumper em angulo reto, como num esquema; cada um numa
+            # "faixa" um pouco diferente pra as descidas nao se sobreporem
+            faixa = (sum(ord(ch) for ch in f.id) % 5 - 2) * 6.0
+            if a["lado"] == b["lado"]:
+                pts = _ortogonal(p0, p3, c1[0] + faixa)
+            elif (a["lado"] == "direita") == (p3[0] > p0[0]) and abs(p3[0] - p0[0]) > 30:
+                pts = _ortogonal(p0, p3, (p0[0] + p3[0]) / 2.0 + faixa)
         if f.id in destaque:
             n = len(cena.itens)
             cena.linha(pts, t["halo"], 10.0, None, tags=("fusao:%s" % f.id,))
@@ -2496,7 +2541,8 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
             partes += [("SINAL (dBm)", None), ("OK", t["uso"]),
                        ("< -25 ALERTA", t["ui_aviso"]), ("< -28 CRÍTICO", t["ui_erro"]), ("|", None)]
         partes += [("POLIMENTO", None), ("APC", t["apc"]), ("UPC", t["upc"])]
-        cena.fluxo(cena.maxx - 40, topo + 47, partes, 6.4, t["tipo_cor"])
+        if legenda_no_desenho:      # B0.56: na tela a legenda e um painel fixo
+            cena.fluxo(cena.maxx - 40, topo + 47, partes, 6.4, t["tipo_cor"])
         cena.calcular_limites()
     cena.pintar_fundo()
     return cena
@@ -3158,14 +3204,14 @@ class DialogoBase(simpledialog.Dialog):
 
     def buttonbox(self):
         self._folga_do_corpo()
-        caixa = ttk.Frame(self, padding=(10, 4, 10, 10))
-        ttk.Button(caixa, text="OK", width=12, style="Acento.TButton",
-                   command=self.ok).pack(side="left", padx=4)
+        caixa = ttk.Frame(self, padding=(16, 4, 12, 12))
         ttk.Button(caixa, text="Cancelar", width=12,
-                   command=self.cancel).pack(side="left", padx=4)
+                   command=self.cancel).pack(side="right", padx=4)
+        ttk.Button(caixa, text="OK", width=12, style="Acento.TButton",
+                   command=self.ok).pack(side="right", padx=4)
         self.bind("<Return>", self.ok)
         self.bind("<Escape>", self.cancel)
-        caixa.pack()
+        caixa.pack(fill="x")
 
 
 class DialogEscolherLista(DialogoBase):
@@ -3283,10 +3329,25 @@ def perguntar_texto(titulo, pergunta, parent=None, initialvalue=""):
     return DialogTexto(parent, titulo, pergunta, initialvalue).resultado
 
 
+NOME_BASE_TIPO = {TIPO_CABO: "Cabo", TIPO_DIO: "DIO", TIPO_ACOMODADOR: "Acomodador"}
+
+
+def nome_sugerido(tipo, existentes):
+    """B0.56: "Cabo 3", "DIO 2"... o proximo numero livre daquele tipo."""
+    base = NOME_BASE_TIPO.get(tipo, tipo)
+    usados = {n.strip().lower() for n in existentes}
+    i = 1
+    while ("%s %d" % (base, i)).lower() in usados:
+        i += 1
+    return "%s %d" % (base, i)
+
+
 class DialogNovoEquipamento(DialogoBase):
-    def __init__(self, parent, tipos=None):
+    def __init__(self, parent, tipos=None, existentes=()):
         self.resultado = None
         self.tipos = list(tipos or TODOS_TIPOS)
+        self.existentes = list(existentes)
+        self._sugestao = ""
         super().__init__(parent, "Novo equipamento")
 
     def body(self, master):
@@ -3323,10 +3384,18 @@ class DialogNovoEquipamento(DialogoBase):
         self.dica = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=ppx(300))
         self.dica.grid(row=5, column=0, columnspan=2, pady=(8, 0), sticky="w")
         self._muda_tipo()
+        self.e_nome.select_range(0, "end")
         return self.e_nome
 
     def _muda_tipo(self, _=None):
         tipo = self.var_tipo.get()
+        # nome sugerido acompanha o tipo enquanto a pessoa nao digitou outro
+        atual = self.e_nome.get().strip()
+        if not atual or atual == self._sugestao:
+            self._sugestao = nome_sugerido(tipo, self.existentes)
+            self.e_nome.delete(0, "end")
+            self.e_nome.insert(0, self._sugestao)
+            self.e_nome.select_range(0, "end")
         self.e_fpt.config(state="normal" if tipo == TIPO_CABO else "disabled")
         self.cb_split.config(state="readonly" if tipo == TIPO_ACOMODADOR else "disabled")
         if tipo == TIPO_DIO:
@@ -3958,12 +4027,12 @@ class DialogPorta(DialogoBase):
 
     def buttonbox(self):
         self._folga_do_corpo()
-        caixa = ttk.Frame(self)
+        caixa = ttk.Frame(self, padding=(16, 0, 12, 6))
+        ttk.Button(caixa, text="Fechar", command=self.ok).pack(side="right", padx=4, pady=6)
         if self.ao_rastrear is not None:
             ttk.Button(caixa, text="Rastrear caminho da fibra",
-                       command=self._rastrear).pack(side="left", padx=4, pady=6)
-        ttk.Button(caixa, text="Fechar", command=self.ok).pack(side="left", padx=4, pady=6)
-        caixa.pack()
+                       command=self._rastrear).pack(side="right", padx=4, pady=6)
+        caixa.pack(fill="x")
         self.bind("<Return>", lambda _: self.ok())
         self.bind("<Escape>", lambda _: self.ok())
 
@@ -4426,10 +4495,10 @@ class DialogRastreio(DialogoBase):
 
     def buttonbox(self):
         self._folga_do_corpo()
-        caixa = ttk.Frame(self)
-        ttk.Button(caixa, text="Copiar texto", command=self._copiar).pack(side="left", padx=4)
-        ttk.Button(caixa, text="Fechar", command=self.ok).pack(side="left", padx=4)
-        caixa.pack(pady=6)
+        caixa = ttk.Frame(self, padding=(16, 0, 12, 0))
+        ttk.Button(caixa, text="Fechar", command=self.ok).pack(side="right", padx=4)
+        ttk.Button(caixa, text="Copiar texto", command=self._copiar).pack(side="right", padx=4)
+        caixa.pack(fill="x", pady=6)
         self.bind("<Escape>", lambda _: self.ok())
 
     def _copiar(self):
@@ -4443,6 +4512,27 @@ class DialogRastreio(DialogoBase):
             messagebox.showinfo("Copiado", "Caminho copiado para a área de transferência.")
         except tk.TclError:
             pass
+
+
+def aviso_de_vazio(tabela, texto):
+    """B0.56: frase no meio de uma tabela vazia (em vez de um quadro em branco).
+    texto vazio esconde o aviso."""
+    aviso = getattr(tabela, "_aviso_vazio", None)
+    if aviso is None:
+        try:
+            fundo = ttk.Style().lookup("Treeview", "fieldbackground") or TEMA["ui_profundo"]
+        except tk.TclError:
+            fundo = TEMA["ui_profundo"]
+        aviso = tk.Label(tabela.master, text="", bg=fundo,
+                         fg=TEMA["ui_texto_fraco"], font=("Segoe UI", 10),
+                         wraplength=ppx(420), justify="center")
+        tabela._aviso_vazio = aviso
+    if texto:
+        aviso.configure(text=texto)
+        aviso.place(in_=tabela, relx=0.5, rely=0.45, anchor="center")
+        aviso.lift()
+    else:
+        aviso.place_forget()
 
 
 class DialogBusca(tk.Toplevel):
@@ -4500,6 +4590,8 @@ class DialogBusca(tk.Toplevel):
         self.status.pack(anchor="w")
         self.e_termo.focus_set()
         self.bind("<Escape>", lambda _: self.destroy())
+        aviso_de_vazio(self.lista, "Digite acima o que procura: nome do equipamento, "
+                                   "do cliente ou o número da porta.")
 
     def _procurar(self):
         termo = self.e_termo.get()
@@ -4509,6 +4601,14 @@ class DialogBusca(tk.Toplevel):
             self.lista.insert("", "end", iid=str(i),
                               values=(self.ICONES.get(achado["tipo"], ""),
                                       achado["titulo"], achado["detalhe"]))
+        if not termo.strip():
+            aviso_de_vazio(self.lista, "Digite acima o que procura: nome do equipamento, "
+                                       "do cliente ou o número da porta.")
+        elif not self.achados:
+            aviso_de_vazio(self.lista, "Nada encontrado para '%s'.\nConfira a grafia ou "
+                                       "tente só uma parte do nome." % termo.strip())
+        else:
+            aviso_de_vazio(self.lista, "")
         if not termo.strip():
             self.status.config(text="")
         else:
@@ -4598,6 +4698,10 @@ class DialogPendencias(tk.Toplevel):
                                    values=(linha["equipamento"], linha["tipo"],
                                            linha["total"], linha["usadas"],
                                            linha["livres"], "%.1f%%" % linha["ocupacao"]))
+        aviso_de_vazio(self.tabela, "" if self.itens else
+                       "Nenhuma pendência — tudo certo neste diagrama.")
+        aviso_de_vazio(self.tabela_cap, "" if self.tabela_cap.get_children() else
+                       "Nenhuma porta neste diagrama ainda.")
         erros = sum(1 for i in self.itens if i["gravidade"] == "erro")
         avisos = sum(1 for i in self.itens if i["gravidade"] == "aviso")
         livres = sum(l["livres"] for l in resumo_capacidade(self.rede))
@@ -4631,23 +4735,36 @@ ICONE_LOCAL = {"POP": "local-pop", "CEO": "local-ceo", "CTO": "local-cto"}
 COR_ICONE_LOCAL = {"POP": "pop", "CEO": "ceo", "CTO": "cto"}
 
 
+def nome_local_sugerido(tipo, existentes):
+    """B0.56: "CTO 04" = proximo numero livre daquele tipo de local na cidade."""
+    usados = {n.strip().lower() for n in existentes}
+    i = 1
+    while ("%s %02d" % (tipo, i)).lower() in usados:
+        i += 1
+    return "%s %02d" % (tipo, i)
+
+
 class DialogNovoDiagrama(DialogoBase):
     """Novo diagrama numa cidade: de qual local ele e (POP, CEO, CTO) e o nome."""
 
-    def __init__(self, parent, cidade):
+    def __init__(self, parent, cidade, existentes=()):
         self.cidade = cidade
         self.resultado = None
+        self.existentes = list(existentes)
+        self._sugestao = ""
         super().__init__(parent, "Novo diagrama - %s" % cidade["titulo"])
 
     def body(self, master):
         ttk.Label(master, text="Este diagrama é de um:").grid(row=0, column=0, sticky="w", pady=3)
         self.var_tipo = tk.StringVar(value=mapa.ROTULO_TIPO_LOCAL["CTO"])
-        ttk.Combobox(master, textvariable=self.var_tipo, state="readonly", width=28,
-                     values=[r for _, r in mapa.TIPOS_LOCAL]).grid(row=0, column=1, pady=3,
-                                                                   sticky="w")
+        cb = ttk.Combobox(master, textvariable=self.var_tipo, state="readonly", width=28,
+                          values=[r for _, r in mapa.TIPOS_LOCAL])
+        cb.grid(row=0, column=1, pady=3, sticky="w")
+        cb.bind("<<ComboboxSelected>>", self._sugerir)
         ttk.Label(master, text="Nome / identificação:").grid(row=1, column=0, sticky="w", pady=3)
         self.e_nome = ttk.Entry(master, width=31)
         self.e_nome.grid(row=1, column=1, pady=3, sticky="w")
+        self._sugerir()
         self.var_mapa = tk.BooleanVar(value=True)
         ttk.Checkbutton(master, text="Marcar a localização no mapa em seguida",
                         variable=self.var_mapa).grid(row=2, column=0, columnspan=2,
@@ -4656,6 +4773,16 @@ class DialogNovoDiagrama(DialogoBase):
                   style="Fraco.TLabel").grid(row=3, column=0, columnspan=2, sticky="w",
                                              pady=(8, 0))
         return self.e_nome
+
+    def _sugerir(self, _=None):
+        atual = self.e_nome.get().strip()
+        if atual and atual != self._sugestao:
+            return
+        tipo = {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "CTO")
+        self._sugestao = nome_local_sugerido(tipo, self.existentes)
+        self.e_nome.delete(0, "end")
+        self.e_nome.insert(0, self._sugestao)
+        self.e_nome.select_range(0, "end")
 
     def validate(self):
         if not self.e_nome.get().strip():
@@ -5283,6 +5410,7 @@ class DialogEntrar(DialogoBase):
         return self.painel.foco
 
     def buttonbox(self):
+        self._folga_do_corpo()
         self.bind("<Escape>", self.cancel)
 
     def _entrou(self, conexao):
@@ -6629,9 +6757,44 @@ class App(tk.Tk):
         BotaoIcone(flutuante, t, "layout-grid", dica="Organizar layout", variante="normal",
                    comando=self.acao_organizar).pack(side="left")
 
+        # B0.56: legenda fixa no canto (legivel em qualquer zoom)
+        self.painel_legenda = tk.Frame(direita, bg=t["ui_painel"], padx=12, pady=8)
+        self._legenda_atual = None
+
         self.menu_contexto = nix_ui.MenuSuspenso(self.canvas, t, [])
         # Esc fecha o que estiver aberto; clique fora fecha a paleta
         self.bind_all("<ButtonPress-1>", self._clique_fora_da_paleta, add="+")
+
+    def _atualizar_legenda(self, potencias):
+        """Painel no canto de baixo do diagrama: polimento e, com potencia
+        informada, as faixas de sinal. So refaz quando muda."""
+        t = TEMA
+        com_sinal = bool(potencias and potencias.get("fontes"))
+        chave = (bool(self.rede.equipamentos), com_sinal)
+        if chave == self._legenda_atual:
+            return
+        self._legenda_atual = chave
+        painel = self.painel_legenda
+        for filho in painel.winfo_children():
+            filho.destroy()
+        if not self.rede.equipamentos:
+            painel.place_forget()
+            return
+        linhas = [("POLIMENTO", [("APC", t["apc"]), ("UPC", t["upc"])])]
+        if com_sinal:
+            linhas.insert(0, ("SINAL", [("OK", t["uso"]), ("< -25 dBm", t["ui_aviso"]),
+                                        ("< -28 dBm", t["ui_erro"])]))
+        for i, (titulo, itens) in enumerate(linhas):
+            tk.Label(painel, text=espacado(titulo), bg=t["ui_painel"], fg=t["ui_texto_fraco"],
+                     font=(self.fonte_ui, 7), anchor="w").grid(row=i, column=0, sticky="w",
+                                                               pady=(0 if i == 0 else 4, 0))
+            linha = tk.Frame(painel, bg=t["ui_painel"])
+            linha.grid(row=i, column=1, sticky="w", padx=(6, 0), pady=(0 if i == 0 else 4, 0))
+            for texto, cor in itens:
+                tk.Frame(linha, bg=cor, width=ppx(9), height=ppx(9)).pack(side="left", padx=(6, 4))
+                tk.Label(linha, text=texto, bg=t["ui_painel"], fg=t["ui_texto"],
+                         font=(self.fonte_ui, 8)).pack(side="left")
+        painel.place(relx=0.0, rely=1.0, x=18, y=-18, anchor="sw")
 
     def _montar_detalhe(self, pai):
         t = TEMA
@@ -6906,10 +7069,12 @@ class App(tk.Tk):
                 "fontes": calc["fontes"]}
 
     def atualizar_tudo(self, centralizar=False):
+        pot = self._potencias()
         self.cena = montar_cena(self.rede, self.porta_selecionada,
                                 destaque=self.destaque, selecao_lote=self.selecao_lote,
-                                potencias=self._potencias())
+                                potencias=pot, legenda_no_desenho=False)
         self._desenhar_canvas()
+        self._atualizar_legenda(pot)
         if centralizar:
             self._ajustar_zoom_para_caber()
         self._atualizar_listas()
@@ -7372,7 +7537,10 @@ class App(tk.Tk):
     def novo_diagrama(self, cidade):
         """Cria o diagrama de um local (POP / CEO / CTO) na cidade, direto no
         servidor, e abre no editor."""
-        dialogo = DialogNovoDiagrama(self, cidade)
+        existentes = [i.get("titulo") or i.get("nome") or ""
+                      for i in getattr(getattr(self, "tela_inicio", None), "itens", None) or []
+                      if isinstance(i, dict)]
+        dialogo = DialogNovoDiagrama(self, cidade, existentes)
         if not dialogo.resultado:
             return None
         tipo, nome, marcar = dialogo.resultado
@@ -7764,7 +7932,8 @@ class App(tk.Tk):
             % (iguais[0].nome, iguais[0].id))
 
     def acao_novo_equipamento(self):
-        dialogo = DialogNovoEquipamento(self, self.rede.tipos_permitidos())
+        dialogo = DialogNovoEquipamento(self, self.rede.tipos_permitidos(),
+                                        [e.nome for e in self.rede.equipamentos.values()])
         if not dialogo.resultado:
             return
         nome, tipo, qtd, fpt, tipo_split = dialogo.resultado
@@ -8605,7 +8774,8 @@ class App(tk.Tk):
         if self._origem_arraste is None:
             return
         self.cena = montar_cena(self.rede, self.porta_selecionada, destaque=self.destaque,
-                                selecao_lote=self.selecao_lote, potencias=self._potencias())
+                                selecao_lote=self.selecao_lote, potencias=self._potencias(),
+                                legenda_no_desenho=False)
         # durante o arraste a origem fica parada: senao a vista pularia
         # quando o equipamento passasse da borda do diagrama
         self.cena.minx, self.cena.miny = self._origem_arraste

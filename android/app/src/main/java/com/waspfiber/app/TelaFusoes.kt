@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -156,6 +157,15 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
 
     fun avisar(t: String) { escopo.launch { avisos.showSnackbar(t) } }
     fun mudou() { rev++; alterado = true }
+    /** M0.18: aviso com "Desfazer" (fica ~10 s na tela) */
+    fun avisarComDesfazer(t: String, desfazer: () -> Unit) {
+        escopo.launch {
+            avisos.currentSnackbarData?.dismiss()
+            val r = avisos.showSnackbar(t, actionLabel = "Desfazer",
+                                        duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) desfazer()
+        }
+    }
 
     fun carregar() {
         carregando = true; erro = ""
@@ -393,11 +403,17 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 }
                 origem != null -> EscolherDestino(m, origem!!, rev, qtdLote) { destino, qtd, rotulo ->
                     try {
+                        val antes = m.fusoes().map { it.id }.toSet()
                         val n = if (qtd <= 1) { m.criarFusao(origem!!, destino, rotulo); 1 }
                                 else m.criarEmSequencia(origem!!, destino, qtd, rotulo)
                         origem = null; qtdLote = 1
                         mudou()
-                        avisar(if (n == 1) "Fusão criada" else "$n fusões criadas")
+                        val novas = m.fusoes().map { it.id }.filter { it !in antes }
+                        avisarComDesfazer(if (n == 1) "Fusão criada" else "$n fusões criadas") {
+                            novas.forEach { m.removerFusao(it) }
+                            mudou()
+                            avisar(if (novas.size == 1) "Fusão desfeita" else "${novas.size} fusões desfeitas")
+                        }
                     } catch (e: ErroModelo) { avisar(e.message ?: "Não foi possível") }
                 }
                 eqAberto != null -> PortasDoEquipamento(m, eqAberto, rev, comp!!.calcularPotencias(), topo = if (eqAberto.tipo != Modelo.CABO) null else ({
@@ -484,6 +500,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
     }
     if (novoEquipamento && m != null) DialogoNovoEquipamento(m.tiposPermitidos(),
         aoFechar = { novoEquipamento = false },
+        existentes = m.equipamentos().map { it.nome },
         aoCriar = { tipo, nome, qtd, fpt, sp ->
             try {
                 val e = m.adicionarEquipamento(tipo, nome, qtd, fpt, sp)
@@ -590,23 +607,38 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                                 aoSegurar: (Ponta) -> Unit = {}, aoTocar: (Ponta) -> Unit) {
     val fusoes = remember(rev) { m.fusoes() }
     val saidas = remember(rev) { Enlaces.pontasDeSaida(m) }
+    val ctxDica = androidx.compose.ui.platform.LocalContext.current
+    var dicaFechada by remember { mutableStateOf(Preferencias.dicaPortasFechada(ctxDica)) }
+    val textoSinal = if (pot.fontes.isNotEmpty()) null
+        else if (e.tipo in Modelo.ATIVOS) "Toque numa porta para informar a potência de saída (dBm). " +
+             "O sinal segue por toda a rota deste diagrama."
+        else if (m.equipamentos().any { it.tipo == "OLT" })
+             "Sem sinal neste diagrama: informe a potência nas portas da OLT."
+        else "Sem sinal aqui: ligue o cabo de entrada a um POP com a potência da OLT informada."
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         if (topo != null) item { topo() }
-        if (pot.fontes.isEmpty()) item {
-            Text(if (e.tipo in Modelo.ATIVOS) "Toque numa porta para informar a potência de saída (dBm). " +
-                     "O sinal segue por toda a rota deste diagrama."
-                 else if (m.equipamentos().any { it.tipo == "OLT" })
-                     "Sem sinal neste diagrama: informe a potência nas portas da OLT."
-                 else "Sem sinal aqui: ligue o cabo de entrada a um POP com a potência da OLT informada.",
-                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        }
-        if (e.modulos.isNotEmpty()) item {
-            // fica sempre no lugar (sumir empurraria as portas e o toque cairia na de baixo)
-            Text(if (marcadas.isEmpty()) "Dica: segure uma porta e toque em outra para marcar várias e fundir em sequência."
-                 else "Marcando: toque na última porta da sequência.",
-                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        // M0.18: um aviso so (antes eram tres linhas empilhadas); o X fecha a
+        // dica de vez; a falta de sinal continua aparecendo enquanto valer
+        val mostrarDica = !dicaFechada && e.modulos.isNotEmpty()
+        if (textoSinal != null || mostrarDica) item {
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(start = 14.dp, top = 10.dp, bottom = 10.dp),
+                           verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (textoSinal != null) Text(textoSinal, fontSize = 12.sp,
+                                                     color = MaterialTheme.colorScheme.onSurface)
+                        if (mostrarDica) Text("Dica: segure uma porta e toque em outra para " +
+                                "marcar várias e fundir em sequência.", fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (mostrarDica) IconButton(onClick = { dicaFechada = true; Preferencias.fecharDicaPortas(ctxDica) }) {
+                        Icon(Icons.Default.Close, "Fechar dica",
+                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else Spacer(Modifier.width(14.dp))
+                }
+            }
         }
         if (e.modulos.isEmpty()) item {
             Text(when (e.tipo) {
@@ -670,6 +702,14 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
             }
         }
     }
+    if (marcadas.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.inverseSurface,
+                                       shape = RoundedCornerShape(20.dp),
+                                       modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
+        Text("Marcando: toque na última porta da sequência.", fontSize = 13.sp,
+             color = MaterialTheme.colorScheme.inverseOnSurface,
+             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+    }
+    }   // Box
 }
 
 // ---------------- escolher a outra ponta ----------------
@@ -822,9 +862,12 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DialogoNovoEquipamento(tipos: List<String>, aoFechar: () -> Unit,
+                                   existentes: List<String> = emptyList(),
                                    aoCriar: (String, String, Int, Int, String) -> String?) {
     var tipo by remember { mutableStateOf(tipos.first()) }
-    var nome by remember { mutableStateOf("") }
+    // M0.18: nome ja sugerido ("Cabo 3"); acompanha o tipo ate a pessoa digitar outro
+    var sugestao by remember { mutableStateOf(nomeSugerido(tipos.first(), existentes)) }
+    var nome by remember { mutableStateOf(sugestao) }
     var qtd by remember { mutableStateOf("12") }
     var fpt by remember { mutableStateOf("12") }
     var splitter by remember { mutableStateOf("1x8") }
@@ -839,6 +882,9 @@ private fun DialogoNovoEquipamento(tipos: List<String>, aoFechar: () -> Unit,
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (t in tipos) FilterChip(selected = t == tipo, onClick = {
                         tipo = t
+                        if (nome.isBlank() || nome == sugestao) {
+                            sugestao = nomeSugerido(t, existentes); nome = sugestao
+                        }
                         qtd = when (t) { Modelo.CABO -> "12"; Modelo.DIO -> "24"; Modelo.ACOMODADOR -> "1"; else -> "0" }
                     }, label = { Text(Modelo.nomeTipo(t)) })
                 }
@@ -994,4 +1040,13 @@ private fun DialogoCaminho(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit) 
             }
         },
         confirmButton = { TextButton(onClick = aoFechar) { Text("Fechar") } })
+}
+
+/** M0.18: "Cabo 3", "DIO 2"... o proximo numero livre do tipo (igual ao PC) */
+fun nomeSugerido(tipo: String, existentes: List<String>): String {
+    val base = when (tipo) { Modelo.CABO -> "Cabo"; Modelo.DIO -> "DIO"; Modelo.ACOMODADOR -> "Acomodador"; else -> tipo }
+    val usados = existentes.map { it.trim().lowercase() }.toSet()
+    var i = 1
+    while ("$base $i".lowercase() in usados) i++
+    return "$base $i"
 }

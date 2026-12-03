@@ -744,7 +744,7 @@ app.update()
 
 
 class DiagramaFalso:
-    def __init__(self, parent, cidade):
+    def __init__(self, parent, cidade, existentes=()):
         self.resultado = ("CTO", "CTO Rua A 01", False)
 
 

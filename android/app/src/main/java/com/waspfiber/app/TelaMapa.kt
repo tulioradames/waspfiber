@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.BitmapDrawable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Satellite
 import androidx.compose.material.icons.filled.WrongLocation
@@ -59,6 +63,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -102,6 +107,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var grupo by remember { mutableStateOf<List<ItemDiagrama>>(emptyList()) } // pinos no mesmo lugar
     var caboEscolhido by remember { mutableStateOf<Pair<ItemDiagrama, CaboLigado>?>(null) }  // B0.48
     var aviso by remember { mutableStateOf("") }
+    var buscando by remember { mutableStateOf(false) }       // M0.18: busca por nome
+    var termo by remember { mutableStateOf("") }
     var permitido by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
                        == PackageManager.PERMISSION_GRANTED)
@@ -282,7 +289,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     }
 
     // M0.13: caiu ou voltou a rede -> troca entre o mapa online e o baixado
-    LaunchedEffect(MapaOffline.comRede) { MapaOffline.aplicar(mapa, ctx, fonte) }
+    LaunchedEffect(MapaOffline.comRede, Tema.sol) { MapaOffline.aplicar(mapa, ctx, fonte) }
 
     fun trocarFonte() {
         fonte = if (fonte == "mapa") "satelite" else "mapa"
@@ -301,13 +308,17 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
                 title = {
                     Column {
-                        Text(cidade.titulo, fontSize = 19.sp)
+                        Text(cidade.titulo, fontSize = 19.sp, maxLines = 1,
+                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         val n = itens?.size ?: 0
                         Text(quantos(n, "local", "locais"), fontSize = 12.sp,
                              color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 actions = {
+                    IconButton(onClick = { buscando = !buscando; termo = "" }) {
+                        Icon(Icons.Default.Search, "Buscar local")
+                    }
                     // Modo Sol: tema claro pra ler na rua, no sol forte
                     val ctxTema = LocalContext.current
                     IconButton(onClick = { Tema.alternar(ctxTema) }) {
@@ -324,6 +335,38 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
+            if (buscando) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                                     .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                val foco = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { foco.requestFocus() }
+                androidx.compose.material3.OutlinedTextField(termo, { termo = it }, singleLine = true,
+                    placeholder = { Text("Nome ou endereço do local") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(foco))
+                val achados = buscarLocais(itens.orEmpty(), termo)
+                if (termo.isNotBlank() && achados.isEmpty())
+                    Text("Nenhum local com \"${termo.trim()}\".", fontSize = 13.sp,
+                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                for (achado in achados.take(6)) Row(
+                    Modifier.fillMaxWidth().clickable {
+                        buscando = false; termo = ""
+                        grupo = emptyList(); pontoNovo = null; caboEscolhido = null
+                        escolhido = achado
+                        val la = achado.lat; val lo = achado.lon
+                        if (la != null && lo != null)
+                            mapa.controller.animateTo(GeoPoint(la, lo), maxOf(mapa.zoomLevelDouble, 17.0), 600L)
+                        else aviso = "${achado.titulo} ainda não tem localização."
+                    }.padding(vertical = 10.dp, horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Selo(achado.tipo)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(achado.titulo, fontSize = 15.sp, maxLines = 1)
+                        if (achado.endereco.isNotEmpty()) Text(achado.endereco, fontSize = 12.sp, maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             FaixaOffline()
         } },
         floatingActionButton = {
@@ -534,9 +577,23 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                  fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = aoCorrigir, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp)); Text("Minha posição")
+                // M0.18: "Como chegar" abre a navegação do celular até o local
+                // (corrigir a posição continua em Detalhes > Usar minha posição)
+                val ctxNav = LocalContext.current
+                OutlinedButton(onClick = {
+                    val lat = item.lat; val lon = item.lon
+                    if (lat != null && lon != null) {
+                        val uri = android.net.Uri.parse("geo:0,0?q=%f,%f(%s)".format(java.util.Locale.US, lat, lon,
+                                                                                     android.net.Uri.encode(item.titulo)))
+                        try { ctxNav.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                        catch (e: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(ctxNav, "Nenhum app de mapas/navegação instalado.",
+                                                          android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    } else aoCorrigir()
+                }, modifier = Modifier.weight(1f)) {
+                    Icon(if (item.lat != null) Icons.Default.Directions else Icons.Default.MyLocation, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp)); Text(if (item.lat != null) "Como chegar" else "Marcar posição")
                 }
                 OutlinedButton(onClick = aoDetalhes, modifier = Modifier.weight(1f)) { Text("Detalhes") }
             }
@@ -548,3 +605,13 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
 
 /** M0.17: a explicacao do GPS aparece uma vez por abertura do app */
 private object PerguntaGps { var feita = false }
+
+/** M0.18: locais cujo nome ou endereco tem o termo (sem diferenciar acento/maiuscula) */
+fun buscarLocais(itens: List<ItemDiagrama>, termo: String): List<ItemDiagrama> {
+    fun norm(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase().trim()
+    val t = norm(termo)
+    if (t.isEmpty()) return emptyList()
+    return itens.filter { norm(it.titulo).contains(t) || norm(it.endereco).contains(t) }
+        .sortedWith(compareBy({ !norm(it.titulo).startsWith(t) }, { it.titulo }))
+}

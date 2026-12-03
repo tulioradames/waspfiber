@@ -117,7 +117,8 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                 }
             } catch (e: ErroServidor) {
                 mensagem = e.message ?: "Erro"
-                senha = ""; senha2 = ""
+                // M0.18: a senha fica (oculta) pra corrigir um erro de digitacao;
+                // qualquer mudanca nela ja tira a mensagem de erro
             } finally {
                 ocupado = false
             }

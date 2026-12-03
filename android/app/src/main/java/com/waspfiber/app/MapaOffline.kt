@@ -135,13 +135,18 @@ object MapaOffline {
      */
     fun aplicar(mapa: MapView, ctx: Context, fonte: String) {
         val fs = arquivos(ctx)
-        val modo = if (!comRede && fs.isNotEmpty()) "baixado" else fonte
+        // M0.18: o mapa baixado usa o estilo proprio do WaspFiber (limpo, sem
+        // icones), escuro no tema normal e claro no Modo Sol
+        val estilo = if (Tema.sol) "claro" else "escuro"
+        val modo = if (!comRede && fs.isNotEmpty()) "baixado-$estilo" else fonte
         if (aplicado[mapa] == modo) return
         aplicado[mapa] = modo
-        if (modo == "baixado") {
-            val origem = MapsForgeTileSource.createFromFiles(fs.toTypedArray(), null, "offline")
-            // o tema padrao desenha texto e icones grandes demais nas telas de celular
-            origem.setUserScaleFactor(0.62f)
+        if (modo.startsWith("baixado")) {
+            val tema = try {
+                org.mapsforge.map.android.rendertheme.AssetsRenderTheme(ctx.assets, "mapa/", "waspfiber_$estilo.xml")
+            } catch (e: Exception) { null }
+            val origem = MapsForgeTileSource.createFromFiles(fs.toTypedArray(), tema, "waspfiber_$estilo")
+            origem.setUserScaleFactor(0.7f)
             mapa.setTileProvider(MapsForgeTileProvider(SimpleRegisterReceiver(ctx), origem, null))
             mapa.maxZoomLevel = 21.0
         } else {
