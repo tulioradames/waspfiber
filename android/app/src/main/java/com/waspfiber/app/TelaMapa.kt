@@ -323,7 +323,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     val ctxTema = LocalContext.current
                     IconButton(onClick = { Tema.alternar(ctxTema) }) {
                         Icon(if (Tema.sol) Icons.Default.DarkMode else Icons.Default.LightMode,
-                             if (Tema.sol) "Tema escuro" else "Modo Sol")
+                             if (Tema.sol) "Tema escuro" else "Tema Prancheta (claro)")
                     }
                     IconButton(onClick = { trocarFonte() }) {
                         Icon(if (fonte == "mapa") Icons.Default.Satellite else Icons.Default.Map,

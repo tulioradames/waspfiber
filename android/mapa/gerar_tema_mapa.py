@@ -7,11 +7,12 @@ saida = os.path.join(repo, "android", "app", "src", "main", "assets", "mapa")
 os.makedirs(saida, exist_ok=True)
 
 PALETAS = {
-    "claro": dict(fundo="#F2F3F5", terreno="#ECEDF0", verde="#DCEADD", agua="#BFD8EA",
-                  rio="#A9CBE3", predio="#E0E2E6", predio_borda="#D2D5DA",
-                  borda="#C3C8CF", via_grande="#FFFFFF", via_grande_borda="#A9B1BC",
-                  via="#FFFFFF", via_menor="#FFFFFF", caminho="#C9CED6", trilho="#AEB5BF",
-                  texto="#4A5260", texto_halo="#F2F3F5", lugar="#2E3440", lugar_halo="#FFFFFF"),
+    # M0.21: papel da Prancheta (#EFECE6) com traco nanquim
+    "claro": dict(fundo="#EFECE6", terreno="#E9E5DD", verde="#DDE3D2", agua="#C3D3DD",
+                  rio="#A8BFCF", predio="#E2DDD3", predio_borda="#CFC8BC",
+                  borda="#BDB6A9", via_grande="#FBFAF7", via_grande_borda="#8C8579",
+                  via="#FBFAF7", via_menor="#F6F4EF", caminho="#C4BDB1", trilho="#9C958A",
+                  texto="#3A3833", texto_halo="#EFECE6", lugar="#141414", lugar_halo="#F6F4EF"),
     "escuro": dict(fundo="#0E1116", terreno="#11151B", verde="#13201A", agua="#0F2131",
                    rio="#163049", predio="#1A1F27", predio_borda="#222934",
                    borda="#07090C", via_grande="#4A5464", via_grande_borda="#07090C",

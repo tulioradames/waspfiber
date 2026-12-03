@@ -68,6 +68,36 @@ def barra_de_titulo_em_todas(raiz, escura=True, cor=None):
     barra_de_titulo(raiz, escura, cor)
 
 
+# B0.59: os icones vem gravados nas cores do Grafite. Num tema claro cada
+# variante e repintada na cor do tema, mantendo a transparencia das bordas.
+_TINTAS = {}
+_VARIANTE_PARA_COR = {"fraco": "ui_texto_fraco", "texto": "ui_texto", "acento": "ui_acento",
+                      "escuro": "ui_acento_texto", "aviso": "ui_aviso", "erro": "ui_erro",
+                      "ok": "ui_ok"}
+
+
+def tingir_icones(tema):
+    """Define as cores dos icones pelo tema ativo (chamar ao abrir a janela)."""
+    _TINTAS.clear()
+    _CACHE_ICONES.clear()
+    if tema.get("escuro", True):
+        return
+    for variante, chave in _VARIANTE_PARA_COR.items():
+        if tema.get(chave):
+            _TINTAS[variante] = tema[chave]
+
+
+def _repintar(imagem, cor):
+    nome = str(imagem)
+    chamar = imagem.tk.call
+    for y in range(imagem.height()):
+        for x in range(imagem.width()):
+            v = chamar(nome, "get", x, y, "-withalpha")
+            a = int(v[3] if isinstance(v, tuple) else str(v).split()[3])
+            if a:
+                chamar(nome, "put", "%s@%.3f" % (cor, a / 255.0), "-to", x, y)
+
+
 def icone(nome, cor="fraco", tamanho=18):
     """PhotoImage de um icone Lucide na cor do tema (guardado em cache: o
     tkinter apaga a imagem se ninguem segurar a referencia)."""
@@ -76,7 +106,13 @@ def icone(nome, cor="fraco", tamanho=18):
         dados = nix_icones.ICONES.get(chave) or nix_icones.ICONES.get((nome, cor, 18))
         if dados is None:
             return None
-        _CACHE_ICONES[chave] = tk.PhotoImage(data=dados, master=_MESTRE[0])
+        imagem = tk.PhotoImage(data=dados, master=_MESTRE[0])
+        if cor in _TINTAS:
+            try:
+                _repintar(imagem, _TINTAS[cor])
+            except tk.TclError:
+                pass
+        _CACHE_ICONES[chave] = imagem
     return _CACHE_ICONES[chave]
 
 

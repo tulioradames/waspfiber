@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import org.osmdroid.config.Configuration
 import org.osmdroid.util.GeoPoint
@@ -54,18 +55,29 @@ val Cores = darkColorScheme(
 )
 
 /** Modo Sol (M0.16): tema claro "papel mineral" pra ler no sol forte. */
+// M0.21: "Prancheta" - papel tecnico mineral (#EFECE6), tinta nanquim (#141414),
+// cantos secos. E o tema principal do app (igual ao PC B0.59); o escuro e opcao.
 val CoresSol = lightColorScheme(
-    primary = Color(0xFF111418), onPrimary = Color(0xFFF7F7F5),
-    primaryContainer = Color(0xFF111418), onPrimaryContainer = Color(0xFFF7F7F5),
-    secondaryContainer = Color(0xFFE6E6E1), onSecondaryContainer = Color(0xFF111418),
-    tertiaryContainer = Color(0xFFE6E6E1), onTertiaryContainer = Color(0xFF111418),
-    secondary = Color(0xFF1F7A4A), onSecondary = Color(0xFFFFFFFF),
-    background = Color(0xFFF7F7F5), onBackground = Color(0xFF111418),
-    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF111418),
-    surfaceVariant = Color(0xFFEDEDE9), onSurfaceVariant = Color(0xFF555D66),
-    surfaceContainer = Color(0xFFEDEDE9), surfaceContainerHigh = Color(0xFFE6E6E1),
-    surfaceContainerHighest = Color(0xFFDDDDD7), surfaceContainerLow = Color(0xFFFFFFFF),
-    outline = Color(0xFFD5D5CF), outlineVariant = Color(0xFFB9B9B2), error = Color(0xFFB4453C),
+    primary = Color(0xFF141414), onPrimary = Color(0xFFF6F4EF),
+    primaryContainer = Color(0xFF141414), onPrimaryContainer = Color(0xFFF6F4EF),
+    secondaryContainer = Color(0xFFE6E2DA), onSecondaryContainer = Color(0xFF141414),
+    tertiaryContainer = Color(0xFFE6E2DA), onTertiaryContainer = Color(0xFF141414),
+    secondary = Color(0xFF1F7A4D), onSecondary = Color(0xFFFFFFFF),
+    background = Color(0xFFEFECE6), onBackground = Color(0xFF141414),
+    surface = Color(0xFFF6F4EF), onSurface = Color(0xFF141414),
+    surfaceVariant = Color(0xFFE8E4DC), onSurfaceVariant = Color(0xFF6B675F),
+    surfaceContainer = Color(0xFFE8E4DC), surfaceContainerHigh = Color(0xFFE6E2DA),
+    surfaceContainerHighest = Color(0xFFD8D3C9), surfaceContainerLow = Color(0xFFF6F4EF),
+    outline = Color(0xFFD3CEC4), outlineVariant = Color(0xFFA9A397), error = Color(0xFFB42318),
+)
+
+/** cantos secos da Prancheta (o tema escuro continua com os cantos de antes) */
+val FormasPrancheta = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
 )
 
 /** Liga/desliga o Modo Sol; fica guardado pro proximo uso. */
@@ -75,7 +87,7 @@ object Tema {
 
     fun carregar(ctx: android.content.Context) {
         sol = ctx.getSharedPreferences("waspfiber", android.content.Context.MODE_PRIVATE)
-            .getBoolean("modo_sol", false)
+            .getBoolean("modo_sol", true)   // M0.21: Prancheta (claro) e o padrao
     }
 
     fun alternar(ctx: android.content.Context) {
@@ -113,7 +125,8 @@ class MainActivity : ComponentActivity() {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                     .isAppearanceLightStatusBars = Tema.sol
             }
-            MaterialTheme(colorScheme = esquema) { App() }
+            MaterialTheme(colorScheme = esquema,
+                          shapes = if (Tema.sol) FormasPrancheta else androidx.compose.material3.Shapes()) { App() }
         }
     }
 }

@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.58"
+VERSAO = "B0.59"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -1509,6 +1509,60 @@ def fusoes_do_rastreio(no, acumulado=None):
     return acumulado
 
 
+def trajetos_do_pulso(arvore, portas, caminhos):
+    """B0.59: pra animar o rastreio, cada ponta final vira um trajeto de pontos
+    (coordenadas da cena) com a perda acumulada em cada ponto: sai da porta
+    escolhida, segue o desenho de cada fusao e, dentro da caixa (DIO, cabo,
+    splitter), vai reto de uma porta a outra. Ramos do splitter viram
+    trajetos separados. portas: cena.portas; caminhos: cena.caminhos."""
+    trajetos = []
+
+    def centro(chave):
+        p = portas.get(tuple(chave))
+        return None if p is None else (p["x"], p["y"])
+
+    def andar(no, pts):
+        alvo = centro(no["chave"])
+        if alvo is None:                    # porta de outro local (cabo ligado)
+            if len(pts) > 1:
+                trajetos.append(pts)
+            return
+        if not pts:
+            pts = [(alvo[0], alvo[1], 0.0)]
+        else:
+            perda = no["perda_acum"]
+            linha = caminhos.get(no.get("fusao_id")) if no["via"] == "fusao" else None
+            if linha:
+                ux, uy = pts[-1][0], pts[-1][1]
+                a, b = linha[0], linha[-1]
+                if (a[0] - ux) ** 2 + (a[1] - uy) ** 2 > (b[0] - ux) ** 2 + (b[1] - uy) ** 2:
+                    linha = list(reversed(linha))
+                pts = pts + [(x, y, perda) for x, y in linha] + [(alvo[0], alvo[1], perda)]
+            else:
+                pts = pts + [(alvo[0], alvo[1], perda)]
+        if not no["filhos"]:
+            if len(pts) > 1:
+                trajetos.append(pts)
+            return
+        for filho in no["filhos"]:
+            andar(filho, pts)
+
+    andar(arvore, [])
+    return trajetos
+
+
+def ponto_do_trajeto(pts, fracao):
+    """(x, y, perda) a 'fracao' (0..1) do comprimento do trajeto."""
+    trechos = [((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(pts, pts[1:])]
+    falta = sum(trechos) * max(0.0, min(1.0, fracao))
+    for (a, b), d in zip(zip(pts, pts[1:]), trechos):
+        if d > 0 and falta <= d:
+            k = falta / d
+            return (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, b[2])
+        falta -= d
+    return pts[-1]
+
+
 def rastreio_em_texto(no, nivel=0, linhas=None, mostrar_potencia=True):
     """Formata a arvore do rastreio como texto identado."""
     linhas = [] if linhas is None else linhas
@@ -1597,16 +1651,52 @@ TEMA_LINHO = {
     "ui_erro": "#b4453c", "ui_aviso": "#b98b2e", "ui_ok": "#2f6f5e",
 }
 
-TEMAS = {"grafite": TEMA_GRAFITE, "linho": TEMA_LINHO}
-TEMA = TEMA_GRAFITE          # tema ativo do programa
+# B0.59: "Prancheta" - papel tecnico mineral com grade fina, chassis em traco
+# de nanquim e as fibras ABNT como tinta de projeto. Cantos secos. E o tema
+# principal; o Grafite (escuro) continua como opcao.
+TEMA_PRANCHETA = {
+    "nome": "Prancheta",
+    "escuro": False,
+    "fundo": "#efece6",
+    "grade": "#e3dfd7", "grade_forte": "#d8d3c9",
+    "caixa_fundo": "#f6f4ef", "caixa_borda": "#141414", "caixa_lw": 1.1,
+    "titulo_cor": "#141414", "titulo_tam": 10.5, "titulo_regua": "#141414",
+    "tipo_cor": "#6b675f", "tipo_tam": 6.8,
+    "modulo_fundo": None, "modulo_cor": "#4f4b44", "modulo_regua": "#d3cec4",
+    "porta_cor": "#2a2824", "porta_tam": 7.8, "zebra": None,
+    "livre": "#c9c4ba", "uso": "#1f7a4d", "parcial": "#b7791f",
+    "fibra": "#8a857b", "duplex1": "#b4541f", "duplex2": "#2e5e8c",
+    "rotulo_cor": "#3a3833",
+    "destaque": "#e8590c", "halo": "#f6d3bd", "selecao": "#e8590c",
+    "cabecalho_cor": "#141414",
+    "chassi": "#f6f4ef", "chassi_borda": "#141414", "chassi_titulo": "#e8e4dc",
+    "bandeja": "#fbfaf7", "adaptador": "#e6e2da", "adaptador_borda": "#55524b",
+    "slot": "#d6d1c7", "vazio": "#c9c4ba", "led_off": "#d6d1c7", "numero": "#1d4e89",
+    "sfp": "#1d4e89", "fusao_ok": "#2a2824", "cordao": "#c99700", "ferrolho": "#6b675f",
+    "apc": "#1f8a4c", "upc": "#1d5fbf",
+    "ui_fundo": "#efece6", "ui_painel": "#f6f4ef", "ui_borda": "#d3cec4",
+    "ui_texto": "#141414", "ui_texto_fraco": "#6b675f", "ui_acento": "#141414",
+    "ui_acento_texto": "#f6f4ef", "ui_campo": "#fbfaf7", "ui_hover": "#e6e2da",
+    "ui_profundo": "#efece6", "ui_acento_hover": "#2f2d29", "ui_trilho": "#a9a397",
+    "ui_erro": "#b42318", "ui_aviso": "#b7791f", "ui_ok": "#1f7a4d",
+}
+
+TEMAS = {"prancheta": TEMA_PRANCHETA, "grafite": TEMA_GRAFITE, "linho": TEMA_LINHO}
+TEMA = TEMA_PRANCHETA        # tema ativo do programa (B0.59: Prancheta e o padrao)
 
 
 def aplicar_tema(nome):
-    """Troca o tema ativo ('grafite' ou 'linho'). O diagrama, o SVG e o PDF
-    seguem o que estiver ativo."""
+    """Troca o tema ativo ('prancheta', 'grafite' ou 'linho'). O diagrama, o
+    SVG e o PDF seguem o que estiver ativo. Vale pras janelas criadas depois."""
     global TEMA
-    TEMA = TEMAS.get(str(nome).lower(), TEMA_GRAFITE)
+    TEMA = TEMAS.get(str(nome).lower(), TEMA_PRANCHETA)
     return TEMA
+
+
+def tema_preferido():
+    """O tema que a pessoa escolheu (guardado junto da configuracao do mapa)."""
+    nome = str(mapa.ler_config().get("tema", "prancheta")).lower()
+    return nome if nome in ("prancheta", "grafite") else "prancheta"
 
 
 # ============================================================================
@@ -1848,12 +1938,37 @@ class Cena:
         self.miny, self.maxy = min(ys) - margem, max(ys) + margem
         return self.minx, self.miny, self.maxx, self.maxy
 
+    def pintar_grade(self, passo=20.0):
+        """B0.59: grade de prancheta bem fina atras do desenho (logo depois do
+        fundo); a cada 5 quadrados, uma linha um pouco mais forte."""
+        t = self.tema
+        linhas = []
+        x0 = (int(self.minx // passo) + 1) * passo
+        k = int(round(x0 / passo))
+        x = x0
+        while x < self.maxx:
+            linhas.append({"t": "linha", "pts": [(x, self.miny), (x, self.maxy)],
+                           "cor": t["grade_forte"] if k % 5 == 0 else t["grade"],
+                           "lw": 0.5, "dash": None, "tags": ("grade",)})
+            x += passo
+            k += 1
+        y0 = (int(self.miny // passo) + 1) * passo
+        k = int(round(y0 / passo))
+        y = y0
+        while y < self.maxy:
+            linhas.append({"t": "linha", "pts": [(self.minx, y), (self.maxx, y)],
+                           "cor": t["grade_forte"] if k % 5 == 0 else t["grade"],
+                           "lw": 0.5, "dash": None, "tags": ("grade",)})
+            y += passo
+            k += 1
+        self.itens[1:1] = linhas
+
     def pintar_fundo(self):
         """Fundo do tamanho exato da cena, atras de tudo."""
         self.itens.insert(0, {"t": "ret", "x": self.minx, "y": self.miny,
                               "w": self.largura, "h": self.altura,
                               "fill": self.tema["fundo"], "outline": None,
-                              "lw": 0, "tags": ()})
+                              "lw": 0, "tags": ("fundo",)})
 
     @property
     def largura(self):
@@ -2445,6 +2560,7 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
                       for e in rede.equipamentos.values()]
 
     # ---- fusoes ----
+    cena.caminhos = {}     # B0.59: fusao_id -> pontos da linha (pulso do rastreio)
     for f in sorted(rede.fusoes.values(), key=lambda x: x.id):
         pa, pb = f.pontas()
         if pa not in cena.portas or pb not in cena.portas:
@@ -2473,6 +2589,7 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
                 pts = _ortogonal(p0, p3, c1[0] + faixa)
             elif (a["lado"] == "direita") == (p3[0] > p0[0]) and abs(p3[0] - p0[0]) > 30:
                 pts = _ortogonal(p0, p3, (p0[0] + p3[0]) / 2.0 + faixa)
+        cena.caminhos[f.id] = pts
         if f.id in destaque:
             n = len(cena.itens)
             cena.linha(pts, t["halo"], 10.0, None, tags=("fusao:%s" % f.id,))
@@ -2555,6 +2672,8 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
             cena.fluxo(cena.maxx - 40, topo + 47, partes, 6.4, t["tipo_cor"])
         cena.calcular_limites()
     cena.pintar_fundo()
+    if t.get("grade"):
+        cena.pintar_grade()
     return cena
 
 
@@ -4557,7 +4676,10 @@ class DialogRastreio(DialogoBase):
 
     def _destacar(self):
         if self.ao_destacar and self.arvore:
-            self.ao_destacar(fusoes_do_rastreio(self.arvore))
+            try:
+                self.ao_destacar(fusoes_do_rastreio(self.arvore), self.arvore)
+            except TypeError:                       # quem so quer as fusoes
+                self.ao_destacar(fusoes_do_rastreio(self.arvore))
 
     def buttonbox(self):
         self._folga_do_corpo()
@@ -6191,6 +6313,7 @@ class App(tk.Tk):
         super().__init__()
         medir_escala_da_tela(self)
         nix_ui.usar_janela(self)
+        nix_ui.tingir_icones(TEMA)
         self.title(APP_NOME)
         ax, ay, tela_l, tela_a = area_de_trabalho(self)
         # altura: a area livre menos a barra de titulo (~40 px) e uma folga
@@ -6471,8 +6594,35 @@ class App(tk.Tk):
              "exportar csv excel tabela"),
             ("circle-help", "Como usar", "F1", self.acao_ajuda, "ajuda manual"),
             ("activity", "Autoteste", "", self.acao_autoteste, "verificar diagnóstico"),
+            ("layers", self._nome_troca_tema(), "", self.acao_trocar_tema,
+             "tema aparência cor escuro claro prancheta grafite papel"),
             ("x", "Sair do WaspFiber", "", self.acao_sair, "fechar"),
         ]
+
+    def _nome_troca_tema(self):
+        return ("Tema escuro (Grafite)" if TEMA is TEMA_PRANCHETA
+                else "Tema claro (Prancheta)")
+
+    def acao_trocar_tema(self):
+        """B0.59: Prancheta (claro, padrao) <-> Grafite (escuro). As janelas sao
+        montadas com as cores do tema, entao a troca vale ao reabrir."""
+        novo = "grafite" if TEMA is TEMA_PRANCHETA else "prancheta"
+        mapa.gravar_config({"tema": novo})
+        if not messagebox.askyesno(
+                "Tema", "O tema %s vale a partir da próxima vez que o programa abrir.\n\n"
+                        "Reabrir agora?" % TEMAS[novo]["nome"], parent=self):
+            return
+        if not self._confirmar_descarte("Reabrir"):
+            return
+        apagar_autosave()
+        import subprocess
+        args = ([sys.executable] if getattr(sys, "frozen", False)
+                else [sys.executable, os.path.abspath(__file__)])
+        try:
+            subprocess.Popen(args, close_fds=True)
+        except OSError:
+            return
+        self.destroy()
 
     # comandos mostrados quando a paleta abre sem nada digitado
     PALETA_INICIAL = ("Novo equipamento", "Rastrear caminho da fibra",
@@ -6490,6 +6640,7 @@ class App(tk.Tk):
                 + grupo("Localização do diagrama (mapa)", "Abrir no Google Maps",
                         "Abrir no Google Earth") + [None]
                 + grupo("Criar vários equipamentos", "Pendências e capacidade") + [None]
+                + grupo(self._nome_troca_tema()) + [None]
                 + grupo("Como usar", "Autoteste", "Sair do WaspFiber"))
 
     # ---------------- aparencia ----------------
@@ -7154,6 +7305,26 @@ class App(tk.Tk):
             titulo += "  *(não salvo)"
         self.title(titulo)
 
+    def _desenhar_grade(self, e, passo=20.0):
+        c, t = self.canvas, TEMA
+        if passo * e < 5:
+            return
+        larg = max(self.cena.largura * e, c.winfo_width()) + passo * e
+        alt = max(self.cena.altura * e, c.winfo_height()) + passo * e
+        for eixo, total in (("x", larg), ("y", alt)):
+            base = self.cena.minx if eixo == "x" else self.cena.miny
+            k = int(base // passo) + 1
+            while True:
+                p = (k * passo - base) * e
+                if p > total:
+                    break
+                cor = t["grade_forte"] if k % 5 == 0 else t["grade"]
+                if eixo == "x":
+                    c.create_line(p, 0, p, alt, fill=cor, width=1, tags=("grade",))
+                else:
+                    c.create_line(0, p, larg, p, fill=cor, width=1, tags=("grade",))
+                k += 1
+
     def _desenhar_canvas(self):
         c = self.canvas
         c.configure(bg=TEMA["fundo"])
@@ -7185,8 +7356,15 @@ class App(tk.Tk):
             f = fonte_de(tam_cena, negrito)
             return f.measure(s) / e, f.metrics("linespace") / e
 
+        # B0.59: a grade da prancheta cobre a tela toda (nao so a area do
+        # desenho) e anda junto com o diagrama; o fundo e a cor do canvas
+        com_grade = bool(TEMA.get("grade"))
+        if com_grade:
+            self._desenhar_grade(e)
         for it in expandir_itens(self.cena.itens, medir):
             tags = it["tags"]
+            if com_grade and ("grade" in tags or "fundo" in tags):
+                continue
             if it["t"] == "ret":
                 x0, y0 = px(it["x"], it["y"])
                 x1, y1 = px(it["x"] + it["w"], it["y"] + it["h"])
@@ -8633,16 +8811,82 @@ class App(tk.Tk):
         if eq.enlace and self.documento:
             self.abrir_diagrama(self.documento["cidade"], eq.enlace["diagrama"])
 
-    def _aplicar_destaque(self, fusoes):
+    def _aplicar_destaque(self, fusoes, arvore=None):
         self.destaque = set(fusoes or ())
+        self._arvore_pulso = arvore
         self.atualizar_tudo()
         self.status.config(text="Caminho destacado: %s. "
                                 "Esc tira o destaque."
                            % quantos(len(self.destaque), "fusão", "fusões"))
+        self._iniciar_pulso()
 
     def acao_limpar_destaque(self):
         self.destaque = set()
+        self._arvore_pulso = None
+        self._parar_pulso()
         self.atualizar_tudo()
+
+    # ---- B0.59: pulso de luz no rastreio ----
+    PULSO_SEGUNDOS = 2.4       # tempo de uma volta (da porta ate as pontas)
+    PULSO_PERDA_APAGA = 24.0   # com essa perda (dB) a luz chega quase apagada
+
+    def _iniciar_pulso(self):
+        """Um feixe de luz percorre o caminho rastreado (OLT -> DIO -> cabo ->
+        splitter -> CTO), perdendo brilho conforme a perda acumulada em dB."""
+        self._parar_pulso()
+        arvore = getattr(self, "_arvore_pulso", None)
+        if not arvore or not self.destaque or self.cena is None:
+            return
+        self._pulso_trajetos = trajetos_do_pulso(arvore, self.cena.portas,
+                                                 getattr(self.cena, "caminhos", {}))
+        if not self._pulso_trajetos:
+            return
+        self._pulso_t0 = time.time()
+        self._pulso_tick()
+
+    def _parar_pulso(self):
+        job = getattr(self, "_pulso_job", None)
+        if job:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass
+        self._pulso_job = None
+        try:
+            self.canvas.delete("pulso")
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _pulso_tick(self):
+        self._pulso_job = None
+        if not self.destaque or not getattr(self, "_pulso_trajetos", None):
+            return
+        try:
+            if not self.canvas.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        c, t, e = self.canvas, TEMA, self.escala
+        dx, dy = -self.cena.minx, -self.cena.miny
+        fase = ((time.time() - self._pulso_t0) / self.PULSO_SEGUNDOS) % 1.25
+        c.delete("pulso")
+        if fase <= 1.0:      # um respiro curto entre uma volta e outra
+            for pts in self._pulso_trajetos:
+                # rastro: pontinhos atras do feixe, cada vez menores
+                for k in range(6, -1, -1):
+                    x, y, perda = ponto_do_trajeto(pts, fase - k * 0.012)
+                    brilho = max(0.12, 1.0 - perda / self.PULSO_PERDA_APAGA)
+                    cor = misturar(t["destaque"], t["fundo"], 1.0 - brilho * (1.0 - k / 7.0))
+                    r = max(1.5, (5.5 - k * 0.6) * max(e, 0.45) * (0.55 + 0.45 * brilho))
+                    px, py = (x + dx) * e, (y + dy) * e
+                    if k == 0:
+                        halo = r * 2.2
+                        c.create_oval(px - halo, py - halo, px + halo, py + halo, outline="",
+                                      fill=misturar(t["destaque"], t["fundo"], 1.0 - 0.35 * brilho),
+                                      tags=("pulso",))
+                    c.create_oval(px - r, py - r, px + r, py + r, outline="", fill=cor,
+                                  tags=("pulso",))
+        self._pulso_job = self.after(33, self._pulso_tick)
 
     def acao_pendencias(self):
         if self._janela_pendencias is not None and self._janela_pendencias.winfo_exists():
@@ -9030,6 +9274,7 @@ def main():
         saida = sys.argv[indice + 1] if len(sys.argv) > indice + 1 else None
         sys.exit(0 if autoteste(saida) else 1)
     ligar_dpi_do_windows()
+    aplicar_tema(tema_preferido())
     App().mainloop()
 
 

@@ -150,7 +150,7 @@ object MapaOffline {
             val tema = try {
                 org.mapsforge.map.android.rendertheme.AssetsRenderTheme(ctx.assets, "mapa/", "waspfiber_$estilo.xml")
             } catch (e: Exception) { null }
-            val origem = MapsForgeTileSource.createFromFiles(fs.toTypedArray(), tema, "waspfiber_$estilo")
+            val origem = MapsForgeTileSource.createFromFiles(fs.toTypedArray(), tema, "waspfiber2_$estilo")
             origem.setUserScaleFactor(0.7f)
             mapa.setTileProvider(MapsForgeTileProvider(SimpleRegisterReceiver(ctx), origem, null))
             mapa.maxZoomLevel = 21.0

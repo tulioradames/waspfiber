@@ -80,10 +80,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private val VERDE = Color(0xFF5AD18A)
+// M0.21: na Prancheta (papel) as cores de sinal ficam em tinta mais escura, legiveis
+private val VERDE: Color get() = if (Tema.sol) Color(0xFF1F7A4D) else Color(0xFF5AD18A)
 private val CINZA_LIVRE = Color(0xFF6B7280)   // porta vazia: cinza, pra nao parecer sinal
-private val AMBAR = Color(0xFFF2B84B)
-private val VERMELHO = Color(0xFFE5736A)
+private val AMBAR: Color get() = if (Tema.sol) Color(0xFFB7791F) else Color(0xFFF2B84B)
+private val VERMELHO: Color get() = if (Tema.sol) Color(0xFFB42318) else Color(0xFFE5736A)
 
 private fun corNivel(dbm: Double?) = when (classificarPotencia(dbm)) {
     "ok" -> VERDE; "alerta" -> AMBAR; "critico" -> VERMELHO; else -> Color.Gray

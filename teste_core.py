@@ -600,6 +600,29 @@ _c2 = montar_cena(_rx, legenda_no_desenho=False)
 checar(any(i["t"] == "fluxo" for i in _c1.itens) and not any(i["t"] == "fluxo" for i in _c2.itens),
        "na tela a legenda sai do desenho (exportacao continua com ela)")
 
+print("== B0.59: tema Prancheta e pulso de luz no rastreio ==")
+import waspfiber as _wf
+checar(set(_wf.TEMA_PRANCHETA) >= set(_wf.TEMA_GRAFITE) and not _wf.TEMA_PRANCHETA["escuro"],
+       "Prancheta tem todas as cores do Grafite e e clara")
+checar(_wf.aplicar_tema("xyz") is _wf.TEMA_PRANCHETA and _wf.aplicar_tema("grafite") is _wf.TEMA_GRAFITE,
+       "tema desconhecido volta pra Prancheta")
+_wf.aplicar_tema("prancheta")
+_cp = montar_cena(_rx, tema=_wf.TEMA_PRANCHETA)
+_cg = montar_cena(_rx, tema=_wf.TEMA_GRAFITE)
+checar(any("grade" in i["tags"] for i in _cp.itens) and not any("grade" in i["tags"] for i in _cg.itens),
+       "grade de prancheta so no tema Prancheta")
+_olt = [e for e in _rx.equipamentos.values() if e.tipo == "OLT"][0]
+_cands = [(_olt.id, m.id, n) for m in _olt.modulos.values() for n in sorted(m.portas)
+          if _rx.fusoes_na_porta(_olt.id, m.id, n)]
+_arvs = [_wf.rastrear_caminho(_rx, k, 5.0) for k in _cands]
+_trs = [_wf.trajetos_do_pulso(a, _cp.portas, _cp.caminhos) for a in _arvs]
+_maior = max(_trs, key=len)
+checar(len(_maior) >= 2, "pulso se divide no splitter (um trajeto por ponta final)", len(_maior))
+_pts = _maior[0]
+checar(_pts[0][2] == 0.0 and _pts[-1][2] > 10.0, "a perda cresce ao longo do trajeto", (_pts[0][2], _pts[-1][2]))
+checar(_wf.ponto_do_trajeto(_pts, 0.0)[:2] == _pts[0][:2] and _wf.ponto_do_trajeto(_pts, 1.0)[:2] == _pts[-1][:2],
+       "o ponto do pulso vai do inicio ao fim do trajeto")
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

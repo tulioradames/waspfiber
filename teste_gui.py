@@ -872,10 +872,13 @@ _seq = [tela.mapa_cidade.fonte]
 for _ in range(2):
     tela._trocar_fonte_mapa()
     _seq.append(tela.mapa_cidade.fonte)
-# B0.57: no tema grafite, sem escolha anterior, o mapa ja abre escuro
-checar(_f == "escuro" and _seq == ["satelite", "mapa", "escuro"]
-       and tela.bt_fonte_mapa.cget("text") == fttx.mapa.FONTES["satelite"]["rotulo"],
-       "grafite abre no mapa escuro; botao roda escuro -> satelite -> mapa -> escuro",
+# B0.57: no tema grafite, sem escolha anterior, o mapa ja abre escuro;
+# B0.59: na Prancheta (clara, o padrao) abre no mapa de ruas
+_ordem = ["mapa", "escuro", "satelite"]
+_esperado_f = "escuro" if fttx.TEMA.get("escuro") else "mapa"
+_i = _ordem.index(_esperado_f)
+checar(_f == _esperado_f and _seq == [_ordem[(_i + k) % 3] for k in (1, 2, 3)],
+       "mapa abre conforme o tema e o botao roda mapa -> escuro -> satelite",
        (_f, _seq, tela.bt_fonte_mapa.cget("text")))
 tela._trocar_fonte_mapa()
 checar(fttx.mapa.TIPOS_LOCAL[1] == ("CEO", "CEO"), "tipo 'CEO' (sem 'Caixa de emenda')")
