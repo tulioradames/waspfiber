@@ -125,7 +125,7 @@ fun TelaRota(origem: Pair<Double, Double>, tipoOrigem: String, nomeOrigem: Strin
         Card(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp).fillMaxWidth(),
              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp)) {
-                Text(formatarMetros(metros) + "  •  ${meio.size} ponto(s)", fontSize = 18.sp)
+                Text(formatarMetros(metros) + "  •  ${quantos(meio.size, "ponto")}", fontSize = 18.sp)
                 Text("Perda do cabo: %.2f dB".format(java.util.Locale.US, Enlaces.perda(metros)).replace(".", ","),
                      fontSize = 12.sp, color = Color(0xFF8B98A4))
                 Spacer(Modifier.height(10.dp))

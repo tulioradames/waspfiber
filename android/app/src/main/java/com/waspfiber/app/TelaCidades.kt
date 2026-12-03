@@ -108,7 +108,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                 cidades!!.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(32.dp),
                                               horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Nenhuma cidade ainda", fontSize = 18.sp)
-                    Text("Toque em Nova cidade pra comecar.",
+                    Text("Toque em Nova cidade pra começar.",
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> { val lista = cidades.orEmpty(); LazyColumn(Modifier.fillMaxSize(), contentPadding =
@@ -123,7 +123,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text("Baixe o mapa para usar sem internet", fontSize = 15.sp)
-                                    Text("Uma vez so, de preferencia no Wi-Fi.", fontSize = 12.sp,
+                                    Text("Uma vez só, de preferência no Wi-Fi.", fontSize = 12.sp,
                                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }

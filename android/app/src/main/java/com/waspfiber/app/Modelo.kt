@@ -17,6 +17,9 @@ import org.json.JSONObject
 
 data class Ponta(val eq: String, val modulo: String, val porta: Int)
 
+/** "1 fusão", "3 fusões" (M0.15: nada de "fusao(oes)") */
+fun quantos(n: Int, singular: String, plural: String = singular + "s") = "$n ${if (n == 1) singular else plural}"
+
 data class InfoPorta(val ponta: Ponta, val rotulo: String, val corFibra: Int?, val nomeCor: String?)
 
 data class InfoModulo(val id: String, val nome: String, val tipo: String, val portas: List<InfoPorta>)
@@ -40,7 +43,7 @@ class Modelo(val json: JSONObject) {
         val TODOS = listOf(CABO, DIO, ACOMODADOR) + ATIVOS
         /** o que entra em cada local (igual ao PC): CEO e CTO so cabo e acomodador */
         val TIPOS_POR_LOCAL = mapOf("CEO" to listOf(CABO, ACOMODADOR), "CTO" to listOf(CABO, ACOMODADOR))
-        val LADOS = mapOf(DIO to listOf("T" to "Traseira (fusao)", "F" to "Frente (conector)"),
+        val LADOS = mapOf(DIO to listOf("T" to "Traseira (fusão)", "F" to "Frente (conector)"),
                           CABO to listOf("A" to "Ponta A", "B" to "Ponta B"))
         val LADO_PADRAO = mapOf(DIO to "F", CABO to "A")
         /** "- CTO" = splitter de atendimento da CTO (o mesmo nome no PC) */
@@ -157,6 +160,24 @@ class Modelo(val json: JSONObject) {
         }
     }
 
+    /** cor ABNT da fibra, se a ponta e de um cabo */
+    fun corDaFibra(p: Ponta): Int? {
+        val e = eqJson(p.eq) ?: return null
+        if (e.optString("tipo") != CABO) return null
+        return corFibra(p.porta, e.optInt("fibras_por_tubo", 12)).second
+    }
+
+    /** "C1 Rua das Flores · F1 verde (B)" - cabe numa linha na lista de portas */
+    fun nomeCurto(p: Ponta): String {
+        val e = eqJson(p.eq) ?: return nomePonta(p)
+        val nome = e.optString("nome")
+        return when (e.optString("tipo")) {
+            CABO -> "$nome · F${p.porta} ${corFibra(p.porta, e.optInt("fibras_por_tubo", 12)).first} (${p.modulo})"
+            DIO -> "$nome · P${p.porta} ${if (p.modulo == "T") "traseira" else "frente"}"
+            else -> nomePonta(p)
+        }
+    }
+
     private fun modulo(e: JSONObject, id: String): JSONObject? {
         val ms = e.optJSONArray("modulos") ?: return null
         for (i in 0 until ms.length()) if (ms.getJSONObject(i).getString("id") == id) return ms.getJSONObject(i)
@@ -207,12 +228,12 @@ class Modelo(val json: JSONObject) {
 
     // ---------------- fusoes ----------------
     fun criarFusao(a: Ponta, b: Ponta, rotulo: String = ""): InfoFusao {
-        if (!existe(a)) throw ErroModelo("A porta ${nomePonta(a)} nao existe.")
-        if (!existe(b)) throw ErroModelo("A porta ${nomePonta(b)} nao existe.")
-        if (a == b) throw ErroModelo("Nao e possivel ligar uma porta a ela mesma.")
+        if (!existe(a)) throw ErroModelo("A porta ${nomePonta(a)} não existe.")
+        if (!existe(b)) throw ErroModelo("A porta ${nomePonta(b)} não existe.")
+        if (a == b) throw ErroModelo("Não é possível ligar uma porta a ela mesma.")
         for (p in listOf(a, b)) {
             if (fusoesNa(p).size >= limite(p))
-                throw ErroModelo("A porta ${nomePonta(p)} ja esta ocupada.")
+                throw ErroModelo("A porta ${nomePonta(p)} já está ocupada.")
         }
         val n = json.optInt("_contador_fusao", fus.length()) + 1
         json.put("_contador_fusao", n)
@@ -233,10 +254,10 @@ class Modelo(val json: JSONObject) {
             Ponta(a.eq, a.modulo, a.porta + it) to Ponta(b.eq, b.modulo, b.porta + it)
         }
         for ((pa, pb) in pares) {
-            if (!existe(pa)) throw ErroModelo("Nao ha ${quantidade} portas a partir de ${nomePonta(a)}.")
-            if (!existe(pb)) throw ErroModelo("Nao ha ${quantidade} portas a partir de ${nomePonta(b)}.")
-            if (!livre(pa)) throw ErroModelo("${nomePonta(pa)} ja esta ocupada.")
-            if (!livre(pb)) throw ErroModelo("${nomePonta(pb)} ja esta ocupada.")
+            if (!existe(pa)) throw ErroModelo("Não há ${quantidade} portas a partir de ${nomePonta(a)}.")
+            if (!existe(pb)) throw ErroModelo("Não há ${quantidade} portas a partir de ${nomePonta(b)}.")
+            if (!livre(pa)) throw ErroModelo("${nomePonta(pa)} já está ocupada.")
+            if (!livre(pb)) throw ErroModelo("${nomePonta(pb)} já está ocupada.")
         }
         pares.forEachIndexed { i, (pa, pb) ->
             criarFusao(pa, pb, if ("#" in rotulo) rotulo.replace("#", (i + 1).toString()) else rotulo)
@@ -276,9 +297,9 @@ class Modelo(val json: JSONObject) {
 
     fun adicionarEquipamento(tipo: String, nome: String, quantidade: Int = 0,
                              fibrasPorTubo: Int = 12, tipoSplitter: String = "1x8"): InfoEquipamento {
-        if (tipo !in TODOS) throw ErroModelo("Tipo invalido.")
+        if (tipo !in TODOS) throw ErroModelo("Tipo inválido.")
         if (tipo !in tiposPermitidos()) throw ErroModelo(
-            "Em ${tipoLocal()} so entram: ${tiposPermitidos().joinToString(", ") { nomeTipo(it) }}.")
+            "Em ${tipoLocal()} só entram: ${tiposPermitidos().joinToString(", ") { nomeTipo(it) }}.")
         if (nome.isBlank()) throw ErroModelo("Informe o nome.")
         if (temLados(tipo) && quantidade < 1)
             throw ErroModelo("Informe pelo menos 1 ${if (tipo == CABO) "fibra" else "porta"}.")
@@ -325,7 +346,7 @@ class Modelo(val json: JSONObject) {
 
     private fun novoModulo(eqId: String, prefixo: String, nome: String, tipo: String, portas: Int,
                            gbicFixo: String?, conector: String?, polimento: String?): InfoModulo {
-        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento nao encontrado.")
+        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento não encontrado.")
         val ms = e.optJSONArray("modulos") ?: JSONArray().also { e.put("modulos", it) }
         val cont = e.optInt("_contador_modulo", ms.length()) + 1
         e.put("_contador_modulo", cont)
@@ -341,18 +362,18 @@ class Modelo(val json: JSONObject) {
     }
 
     fun adicionarSplitter(eqId: String, tipo: String): InfoModulo {
-        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento nao encontrado.")
-        if (e.optString("tipo") != ACOMODADOR) throw ErroModelo("Splitter so em acomodador.")
+        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento não encontrado.")
+        if (e.optString("tipo") != ACOMODADOR) throw ErroModelo("Splitter só em acomodador.")
         val n = e.optJSONArray("modulos")?.length() ?: 0
-        if (n >= MAX_SPLITTERS) throw ErroModelo("No maximo $MAX_SPLITTERS splitters.")
-        val saidas = SPLITTERS[tipo] ?: throw ErroModelo("Splitter invalido.")
+        if (n >= MAX_SPLITTERS) throw ErroModelo("No máximo $MAX_SPLITTERS splitters.")
+        val saidas = SPLITTERS[tipo] ?: throw ErroModelo("Splitter inválido.")
         return novoModulo(eqId, "SPLIT", "Splitter ${n + 1} ($tipo)", tipo, 1 + saidas, "SIMPLEX", "SC", "APC")
     }
 
     fun adicionarPlaca(eqId: String, tipo: String): InfoModulo {
-        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento nao encontrado.")
-        if (e.optString("tipo") != "OLT") throw ErroModelo("Placa so em OLT.")
-        val portas = PLACAS_OLT[tipo] ?: throw ErroModelo("Placa invalida.")
+        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento não encontrado.")
+        if (e.optString("tipo") != "OLT") throw ErroModelo("Placa só em OLT.")
+        val portas = PLACAS_OLT[tipo] ?: throw ErroModelo("Placa inválida.")
         val n = e.optJSONArray("modulos")?.length() ?: 0
         val rotulo = when (tipo) {
             "CONTROLE" -> "Placa de Controle (4 portas)"; else -> "Placa GPON ($portas portas)"
@@ -362,8 +383,8 @@ class Modelo(val json: JSONObject) {
     }
 
     fun adicionarGrupamento(eqId: String, tipo: String, portas: Int): InfoModulo {
-        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento nao encontrado.")
-        if (e.optString("tipo") !in listOf("SWITCH", "RB")) throw ErroModelo("Grupamento so em switch ou RB.")
+        val e = eqJson(eqId) ?: throw ErroModelo("Equipamento não encontrado.")
+        if (e.optString("tipo") !in listOf("SWITCH", "RB")) throw ErroModelo("Grupamento só em switch ou RB.")
         if (portas < 1) throw ErroModelo("Pelo menos 1 porta.")
         val nome = "${GRUPAMENTOS[tipo] ?: throw ErroModelo("Grupamento invalido.")} (${portas}p)"
         return novoModulo(eqId, "GRP", nome, tipo, portas, null, "LC", "UPC")
@@ -396,9 +417,9 @@ class Modelo(val json: JSONObject) {
     }
 
     fun definirPotencia(p: Ponta, dbm: Double?) {
-        if (!ehAtivo(p.eq)) throw ErroModelo("So porta de OLT, switch ou RB tem potencia de saida.")
-        if (dbm != null && dbm !in -40.0..30.0) throw ErroModelo("Potencia fora da faixa: use de -40 a +30 dBm.")
-        val pj = portaJson(p) ?: throw ErroModelo("Porta nao encontrada.")
+        if (!ehAtivo(p.eq)) throw ErroModelo("Só porta de OLT, switch ou RB tem potência de saída.")
+        if (dbm != null && dbm !in -40.0..30.0) throw ErroModelo("Potência fora da faixa: use de -40 a +30 dBm.")
+        val pj = portaJson(p) ?: throw ErroModelo("Porta não encontrada.")
         if (dbm == null) pj.remove("potencia") else pj.put("potencia", dbm)
     }
 

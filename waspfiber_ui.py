@@ -28,6 +28,46 @@ def usar_janela(raiz):
     _CACHE_ICONES = _CACHES.setdefault(id(raiz), {})
 
 
+def barra_de_titulo(janela, escura=True, cor=None):
+    """Barra de titulo do Windows no tema do programa (B0.53): escura no tema
+    grafite, em vez do azul padrao. Fora do Windows (ou num Windows antigo)
+    nao faz nada."""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+        janela.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(janela.winfo_id()) or janela.winfo_id()
+        dwm = ctypes.windll.dwmapi
+        valor = ctypes.c_int(1 if escura else 0)
+        for atributo in (20, 19):   # DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 2004+ / antigo)
+            if dwm.DwmSetWindowAttribute(hwnd, atributo, ctypes.byref(valor),
+                                         ctypes.sizeof(valor)) == 0:
+                break
+        if cor:   # DWMWA_CAPTION_COLOR (Windows 11): COLORREF = 0x00BBGGRR
+            r, g, b = int(cor[1:3], 16), int(cor[3:5], 16), int(cor[5:7], 16)
+            ref = ctypes.c_int(r | (g << 8) | (b << 16))
+            dwm.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(ref), ctypes.sizeof(ref))
+        return True
+    except Exception:
+        return False
+
+
+def barra_de_titulo_em_todas(raiz, escura=True, cor=None):
+    """Aplica a barra na janela principal e em toda janela (Toplevel) que
+    aparecer depois: dialogos, busca, pendencias, rastreio..."""
+    def ao_mapear(evento):
+        w = evento.widget
+        try:
+            if w is w.winfo_toplevel() and not getattr(w, "_barra_wf", False):
+                w._barra_wf = True
+                barra_de_titulo(w, escura, cor)
+        except Exception:
+            pass
+    raiz.bind_class("Toplevel", "<Map>", ao_mapear, add="+")
+    barra_de_titulo(raiz, escura, cor)
+
+
 def icone(nome, cor="fraco", tamanho=18):
     """PhotoImage de um icone Lucide na cor do tema (guardado em cache: o
     tkinter apaga a imagem se ninguem segurar a referencia)."""

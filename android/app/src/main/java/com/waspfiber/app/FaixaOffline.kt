@@ -46,7 +46,7 @@ fun FaixaOffline() {
         if (aguardando > 0) Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.CloudUpload, null, tint = AMARELO, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text("$aguardando alteracao(oes) salva(s) no celular, aguardando envio",
+            Text("${quantos(aguardando, "alteração salva", "alterações salvas")} no celular, aguardando envio",
                  color = Color(0xFFEEF1F4), fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (EstadoOffline.enviando) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             else TextButton(onClick = { Repo.enviarDepois() }) { Text("Enviar agora", fontSize = 12.sp) }
@@ -55,7 +55,7 @@ fun FaixaOffline() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Warning, null, tint = Color(0xFFE5736A), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (p.conflito.isNotEmpty()) "${p.titulo}: ${p.conflito} salvou antes de voce enviar."
+                Text(if (p.conflito.isNotEmpty()) "${p.titulo}: ${p.conflito} salvou antes de você enviar."
                      else "${p.titulo}: o servidor recusou (${p.erro}).",
                      color = Color(0xFFEEF1F4), fontSize = 12.sp)
             }

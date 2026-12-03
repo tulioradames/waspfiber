@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.52"
+VERSAO = "B0.53"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -55,7 +55,7 @@ TIPOS_POR_LOCAL = {"CEO": [TIPO_CABO, TIPO_ACOMODADOR],
 # cordao); o cabo tem a ponta A e a ponta B de cada fibra. Cada lado vira um
 # "modulo" interno, entao a porta continua sendo (equipamento, lado, numero).
 TIPOS_COM_LADOS = (TIPO_DIO, TIPO_CABO)
-LADOS = {TIPO_DIO: (("T", "Traseira (fusao)"), ("F", "Frente (conector)")),
+LADOS = {TIPO_DIO: (("T", "Traseira (fusão)"), ("F", "Frente (conector)")),
          TIPO_CABO: (("A", "Ponta A"), ("B", "Ponta B"))}
 LADO_PADRAO = {TIPO_DIO: "F", TIPO_CABO: "A"}
 TIPO_MODULO_LADO = "LADO"
@@ -84,7 +84,7 @@ def tubo_da_fibra(numero, fibras_por_tubo=FIBRAS_POR_TUBO_PADRAO):
 SIMPLEX = "SIMPLEX"
 DUPLEX = "DUPLEX"
 
-# Tipo de conector de cada porta (B0.31). Porta duplex e sempre LC (o SC
+# Tipo de conector de cada porta (B0.31). Porta duplex é sempre LC (o SC
 # duplex praticamente nao existe em campo). Traseira do DIO e pontas de
 # fibra de cabo sao fusao: nao tem conector.
 CONECTORES = ("SC", "LC")
@@ -212,7 +212,7 @@ class Equipamento:
 
     def __init__(self, id_, nome, tipo, num_portas=0, ordem=0):
         if tipo not in TODOS_TIPOS:
-            raise ValueError("Tipo invalido: %s" % tipo)
+            raise ValueError("Tipo inválido: %s" % tipo)
         self.id = id_
         self.nome = nome
         self.tipo = tipo
@@ -274,9 +274,9 @@ class Equipamento:
 
     def add_placa(self, tipo_placa, nome=None):
         if self.tipo != "OLT":
-            raise ValueError("Placas so podem ser adicionadas a uma OLT.")
+            raise ValueError("Placas só podem ser adicionadas a uma OLT.")
         if tipo_placa not in TIPOS_PLACA_OLT:
-            raise ValueError("Tipo de placa invalido: %s" % tipo_placa)
+            raise ValueError("Tipo de placa inválido: %s" % tipo_placa)
         info = TIPOS_PLACA_OLT[tipo_placa]
         nome = nome or "Placa %d (%s)" % (len(self.modulos) + 1, info["rotulo"])
         m = Modulo(self._novo_id_modulo("PLACA"), nome, tipo_placa,
@@ -286,11 +286,11 @@ class Equipamento:
 
     def add_splitter(self, tipo_splitter="1x8", nome=None):
         if self.tipo != TIPO_ACOMODADOR:
-            raise ValueError("Splitters so podem ser adicionados a um ACOMODADOR.")
+            raise ValueError("Splitters só podem ser adicionados a um ACOMODADOR.")
         if tipo_splitter not in TIPOS_SPLITTER:
-            raise ValueError("Tipo de splitter invalido: %s" % tipo_splitter)
+            raise ValueError("Tipo de splitter inválido: %s" % tipo_splitter)
         if len(self.modulos) >= MAX_SPLITTERS_POR_ACOMODADOR:
-            raise ValueError("Um acomodador comporta no maximo %d splitters."
+            raise ValueError("Um acomodador comporta no máximo %d splitters."
                              % MAX_SPLITTERS_POR_ACOMODADOR)
         nome = nome or "Splitter %d (%s)" % (len(self.modulos) + 1, tipo_splitter)
         m = Modulo(self._novo_id_modulo("SPLIT"), nome, tipo_splitter,
@@ -301,9 +301,9 @@ class Equipamento:
 
     def add_grupamento(self, tipo_grupo, num_portas, nome=None):
         if self.tipo not in ("SWITCH", "RB"):
-            raise ValueError("Grupamentos so podem ser adicionados a SWITCH ou RB.")
+            raise ValueError("Grupamentos só podem ser adicionados a SWITCH ou RB.")
         if tipo_grupo not in TIPOS_GRUPO_ATIVO:
-            raise ValueError("Tipo de grupamento invalido: %s" % tipo_grupo)
+            raise ValueError("Tipo de grupamento inválido: %s" % tipo_grupo)
         if num_portas < 1:
             raise ValueError("O grupamento precisa de pelo menos 1 porta.")
         nome = nome or "%s (%dp)" % (TIPOS_GRUPO_ATIVO[tipo_grupo], num_portas)
@@ -480,7 +480,7 @@ class Rede:
 
     def add_equipamento(self, nome, tipo, num_portas=0, id_=None, fibras_por_tubo=None):
         if tipo not in self.tipos_permitidos():
-            raise ValueError("Em %s so entram: %s." % (self.local.get("tipo"),
+            raise ValueError("Em %s só entram: %s." % (self.local.get("tipo"),
                              ", ".join("Cabo" if t == TIPO_CABO else "Acomodador"
                                        if t == TIPO_ACOMODADOR else t
                                        for t in self.tipos_permitidos())))
@@ -491,7 +491,7 @@ class Rede:
                 self._contador += 1
                 id_ = "%s-%03d" % (tipo, self._contador)
         if id_ in self.equipamentos:
-            raise ValueError("Ja existe equipamento com ID '%s'." % id_)
+            raise ValueError("Já existe equipamento com ID '%s'." % id_)
         self._contador_ordem += 1
         if tipo in TIPOS_COM_LADOS and num_portas < 1:
             raise ValueError("Informe pelo menos 1 %s." % ("fibra" if tipo == TIPO_CABO
@@ -514,7 +514,7 @@ class Rede:
 
     def remover_modulo(self, eq_id, modulo_id):
         if self.equipamentos[eq_id].tem_lados():
-            raise ValueError("Os lados de um DIO/cabo nao podem ser removidos.")
+            raise ValueError("Os lados de um DIO/cabo não podem ser removidos.")
         for fid in [f.id for f in self.fusoes.values()
                     if (f.eq_a == eq_id and f.modulo_a == modulo_id)
                     or (f.eq_b == eq_id and f.modulo_b == modulo_id)]:
@@ -530,7 +530,7 @@ class Rede:
         """DIO, OLT, switch ou RB: em pe (vertical) <-> deitado (horizontal)."""
         eq = self.equipamentos[eq_id]
         if not (eq.is_dio() or eq.tipo in TIPOS_ATIVOS):
-            raise ValueError("So DIO, OLT, switch e RB podem ser girados.")
+            raise ValueError("Só DIO, OLT, switch e RB podem ser girados.")
         eq.orientacao = "horizontal" if eq.orientacao == "vertical" else "vertical"
         return eq.orientacao
 
@@ -571,7 +571,7 @@ class Rede:
         if quantidade < 1:
             raise ValueError("Informe uma quantidade de pelo menos 1.")
         if quantidade > 200:
-            raise ValueError("Maximo de 200 equipamentos por vez.")
+            raise ValueError("Máximo de 200 equipamentos por vez.")
         criados = []
         for i in range(quantidade):
             nome = formatar_nome_numerado(nome_base, inicio + i)
@@ -665,15 +665,15 @@ class Rede:
             travando = self._portas_ocupadas_acima(eq_id, None, novo_num_portas)
             if travando:
                 raise ValueError(
-                    "Nao e possivel reduzir para %d portas: a(s) porta(s) %s tem fusao. "
-                    "Remova a(s) fusao(oes) antes."
+                    "Não é possível reduzir para %d portas: porta com fusão: %s. "
+                    "Remova as fusões antes."
                     % (novo_num_portas, ", ".join(map(str, travando))))
             eq.num_portas = novo_num_portas
             eq._montar_lados()
 
         if novo_id and novo_id != eq_id:
             if novo_id in self.equipamentos:
-                raise ValueError("Ja existe um equipamento com ID '%s'." % novo_id)
+                raise ValueError("Já existe um equipamento com ID '%s'." % novo_id)
             del self.equipamentos[eq_id]
             eq.id = novo_id
             self.equipamentos[novo_id] = eq
@@ -693,8 +693,8 @@ class Rede:
         quantidade so e permitido se as portas removidas estiverem livres."""
         eq = self.equipamentos[eq_id]
         if eq.tem_lados():
-            raise ValueError("Os lados de um DIO/cabo nao sao editaveis: mude a "
-                             "quantidade de portas/fibras no proprio equipamento.")
+            raise ValueError("Os lados de um DIO/cabo não são editáveis: mude a "
+                             "quantidade de portas/fibras no próprio equipamento.")
         mod = eq.modulos[modulo_id]
 
         alvo_n = None
@@ -702,16 +702,16 @@ class Rede:
         if novo_tipo and novo_tipo != mod.tipo:
             if eq.tipo == "OLT":
                 if novo_tipo not in TIPOS_PLACA_OLT:
-                    raise ValueError("Tipo de placa invalido: %s" % novo_tipo)
+                    raise ValueError("Tipo de placa inválido: %s" % novo_tipo)
                 alvo_n = TIPOS_PLACA_OLT[novo_tipo]["portas"]
                 alvo_gbic = TIPOS_PLACA_OLT[novo_tipo]["gbic_fixo"]
             elif eq.tipo == TIPO_ACOMODADOR:
                 if novo_tipo not in TIPOS_SPLITTER:
-                    raise ValueError("Tipo de splitter invalido: %s" % novo_tipo)
+                    raise ValueError("Tipo de splitter inválido: %s" % novo_tipo)
                 alvo_n = 1 + TIPOS_SPLITTER[novo_tipo]
             else:
                 if novo_tipo not in TIPOS_GRUPO_ATIVO:
-                    raise ValueError("Tipo de grupamento invalido: %s" % novo_tipo)
+                    raise ValueError("Tipo de grupamento inválido: %s" % novo_tipo)
         if novo_num_portas is not None and eq.tipo in ("SWITCH", "RB"):
             if novo_num_portas < 1:
                 raise ValueError("O grupamento precisa de pelo menos 1 porta.")
@@ -721,8 +721,8 @@ class Rede:
             travando = self._portas_ocupadas_acima(eq_id, modulo_id, alvo_n)
             if travando:
                 raise ValueError(
-                    "Nao e possivel ficar com %d portas: a(s) porta(s) %s tem fusao. "
-                    "Remova a(s) fusao(oes) antes."
+                    "Não é possível ficar com %d portas: porta com fusão: %s. "
+                    "Remova as fusões antes."
                     % (alvo_n, ", ".join(map(str, travando))))
 
         if alvo_gbic == SIMPLEX and mod.gbic_fixo != SIMPLEX:
@@ -730,7 +730,7 @@ class Rede:
                         if len(self.fusoes_na_porta(eq_id, modulo_id, n)) > 1]
             if com_duas:
                 raise ValueError(
-                    "Nao e possivel travar em SIMPLEX: a(s) porta(s) %s tem 2 fusoes. "
+                    "Não é possível travar em SIMPLEX: porta com 2 fusões: %s. "
                     "Remova uma de cada antes." % ", ".join(map(str, com_duas)))
 
         if alvo_n is not None and alvo_n != mod.num_portas:
@@ -751,7 +751,7 @@ class Rede:
     # ---------------- portas ----------------
     def _valida_ponta(self, eq_id, modulo_id, porta_num):
         if eq_id not in self.equipamentos:
-            raise ValueError("Equipamento '%s' nao encontrado." % eq_id)
+            raise ValueError("Equipamento '%s' não encontrado." % eq_id)
         eq = self.equipamentos[eq_id]
         if eq.tem_lados() and modulo_id in eq.modulos and \
                 not 1 <= porta_num <= eq.num_portas:
@@ -760,9 +760,9 @@ class Rede:
                                 eq.nome, eq.num_portas))
         else:
             if modulo_id not in eq.modulos:
-                raise ValueError("Modulo nao encontrado em '%s'." % eq.nome)
+                raise ValueError("Módulo não encontrado em '%s'." % eq.nome)
             if porta_num not in eq.modulos[modulo_id].portas:
-                raise ValueError("Porta %d nao existe em '%s'."
+                raise ValueError("Porta %d não existe em '%s'."
                                  % (porta_num, eq.modulos[modulo_id].nome))
 
     def limite_porta(self, eq_id, modulo_id, porta_num):
@@ -798,18 +798,18 @@ class Rede:
     def definir_conector(self, eq_id, modulo_id, porta_num, conector=None, polimento=None):
         eq = self.equipamentos[eq_id]
         if eq.is_cabo():
-            raise ValueError("Fibra de cabo e fundida: nao tem conector.")
+            raise ValueError("Fibra de cabo é fundida: não tem conector.")
         porta = self._porta_do_conector(eq_id, modulo_id, porta_num)
         if conector is not None:
             if conector not in CONECTORES:
-                raise ValueError("Conector invalido: %s (use SC ou LC)." % conector)
+                raise ValueError("Conector inválido: %s (use SC ou LC)." % conector)
             if conector == "SC" and porta.tipo_gbic == DUPLEX:
-                raise ValueError("Porta duplex e sempre LC. Passe a porta pra simplex "
+                raise ValueError("Porta duplex é sempre LC. Passe a porta pra simplex "
                                  "antes de trocar pra SC.")
             porta.conector = conector
         if polimento is not None:
             if polimento not in POLIMENTOS:
-                raise ValueError("Polimento invalido: %s (use APC ou UPC)." % polimento)
+                raise ValueError("Polimento inválido: %s (use APC ou UPC)." % polimento)
             porta.polimento = polimento
 
     def definir_conector_em_lote(self, eq_id, modulo_id, conector=None, polimento=None):
@@ -817,7 +817,7 @@ class Rede:
         Porta duplex continua LC. Devolve quantas portas mudaram."""
         eq = self.equipamentos[eq_id]
         if eq.is_cabo():
-            raise ValueError("Fibra de cabo e fundida: nao tem conector.")
+            raise ValueError("Fibra de cabo é fundida: não tem conector.")
         if eq.is_dio():
             modulo_id = "F"
         mudou = 0
@@ -841,11 +841,11 @@ class Rede:
         """Potencia de saida (dBm) de uma porta de OLT/ativo; None tira."""
         eq = self.equipamentos[eq_id]
         if eq.tipo not in TIPOS_ATIVOS:
-            raise ValueError("So porta de OLT, switch ou RB tem potencia de saida.")
+            raise ValueError("Só porta de OLT, switch ou RB tem potência de saída.")
         if dbm is not None:
             dbm = float(dbm)
             if not -40.0 <= dbm <= 30.0:
-                raise ValueError("Potencia fora da faixa: use de -40 a +30 dBm.")
+                raise ValueError("Potência fora da faixa: use de -40 a +30 dBm.")
         eq.modulos[modulo_id].portas[porta_num].potencia = dbm
 
     def definir_potencia_em_lote(self, eq_id, modulo_id, dbm):
@@ -855,13 +855,13 @@ class Rede:
     def definir_tipo_porta(self, eq_id, modulo_id, porta_num, tipo_gbic):
         eq = self.equipamentos[eq_id]
         if eq.is_cabo():
-            raise ValueError("Fibra de cabo nao tem GBIC nem adaptador duplex.")
+            raise ValueError("Fibra de cabo não tem GBIC nem adaptador duplex.")
         if eq.is_dio():
             # adaptador duplex vale pra posicao inteira: traseira e frente
             if tipo_gbic == SIMPLEX:
                 for lado in ("T", "F"):
                     if len(self.fusoes_na_porta(eq_id, lado, porta_num)) > 1:
-                        raise ValueError("A porta %d ja tem 2 fibras na %s. Remova uma "
+                        raise ValueError("A porta %d já tem 2 fibras na %s. Remova uma "
                                          "antes de voltar pra simplex."
                                          % (porta_num, "traseira" if lado == "T" else "frente"))
             for lado in ("T", "F"):
@@ -871,14 +871,14 @@ class Rede:
             return
         mod = eq.modulos[modulo_id]
         if mod.gbic_fixo and tipo_gbic != mod.gbic_fixo:
-            raise ValueError("O modulo '%s' so aceita portas %s (GBIC travado)."
+            raise ValueError("O módulo '%s' só aceita portas %s (GBIC travado)."
                              % (mod.nome, mod.gbic_fixo))
         if tipo_gbic == SIMPLEX and len(self.fusoes_na_porta(eq_id, modulo_id, porta_num)) > 1:
-            raise ValueError("A porta ja tem 2 fusoes. Remova uma antes de voltar "
+            raise ValueError("A porta já tem 2 fusões. Remova uma antes de voltar "
                              "para SIMPLEX.")
         mod.portas[porta_num].tipo_gbic = tipo_gbic
         if tipo_gbic == DUPLEX and mod.portas[porta_num].conector:
-            mod.portas[porta_num].conector = "LC"      # duplex e sempre LC
+            mod.portas[porta_num].conector = "LC"      # duplex é sempre LC
 
     def rotulo_porta(self, eq_id, modulo_id, porta_num):
         """Nome curto da porta: ENT/S1/S2... num splitter; na OLT a contagem
@@ -933,13 +933,13 @@ class Rede:
         self._valida_ponta(eq_a, modulo_a, porta_a)
         self._valida_ponta(eq_b, modulo_b, porta_b)
         if (eq_a, modulo_a, porta_a) == (eq_b, modulo_b, porta_b):
-            raise ValueError("Nao e possivel conectar uma porta a ela mesma.")
+            raise ValueError("Não é possível conectar uma porta a ela mesma.")
         for eq_id, mod_id, num in ((eq_a, modulo_a, porta_a), (eq_b, modulo_b, porta_b)):
             usadas = len(self.fusoes_na_porta(eq_id, mod_id, num))
             limite = self.limite_porta(eq_id, mod_id, num)
             if usadas >= limite:
-                raise ValueError("A porta %s ja atingiu o limite de %d fusao(oes)."
-                                 % (self.nome_porta(eq_id, mod_id, num), limite))
+                raise ValueError("A porta %s já atingiu o limite de %s."
+                                 % (self.nome_porta(eq_id, mod_id, num), quantos(limite, "fusão", "fusões")))
         self._contador_fusao += 1
         f = Fusao("FUS-%04d" % self._contador_fusao, eq_a, modulo_a, porta_a,
                   eq_b, modulo_b, porta_b, rotulo)
@@ -1142,9 +1142,9 @@ def pendencias(rede):
 
         # 2. equipamento sem nenhuma fusao: cadastrado e esquecido
         if total and not usadas:
-            itens.append({"gravidade": "aviso", "tipo": "Sem conexao",
+            itens.append({"gravidade": "aviso", "tipo": "Sem conexão",
                           "item": eq.nome,
-                          "detalhe": "%s com %d %s e nenhuma fusao cadastrada"
+                          "detalhe": "%s com %d %s e nenhuma fusão cadastrada"
                                      % (eq.tipo, total, unidade),
                           "chave": portas[0]})
 
@@ -1152,7 +1152,7 @@ def pendencias(rede):
         if total and usadas == total:
             itens.append({"gravidade": "info", "tipo": "Lotado",
                           "item": eq.nome,
-                          "detalhe": "todas as %d %s estao em uso" % (total, unidade),
+                          "detalhe": "todas as %d %s estão em uso" % (total, unidade),
                           "chave": portas[0]})
 
         for mod in eq.modulos.values():
@@ -1165,9 +1165,10 @@ def pendencias(rede):
                     gravidade = "erro" if saidas_usadas else "aviso"
                     itens.append({"gravidade": gravidade, "tipo": "Splitter sem entrada",
                                   "item": "%s / %s" % (eq.nome, mod.nome),
-                                  "detalhe": ("a ENT nao esta fundida"
-                                              + (" e ja tem %d saida(s) ligada(s)"
-                                                 % len(saidas_usadas) if saidas_usadas
+                                  "detalhe": ("a ENT não está fundida"
+                                              + (" e já tem %s" % quantos(len(saidas_usadas), "saída ligada",
+                                                                   "saídas ligadas")
+                                                 if saidas_usadas
                                                  else "")),
                                   "chave": entrada})
 
@@ -1194,9 +1195,9 @@ def pendencias(rede):
     sem_rotulo = [f for f in rede.fusoes.values()
                   if not (f.rotulo or "").strip() and not _de_bandeja(f)]
     if sem_rotulo:
-        itens.append({"gravidade": "info", "tipo": "Fusao sem rotulo",
-                      "item": "%d fusao(oes)" % len(sem_rotulo),
-                      "detalhe": "sem rotulo fica dificil achar o cliente na busca "
+        itens.append({"gravidade": "info", "tipo": "Fusão sem rótulo",
+                      "item": quantos(len(sem_rotulo), "fusão", "fusões"),
+                      "detalhe": "sem rótulo fica difícil achar o cliente na busca "
                                  "(ex.: %s)" % ", ".join(f.id for f in sem_rotulo[:5]),
                       "chave": sem_rotulo[0].pontas()[0]})
 
@@ -1475,7 +1476,7 @@ def montar_rede_composta(conteudo_atual, did_atual, carregar, max_diagramas=MAX_
             metros = float(enl.get("metros") or 0)
             for n in range(1, min(ea.num_portas, eb.num_portas) + 1):
                 f = Fusao("ENL::%s::%s::%d" % (a, b, n), a, sa, n, b, sb, n,
-                          "cabo ate %s (%.0f m)" % (titulos.get(enl["diagrama"], ""), metros))
+                          "cabo até %s (%.0f m)" % (titulos.get(enl["diagrama"], ""), metros))
                 f.perda = perda_do_enlace(metros)
                 r.fusoes[f.id] = f
     r.reindexar()
@@ -1611,7 +1612,7 @@ def aplicar_tema(nome):
 #  GEOMETRIA E CENA (primitivas independentes de quem vai desenhar)
 # ============================================================================
 
-ALT_TITULO = 26.0
+ALT_TITULO = 34.0          # nome em cima, tipo embaixo (B0.53)
 MARGEM_INTERNA = 12.0
 ALT_CABECALHO = 70.0        # faixa reservada pro cabecalho do diagrama
 
@@ -1628,6 +1629,13 @@ LARGURA_ATIVO = {"OLT": 284.0, "SWITCH": 436.0, "RB": 316.0}
 CELULA_MODULO = {"GPON-8": 32.0, "GPON-16": 32.0, "CONTROLE": 46.0,
                  "SFP": 34.0, "QSFP": 46.0}
 ALT_FILEIRA_ATIVO = 46.0
+
+
+def quantos(n, singular, plural=None):
+    """'1 fusão', '3 fusões' (B0.53: nada de 'fusao(oes)')."""
+    if plural is None:
+        plural = singular + "s"
+    return "%d %s" % (n, singular if n == 1 else plural)
 
 
 def espacado(texto):
@@ -1758,10 +1766,23 @@ class Cena:
                            "lw": largura, "dash": tracejado, "tags": tuple(tags)})
 
     def texto(self, x, y, texto, tamanho=9.0, cor=None, ancora="w",
-              negrito=False, tags=()):
-        self.itens.append({"t": "texto", "x": x, "y": y, "s": texto,
-                           "tam": tamanho, "cor": cor or self.tema["porta_cor"],
-                           "anc": ancora, "bold": negrito, "tags": tuple(tags)})
+              negrito=False, tags=(), fundo=None):
+        """fundo: cor de uma pilula atras do texto (rotulo em cima de fibra)."""
+        it = {"t": "texto", "x": x, "y": y, "s": texto,
+              "tam": tamanho, "cor": cor or self.tema["porta_cor"],
+              "anc": ancora, "bold": negrito, "tags": tuple(tags)}
+        if fundo:
+            it["fundo"] = fundo
+        self.itens.append(it)
+
+    def fluxo(self, x, y, partes, tamanho=6.6, cor=None):
+        """Legenda em linha, alinhada a direita em x. partes: [(texto, quadrado)]
+        onde quadrado e uma cor (ou None) desenhada antes do texto, ou o texto
+        "|" pra um separador. Quem desenha mede as letras de verdade, entao
+        nada encavala em nenhum zoom."""
+        self.itens.append({"t": "fluxo", "x": x, "y": y, "partes": list(partes),
+                           "tam": tamanho, "cor": cor or self.tema["tipo_cor"],
+                           "tags": ()})
 
     def oval(self, x, y, raio, cor, largura=2.0, tags=()):
         self.itens.append({"t": "oval", "x": x, "y": y, "r": raio, "cor": cor,
@@ -1776,7 +1797,7 @@ class Cena:
             elif it["t"] == "linha":
                 xs += [p[0] for p in it["pts"]]
                 ys += [p[1] for p in it["pts"]]
-            elif it["t"] in ("texto", "oval"):
+            elif it["t"] in ("texto", "oval", "fluxo"):
                 xs.append(it["x"])
                 ys.append(it["y"])
         if not xs:
@@ -1843,12 +1864,13 @@ def _desenhar_titulo(cena, eq, x0, y0, largura, subtitulo):
     tag_eq, tag_tit = "eq:%s" % eq.id, "titulo:%s" % eq.id
     cena.ret(x0, y0, largura, ALT_TITULO, fill=t["chassi_titulo"], outline=t["chassi_borda"],
              largura=t["caixa_lw"], tags=(tag_eq, tag_tit))
-    maximo = int((largura - 30 - len(subtitulo) * 5.0) / 6.0)
-    nome = eq.nome if len(eq.nome) <= maximo else eq.nome[:max(maximo - 1, 4)] + "…"
-    cena.texto(x0 + 12, y0 + ALT_TITULO / 2.0, nome, 9.0, t["titulo_cor"], "w", True,
+    # duas linhas: o nome nunca briga com o tipo (antes "CTO-Bairro-01OMODADOR")
+    util = largura - 24.0
+    nome = caber_texto(eq.nome, util, 9.0, True)
+    cena.texto(x0 + 12, y0 + 12.0, nome, 9.0, t["titulo_cor"], "w", True,
                tags=(tag_eq, tag_tit))
-    cena.texto(x0 + largura - 12, y0 + ALT_TITULO / 2.0, subtitulo, t["tipo_tam"],
-               t["tipo_cor"], "e", tags=(tag_eq, tag_tit))
+    cena.texto(x0 + 12, y0 + 25.0, caber_texto(subtitulo, util, t["tipo_tam"]),
+               t["tipo_tam"], t["tipo_cor"], "w", tags=(tag_eq, tag_tit))
     cena.titulos[eq.id] = {"x0": x0, "y0": y0, "x1": x0 + largura, "y1": y0 + ALT_TITULO}
 
 
@@ -1998,7 +2020,7 @@ def _desenhar_dio(cena, rede, eq, x0, y0, info):
     frente_dir = eq.lado_efetivo() == "direita"
     x_esq, x_dir = x0 + 12.0, x0 + largura - 12.0 - meia
     x_lado = {"T": x_esq if frente_dir else x_dir, "F": x_dir if frente_dir else x_esq}
-    sub = {"T": "TRASEIRA  ·  FUSAO", "F": "FRENTE  ·  CONECTOR"}
+    sub = {"T": "TRASEIRA  ·  FUSÃO", "F": "FRENTE  ·  CONECTOR"}
     for lado in ("T", "F"):
         cena.texto(x_lado[lado] + meia / 2.0, y0 + ALT_TITULO + 11, sub[lado], 6.0,
                    t["tipo_cor"], "center", tags=(tag_eq,))
@@ -2413,7 +2435,7 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
             meio = pts[len(pts) // 2]
             n = len(cena.itens)
             cena.texto(meio[0], meio[1] - 7, f.rotulo, 6.6, t["rotulo_cor"],
-                       "center", tags=("fusao:%s" % f.id,))
+                       "center", tags=("fusao:%s" % f.id,), fundo=t["fundo"])
             por_cima += cena.itens[n:]
             del cena.itens[n:]
     # a fibra que so passa por tras de uma caixa some atras dela (como no
@@ -2444,7 +2466,7 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
         cena.texto(cena.minx + 40, topo + 20, espacado(APP_NOME.upper()), 14.0,
                    t["cabecalho_cor"], "w", True)
         cena.texto(cena.minx + 40, topo + 40,
-                   "DIAGRAMA DE FUSOES   ·   " + VERSAO, 6.8, t["tipo_cor"], "w")
+                   "DIAGRAMA DE FUSÕES   ·   " + VERSAO, 6.8, t["tipo_cor"], "w")
         local = getattr(rede, "local", None)
         if mapa.local_preenchido(local):
             linha_local = mapa.resumo_local(local)
@@ -2456,27 +2478,19 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
         usadas = sum(rede.ocupacao(e)[0] for e in rede.equipamentos.values() if not e.is_cabo())
         total = sum(rede.ocupacao(e)[1] for e in rede.equipamentos.values() if not e.is_cabo())
         cena.texto(cena.maxx - 40, topo + 30,
-                   "%d CABO   ·   %d DIO   ·   %d ACOMODADOR   ·   %d ATIVO   ·   %d FUSOES"
+                   "%d CABO   ·   %d DIO   ·   %d ACOMODADOR   ·   %d ATIVO   ·   %d FUSÕES"
                    "   ·   %d/%d PORTAS"
                    % (conta(lambda e: e.is_cabo()), conta(lambda e: e.is_dio()),
                       conta(lambda e: e.tipo == TIPO_ACOMODADOR),
                       conta(lambda e: e.tipo in TIPOS_ATIVOS), len(rede.fusoes), usadas, total),
                    6.8, t["tipo_cor"], "e")
-        # legenda das cores do polimento
-        lx = cena.maxx - 40
-        for rotulo, cor in (("UPC", t["upc"]), ("APC", t["apc"])):
-            cena.texto(lx, topo + 46, rotulo, 6.6, t["tipo_cor"], "e")
-            cena.ret(lx - 34, topo + 42, 8, 8, fill=cor, outline=None)
-            lx -= 56
-        cena.texto(lx, topo + 46, "POLIMENTO", 6.0, t["tipo_cor"], "e")
+        # legenda (sinal e polimento) numa linha so, medida na hora de desenhar
+        partes = []
         if potencias and potencias["fontes"]:
-            lx -= 80
-            for rotulo, cor in (("< -28 CRITICO", t["ui_erro"]), ("< -25 ALERTA", t["ui_aviso"]),
-                                ("OK", t["uso"])):
-                cena.texto(lx, topo + 46, rotulo, 6.0, t["tipo_cor"], "e")
-                cena.ret(lx - len(rotulo) * 4.8 - 14, topo + 42, 8, 8, fill=cor, outline=None)
-                lx -= len(rotulo) * 4.8 + 34
-            cena.texto(lx, topo + 46, "SINAL (dBm)", 6.0, t["tipo_cor"], "e")
+            partes += [("SINAL (dBm)", None), ("OK", t["uso"]),
+                       ("< -25 ALERTA", t["ui_aviso"]), ("< -28 CRÍTICO", t["ui_erro"]), ("|", None)]
+        partes += [("POLIMENTO", None), ("APC", t["apc"]), ("UPC", t["upc"])]
+        cena.fluxo(cena.maxx - 40, topo + 47, partes, 6.4, t["tipo_cor"])
         cena.calcular_limites()
     cena.pintar_fundo()
     return cena
@@ -2501,7 +2515,7 @@ def exportar_svg(cena, caminho):
               % (cena.tema or TEMA)["fundo"],
               '<g font-family="Helvetica, Arial, sans-serif">']
     ancoras = {"w": "start", "e": "end", "center": "middle"}
-    for it in cena.itens:
+    for it in expandir_itens(cena.itens):
         if it["t"] == "ret":
             partes.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" '
                           'fill="%s" stroke="%s" stroke-width="%.1f"/>'
@@ -2548,6 +2562,65 @@ _LARGURAS = {" ": 278, "!": 278, '"': 355, "'": 191, "(": 333, ")": 333, ",": 27
 def largura_texto(texto, tamanho, negrito=False):
     total = sum(_LARGURAS.get(c, _LARG_PADRAO) for c in str(texto))
     return total / 1000.0 * tamanho * (1.06 if negrito else 1.0)
+
+
+# a tela usa Segoe UI em pontos (1 pt = 1,33 px) e nunca menos de 6 pt: o texto
+# sai mais largo que a medida Helvetica. Pra decidir o que cabe numa caixa,
+# conta com essa folga.
+FOLGA_TELA = 1.7
+
+
+def caber_texto(texto, largura, tamanho, negrito=False):
+    """Corta com reticencias o que nao cabe na largura (medida com folga)."""
+    texto = str(texto)
+    if largura_texto(texto, tamanho, negrito) * FOLGA_TELA <= largura:
+        return texto
+    while len(texto) > 4 and largura_texto(texto + "…", tamanho, negrito) * FOLGA_TELA > largura:
+        texto = texto[:-1]
+    return texto.rstrip() + "…"
+
+
+def _medida_padrao(s, tam, negrito):
+    return largura_texto(s, tam, negrito), tam * 1.2
+
+
+def expandir_itens(itens, medir=_medida_padrao):
+    """Itens prontos pra desenhar: desfaz as legendas ('fluxo') em textos e
+    quadrados e poe a pilula escura atras dos textos com fundo. 'medir' diz
+    (largura, altura) de um texto nas unidades da cena, do jeito que quem
+    desenha vai mostrar."""
+    for it in itens:
+        if it["t"] == "fluxo":
+            tam, y = it["tam"], it["y"]
+            _, alt = medir("Hg", tam, False)
+            q = alt * 0.62
+            x = it["x"]
+            for texto, quadrado in reversed(it["partes"]):
+                if texto == "|":
+                    x -= alt * 0.5
+                    yield {"t": "linha", "pts": [(x, y - alt * 0.45), (x, y + alt * 0.45)],
+                           "cor": it["cor"], "lw": 0.6, "dash": None, "tags": ()}
+                    x -= alt * 0.9
+                    continue
+                w, _ = medir(texto, tam, False)
+                yield {"t": "texto", "x": x, "y": y, "s": texto, "tam": tam,
+                       "cor": it["cor"], "anc": "e", "bold": False, "tags": ()}
+                x -= w
+                if quadrado:
+                    x -= q * 0.6
+                    yield {"t": "ret", "x": x - q, "y": y - q / 2.0, "w": q, "h": q,
+                           "fill": quadrado, "outline": None, "lw": 0, "tags": ()}
+                    x -= q
+                x -= alt * 1.1
+            continue
+        if it["t"] == "texto" and it.get("fundo"):
+            w, h = medir(it["s"], it["tam"], it["bold"])
+            x0 = it["x"] - {"w": 0.0, "e": w, "center": w / 2.0}[it["anc"]]
+            m = h * 0.22
+            yield {"t": "ret", "x": x0 - m, "y": it["y"] - h / 2.0 - m * 0.5,
+                   "w": w + 2 * m, "h": h + m, "fill": it["fundo"], "outline": None,
+                   "lw": 0, "tags": it["tags"]}
+        yield it
 
 
 def _pdf_txt(s):
@@ -2688,7 +2761,7 @@ def pagina_do_diagrama(cena, largura_pag=None, altura_pag=None, margem=24.0):
         return (margem + (x - cena.minx) * escala,
                 altura_pag - margem - (y - cena.miny) * escala)
 
-    for it in cena.itens:
+    for it in expandir_itens(cena.itens):
         if it["t"] == "ret":
             x, y = conv(it["x"], it["y"] + it["h"])
             pag.retangulo(x, y, it["w"] * escala, it["h"] * escala,
@@ -2716,9 +2789,9 @@ def pagina_do_diagrama(cena, largura_pag=None, altura_pag=None, margem=24.0):
 #  RELATORIOS: porta a porta, pendencias e capacidade
 # ============================================================================
 
-COLUNAS = [("Equipamento", 34, 26), ("Modulo", 170, 24), ("Porta", 300, 7),
+COLUNAS = [("Equipamento", 34, 26), ("Módulo", 170, 24), ("Porta", 300, 7),
            ("Conector", 336, 11), ("Status", 396, 9), ("Conectado a", 452, 34),
-           ("Rotulo", 660, 16)]
+           ("Rótulo", 660, 16)]
 LARG_A4 = 842.0   # A4 paisagem
 ALT_A4 = 595.0
 
@@ -2756,7 +2829,7 @@ def _pagina_tabela(titulo, colunas, linhas, numero, total, tema=None):
     pag.retangulo(0, 0, LARG_A4, ALT_A4, fill=t["fundo"])
     pag.texto(34, ALT_A4 - 34, titulo, 13.0, t["titulo_cor"], True)
     if total > 1:
-        pag.texto(LARG_A4 - 120, ALT_A4 - 34, "pagina %d/%d" % (numero, total),
+        pag.texto(LARG_A4 - 120, ALT_A4 - 34, "página %d/%d" % (numero, total),
                   9.0, t["tipo_cor"])
     y = ALT_A4 - 60
     for nome_coluna, x, _ in colunas:
@@ -2798,20 +2871,20 @@ def _paginas_de_tabela(titulo, colunas, linhas, tema=None):
     total = len(paginas)
     if total > 1:
         for i, pag in enumerate(paginas, start=1):
-            pag.texto(LARG_A4 - 120, ALT_A4 - 34, "pagina %d/%d" % (i, total),
+            pag.texto(LARG_A4 - 120, ALT_A4 - 34, "página %d/%d" % (i, total),
                       9.0, t["tipo_cor"])
     return paginas
 
 
 def paginas_do_relatorio(rede, tema=None):
-    return _paginas_de_tabela("Relatorio de portas e fusoes", COLUNAS,
+    return _paginas_de_tabela("Relatório de portas e fusões", COLUNAS,
                               linhas_relatorio(rede), tema)
 
 
 COLUNAS_PENDENCIAS = [("Gravidade", 34, 10), ("Tipo", 110, 22), ("Item", 250, 40),
                       ("Detalhe", 500, 55)]
 COLUNAS_CAPACIDADE = [("Equipamento", 34, 34), ("Tipo", 260, 12), ("Total", 340, 8),
-                      ("Em uso", 400, 8), ("Livres", 460, 8), ("Ocupacao", 520, 10)]
+                      ("Em uso", 400, 8), ("Livres", 460, 8), ("Ocupação", 520, 10)]
 
 
 def linhas_pendencias(rede):
@@ -2830,7 +2903,7 @@ def exportar_relatorio_pdf(rede, cena, caminho, incluir_extras=True, tema=None):
     paginas = [pagina_do_diagrama(cena)] if cena is not None else []
     paginas += paginas_do_relatorio(rede, t)
     if incluir_extras:
-        paginas += _paginas_de_tabela("Pendencias (o que merece atencao)",
+        paginas += _paginas_de_tabela("Pendências (o que merece atenção)",
                                       COLUNAS_PENDENCIAS, linhas_pendencias(rede), t)
         paginas += _paginas_de_tabela("Capacidade: portas livres por equipamento",
                                       COLUNAS_CAPACIDADE, linhas_capacidade(rede), t)
@@ -2963,7 +3036,7 @@ def rede_exemplo():
     dio1 = r.add_equipamento("DIO-Centro-01", TIPO_DIO, 24, id_="DIO-01")
     dio2 = r.add_equipamento("DIO-Centro-02", TIPO_DIO, 12, id_="DIO-02")
     c1 = r.add_equipamento("C1 Rua das Flores", TIPO_CABO, 24, id_="CABO-01")
-    c2 = r.add_equipamento("C2 Distribuicao", TIPO_CABO, 12, id_="CABO-02")
+    c2 = r.add_equipamento("C2 Distribuição", TIPO_CABO, 12, id_="CABO-02")
     cto = r.add_equipamento("CTO-Bairro-01", TIPO_ACOMODADOR, id_="ACOMO-01")
     sp = cto.add_splitter("1x8", "Splitter Rua das Flores")
 
@@ -2991,8 +3064,8 @@ def rede_exemplo():
     r.criar_fusao(cto.id, sp.id, 2, c2.id, "B", 1, "Cliente A")
     r.criar_fusao(cto.id, sp.id, 3, c2.id, "B", 2, "Cliente B")
     r.organizar_layout()
-    r.definir_local({"tipo": "POP", "nome": "POP Centro", "cidade": "Sao Paulo - SP",
-                     "endereco": "Praca da Se", "lat": -23.550520, "lon": -46.633308,
+    r.definir_local({"tipo": "POP", "nome": "POP Centro", "cidade": "São Paulo - SP",
+                     "endereco": "Praça da Sé", "lat": -23.550520, "lon": -46.633308,
                      "obs": "Rede de exemplo"})
     return r
 
@@ -3064,8 +3137,8 @@ class DialogRotaCabo(DialogoBase):
         super().__init__(parent, "Rota do cabo: %s -> %s" % (origem["titulo"], destino["titulo"]))
 
     def body(self, master):
-        ttk.Label(master, text="Clique nos postes / esquinas por onde o cabo passa, na ordem, de %s ate %s. "
-                               "Arrastar move o mapa; a roda do mouse da zoom."
+        ttk.Label(master, text="Clique nos postes / esquinas por onde o cabo passa, na ordem, de %s até %s. "
+                               "Arrastar move o mapa; a roda do mouse dá zoom."
                                % (self.origem["titulo"], self.destino["titulo"]),
                   wraplength=760).pack(anchor="w", pady=(0, 6))
         self._icones = {tipo: nix_ui.icone(nome, "branco", 14) for tipo, nome in ICONE_LOCAL.items()}
@@ -3091,9 +3164,9 @@ class DialogRotaCabo(DialogoBase):
         pts = self._pontos()
         metros = distancia_rota(pts)
         self.mapa.definir_linhas([{"id": "rota", "pontos": pts, "largura": 4, "vertices": True}])
-        self.lbl.config(text=("%s  |  %d ponto(s)  |  perda do cabo %.2f dB"
+        self.lbl.config(text=("%s  |  %s  |  perda do cabo %.2f dB"
                               % (("%.2f km" % (metros / 1000)) if metros >= 1000 else "%.0f m" % metros,
-                                 len(self.meio), perda_do_enlace(metros))).replace(".", ","))
+                                 quantos(len(self.meio), "ponto"), perda_do_enlace(metros))).replace(".", ","))
 
     def _ponto(self, lat, lon):
         self.meio.append((lat, lon))
@@ -3188,24 +3261,24 @@ class DialogNovoEquipamento(DialogoBase):
         if tipo == TIPO_DIO:
             self.lbl_qtd.config(text="Portas do DIO:")
             self.e_qtd.config(state="normal")
-            self.dica.config(text="Cada porta tem dois lados: a traseira (fusao com a "
+            self.dica.config(text="Cada porta tem dois lados: a traseira (fusão com a "
                                   "fibra do cabo, na bandeja) e a frente (conector do "
-                                  "cordao). Bandejas de 24 portas.")
+                                  "cordão). Bandejas de 24 portas.")
         elif tipo == TIPO_CABO:
             self.lbl_qtd.config(text="Fibras (FO):")
             self.e_qtd.config(state="normal")
-            self.dica.config(text="Fibras e tubos no codigo de cores ABNT (verde, "
+            self.dica.config(text="Fibras e tubos no código de cores ABNT (verde, "
                                   "amarelo, branco, azul...). Cada fibra tem a ponta A "
                                   "e a ponta B.")
         elif tipo == TIPO_ACOMODADOR:
             self.lbl_qtd.config(text="Splitters iniciais:")
             self.e_qtd.config(state="normal")
-            self.dica.config(text="Cada splitter nasce com 1 entrada (ENT) e as saidas "
+            self.dica.config(text="Cada splitter nasce com 1 entrada (ENT) e as saídas "
                                   "(S1, S2...). Da pra adicionar/trocar depois.")
         else:
-            self.lbl_qtd.config(text="(portas vem dos modulos)")
+            self.lbl_qtd.config(text="(portas vêm dos módulos)")
             self.e_qtd.config(state="disabled")
-            self.dica.config(text="As portas de OLT/SWITCH/RB vem das placas e "
+            self.dica.config(text="As portas de OLT/SWITCH/RB vêm das placas e "
                                   "grupamentos, cadastrados depois de criar o equipamento.")
 
     def validate(self):
@@ -3224,14 +3297,14 @@ class DialogNovoEquipamento(DialogoBase):
             try:
                 qtd = int(self.e_qtd.get())
             except ValueError:
-                messagebox.showwarning("Quantidade invalida", "Informe um numero inteiro.")
+                messagebox.showwarning("Quantidade inválida", "Informe um número inteiro.")
                 return False
             if qtd < 1:
-                messagebox.showwarning("Quantidade invalida", "Precisa ser pelo menos 1.")
+                messagebox.showwarning("Quantidade inválida", "Precisa ser pelo menos 1.")
                 return False
             if tipo == TIPO_ACOMODADOR and qtd > MAX_SPLITTERS_POR_ACOMODADOR:
                 messagebox.showwarning("Muitos splitters",
-                                       "Maximo de %d splitters." % MAX_SPLITTERS_POR_ACOMODADOR)
+                                       "Máximo de %d splitters." % MAX_SPLITTERS_POR_ACOMODADOR)
                 return False
         return True
 
@@ -3248,7 +3321,7 @@ class DialogLote(DialogoBase):
     def __init__(self, parent, tipos=None):
         self.resultado = None
         self.tipos = list(tipos or TODOS_TIPOS)
-        super().__init__(parent, "Criar varios equipamentos")
+        super().__init__(parent, "Criar vários equipamentos")
 
     def body(self, master):
         ttk.Label(master, text="Tipo:").grid(row=0, column=0, sticky="w", pady=3)
@@ -3270,7 +3343,7 @@ class DialogLote(DialogoBase):
         self.e_qtd.grid(row=2, column=1, pady=3, sticky="w")
         self.e_qtd.bind("<KeyRelease>", self._atualizar)
 
-        ttk.Label(master, text="Comecar em:").grid(row=3, column=0, sticky="w", pady=3)
+        ttk.Label(master, text="Começar em:").grid(row=3, column=0, sticky="w", pady=3)
         self.e_inicio = ttk.Entry(master, width=27)
         self.e_inicio.insert(0, "1")
         self.e_inicio.grid(row=3, column=1, pady=3, sticky="w")
@@ -3282,7 +3355,7 @@ class DialogLote(DialogoBase):
         self.e_portas.insert(0, "24")
         self.e_portas.grid(row=4, column=1, pady=3, sticky="w")
 
-        self.lbl_mod = ttk.Label(master, text="Modulos em cada um:")
+        self.lbl_mod = ttk.Label(master, text="Módulos em cada um:")
         self.lbl_mod.grid(row=5, column=0, sticky="w", pady=3)
         quadro_mod = ttk.Frame(master)
         quadro_mod.grid(row=5, column=1, pady=3, sticky="w")
@@ -3296,7 +3369,7 @@ class DialogLote(DialogoBase):
 
         self.previa = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=330)
         self.previa.grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        ttk.Label(master, text="Use ## no nome base pra dizer onde entra o numero "
+        ttk.Label(master, text="Use ## no nome base pra dizer onde entra o número "
                                "(DIO-## vira DIO-01, DIO-02...).",
                   style="Fraco.TLabel", wraplength=330).grid(row=7, column=0, columnspan=2,
                                                           sticky="w", pady=(4, 0))
@@ -3313,19 +3386,19 @@ class DialogLote(DialogoBase):
             self.cb_tipo_mod.set("")
             self.cb_tipo_mod.config(state="disabled")
             self.e_qtd_mod.config(state="disabled")
-            self.lbl_mod.config(text="(%s nao tem modulos)" % tipo)
+            self.lbl_mod.config(text="(%s não tem módulos)" % tipo)
         else:
             self.e_qtd_mod.config(state="normal")
             self.cb_tipo_mod.config(state="readonly")
-            self.lbl_mod.config(text="Modulos em cada um:")
+            self.lbl_mod.config(text="Módulos em cada um:")
             if tipo == "OLT":
                 valores = list(TIPOS_PLACA_OLT)
                 self.e_portas.config(state="disabled")
-                self.lbl_portas.config(text="(portas vem das placas)")
+                self.lbl_portas.config(text="(portas vêm das placas)")
             elif tipo == TIPO_ACOMODADOR:
                 valores = list(TIPOS_SPLITTER)
                 self.e_portas.config(state="disabled")
-                self.lbl_portas.config(text="(portas vem dos splitters)")
+                self.lbl_portas.config(text="(portas vêm dos splitters)")
             else:
                 valores = list(TIPOS_GRUPO_ATIVO)
                 self.e_portas.config(state="normal")
@@ -3340,21 +3413,21 @@ class DialogLote(DialogoBase):
             nomes = [formatar_nome_numerado(base, inicio + i) for i in range(min(qtd, 3))]
             texto = ", ".join(nomes)
             if qtd > 3:
-                texto += ", ...  ate  " + formatar_nome_numerado(base, inicio + qtd - 1)
+                texto += ", ...  até  " + formatar_nome_numerado(base, inicio + qtd - 1)
             self.previa.config(text="Vai criar %d: %s" % (qtd, texto))
         except ValueError:
-            self.previa.config(text="Preencha quantidade e inicio com numeros.")
+            self.previa.config(text="Preencha quantidade e início com números.")
 
     def validate(self):
         try:
             qtd = int(self.e_qtd.get())
             int(self.e_inicio.get())
         except ValueError:
-            messagebox.showwarning("Numero invalido",
-                                   "Quantidade e inicio precisam ser numeros inteiros.")
+            messagebox.showwarning("Número inválido",
+                                   "Quantidade e início precisam ser números inteiros.")
             return False
         if not 1 <= qtd <= 200:
-            messagebox.showwarning("Quantidade invalida", "Informe de 1 a 200.")
+            messagebox.showwarning("Quantidade inválida", "Informe de 1 a 200.")
             return False
         if not self.e_base.get().strip():
             messagebox.showwarning("Falta o nome", "Informe um nome base.")
@@ -3364,14 +3437,14 @@ class DialogLote(DialogoBase):
                 if int(self.e_portas.get()) < 1:
                     raise ValueError
             except ValueError:
-                messagebox.showwarning("Portas invalidas", "Informe um numero maior que zero.")
+                messagebox.showwarning("Portas inválidas", "Informe um número maior que zero.")
                 return False
         if str(self.e_qtd_mod.cget("state")) == "normal":
             try:
                 if int(self.e_qtd_mod.get()) < 0:
                     raise ValueError
             except ValueError:
-                messagebox.showwarning("Modulos invalidos", "Informe um numero (0 ou mais).")
+                messagebox.showwarning("Módulos inválidos", "Informe um número (0 ou mais).")
                 return False
         return True
 
@@ -3433,7 +3506,7 @@ class DialogNovoModulo(DialogoBase):
                                 info["gbic_fixo"] or "livre (simplex ou duplex)"))
         elif self.eq.tipo == TIPO_ACOMODADOR:
             self.e_qtd.config(state="disabled")
-            self.info.config(text="Splitter %s: porta 1 = entrada (ENT), %d saidas."
+            self.info.config(text="Splitter %s: porta 1 = entrada (ENT), %d saídas."
                              % (tipo, TIPOS_SPLITTER[tipo]))
         else:
             self.e_qtd.config(state="normal")
@@ -3446,8 +3519,8 @@ class DialogNovoModulo(DialogoBase):
                 if int(self.e_qtd.get()) < 1:
                     raise ValueError
             except ValueError:
-                messagebox.showwarning("Quantidade invalida",
-                                       "Informe um numero inteiro maior que zero.")
+                messagebox.showwarning("Quantidade inválida",
+                                       "Informe um número inteiro maior que zero.")
                 return False
         return True
 
@@ -3456,7 +3529,7 @@ class DialogNovoModulo(DialogoBase):
         self.resultado = (self.var_tipo.get(), self.e_nome.get().strip() or None, qtd)
 
 
-OPCOES_CONECTOR = ["(manter como esta)", "SC/APC", "SC/UPC", "LC/APC", "LC/UPC"]
+OPCOES_CONECTOR = ["(manter como está)", "SC/APC", "SC/UPC", "LC/APC", "LC/UPC"]
 
 
 def _campo_conector_lote(master, linha, rotulo="Conector de todas as portas:"):
@@ -3465,7 +3538,7 @@ def _campo_conector_lote(master, linha, rotulo="Conector de todas as portas:"):
     var = tk.StringVar(value=OPCOES_CONECTOR[0])
     ttk.Combobox(master, textvariable=var, values=OPCOES_CONECTOR, state="readonly",
                  width=27).grid(row=linha, column=1, pady=3)
-    ttk.Label(master, text="Porta duplex continua LC (muda so o polimento).",
+    ttk.Label(master, text="Porta duplex continua LC (muda só o polimento).",
               style="Fraco.TLabel").grid(row=linha + 1, column=0, columnspan=2, sticky="w")
     return var
 
@@ -3500,8 +3573,9 @@ class DialogEditarEquipamento(DialogoBase):
             self.e_qtd.grid(row=2, column=1, pady=3)
         else:
             self.e_qtd = None
-            ttk.Label(master, text="(%d modulo(s), %d portas)"
-                      % (len(self.eq.modulos), self.eq.total_portas()),
+            ttk.Label(master, text="(%s, %s)"
+                      % (quantos(len(self.eq.modulos), "módulo", "módulos"),
+                         quantos(self.eq.total_portas(), "porta")),
                       style="Fraco.TLabel").grid(row=2, column=0, columnspan=2,
                                               sticky="w", pady=3)
         self.var_conector = (_campo_conector_lote(master, 3, "Conector da frente (todas):")
@@ -3513,7 +3587,7 @@ class DialogEditarEquipamento(DialogoBase):
             try:
                 int(self.e_qtd.get())
             except ValueError:
-                messagebox.showwarning("Quantidade invalida", "Informe um numero inteiro.")
+                messagebox.showwarning("Quantidade inválida", "Informe um número inteiro.")
                 return False
         return True
 
@@ -3528,7 +3602,7 @@ class DialogEditarModulo(DialogoBase):
     def __init__(self, parent, equipamento, modulo):
         self.eq, self.mod = equipamento, modulo
         self.resultado = None
-        super().__init__(parent, "Editar modulo")
+        super().__init__(parent, "Editar módulo")
 
     def body(self, master):
         if self.eq.tipo == "OLT":
@@ -3555,7 +3629,7 @@ class DialogEditarModulo(DialogoBase):
             self.e_qtd.grid(row=2, column=1, pady=3)
         else:
             self.e_qtd = None
-        ttk.Label(master, text="Reduzir portas so funciona se as portas removidas "
+        ttk.Label(master, text="Reduzir portas só funciona se as portas removidas "
                               "estiverem livres.", style="Fraco.TLabel",
                   wraplength=320).grid(row=3, column=0, columnspan=2, pady=(8, 0))
         self.var_conector = _campo_conector_lote(master, 4)
@@ -3566,7 +3640,7 @@ class DialogEditarModulo(DialogoBase):
             try:
                 int(self.e_qtd.get())
             except ValueError:
-                messagebox.showwarning("Quantidade invalida", "Informe um numero inteiro.")
+                messagebox.showwarning("Quantidade inválida", "Informe um número inteiro.")
                 return False
         return True
 
@@ -3631,13 +3705,13 @@ class DialogPorta(DialogoBase):
                             variable=self.var_polimento,
                             command=self._salvar_conector).grid(row=2, column=2, sticky="w")
             if fixo:
-                ttk.Label(quadro, text="Simplex/duplex travado em %s pelo tipo do modulo."
+                ttk.Label(quadro, text="Simplex/duplex travado em %s pelo tipo do módulo."
                           % fixo, style="Fraco.TLabel").grid(row=3, column=0, columnspan=3,
                                                           sticky="w", padx=4)
             self._ajustar_sc()
             linha += 1
         if eq.tipo in TIPOS_ATIVOS:
-            quadro_p = ttk.LabelFrame(master, text="Potencia de saida (dBm)")
+            quadro_p = ttk.LabelFrame(master, text="Potência de saída (dBm)")
             quadro_p.grid(row=linha, column=0, columnspan=3, sticky="ew", pady=4)
             self.e_pot = ttk.Entry(quadro_p, width=10)
             atual = self.rede.potencia_da_porta(self.eq_id, self.modulo_id, self.porta_num)
@@ -3646,11 +3720,11 @@ class DialogPorta(DialogoBase):
             self.e_pot.pack(side="left", padx=4, pady=4)
             ttk.Button(quadro_p, text="Aplicar", command=self._salvar_potencia).pack(
                 side="left", padx=4)
-            ttk.Label(quadro_p, text="vazio = sem potencia. O caminho aparece marcado no "
+            ttk.Label(quadro_p, text="vazio = sem potência. O caminho aparece marcado no "
                                      "diagrama.", style="Fraco.TLabel").pack(side="left", padx=6)
             linha += 1
 
-        quadro_f = ttk.LabelFrame(master, text="Fusoes desta porta")
+        quadro_f = ttk.LabelFrame(master, text="Fusões desta porta")
         quadro_f.grid(row=linha, column=0, columnspan=3, sticky="ew", pady=4)
         self.lista = tk.Listbox(quadro_f, height=4, width=60)
         self.lista.pack(side="left", padx=(4, 0), pady=4)
@@ -3663,17 +3737,17 @@ class DialogPorta(DialogoBase):
         self.cb_eq = ttk.Combobox(quadro_n, width=32, state="readonly")
         self.cb_eq.grid(row=0, column=1, pady=2)
         self.cb_eq.bind("<<ComboboxSelected>>", self._muda_eq)
-        ttk.Label(quadro_n, text="Modulo:").grid(row=1, column=0, sticky="w")
+        ttk.Label(quadro_n, text="Módulo:").grid(row=1, column=0, sticky="w")
         self.cb_mod = ttk.Combobox(quadro_n, width=32, state="readonly")
         self.cb_mod.grid(row=1, column=1, pady=2)
         self.cb_mod.bind("<<ComboboxSelected>>", self._muda_mod)
         ttk.Label(quadro_n, text="Porta:").grid(row=2, column=0, sticky="w")
         self.cb_porta = ttk.Combobox(quadro_n, width=32, state="readonly")
         self.cb_porta.grid(row=2, column=1, pady=2)
-        ttk.Label(quadro_n, text="Rotulo:").grid(row=3, column=0, sticky="w")
+        ttk.Label(quadro_n, text="Rótulo:").grid(row=3, column=0, sticky="w")
         self.e_rotulo = ttk.Entry(quadro_n, width=35)
         self.e_rotulo.grid(row=3, column=1, pady=2)
-        ttk.Button(quadro_n, text="Adicionar fusao",
+        ttk.Button(quadro_n, text="Adicionar fusão",
                    command=self._adicionar).grid(row=4, column=1, sticky="e", pady=4)
 
         self._eqs = sorted(self.rede.equipamentos.values(), key=lambda e: e.nome)
@@ -3736,7 +3810,7 @@ class DialogPorta(DialogoBase):
                               % (f.id, destino,
                                  ("  [%s]" % f.rotulo) if f.rotulo else ""))
         if not self._fusoes:
-            self.lista.insert(tk.END, "(nenhuma fusao - limite desta porta: %d)" % limite)
+            self.lista.insert(tk.END, "(nenhuma fusão - limite desta porta: %d)" % limite)
 
     def _salvar_potencia(self):
         texto = self.e_pot.get().strip().replace(",", ".").replace("+", "").replace("dBm", "")
@@ -3744,8 +3818,8 @@ class DialogPorta(DialogoBase):
             self.rede.definir_potencia(self.eq_id, self.modulo_id, self.porta_num,
                                        float(texto) if texto.strip() else None)
         except ValueError as erro:
-            messagebox.showerror("Potencia invalida", str(erro) if "faixa" in str(erro)
-                                 else "Digite so o numero em dBm, ex.: 5 ou -1,5.")
+            messagebox.showerror("Potência inválida", str(erro) if "faixa" in str(erro)
+                                 else "Digite só o número em dBm, ex.: 5 ou -1,5.")
             return
         self.ao_mudar()
 
@@ -3765,7 +3839,7 @@ class DialogPorta(DialogoBase):
             self.rede.definir_tipo_porta(self.eq_id, self.modulo_id, self.porta_num,
                                          self.var_gbic.get())
         except ValueError as erro:
-            messagebox.showerror("Nao foi possivel mudar simplex/duplex", str(erro))
+            messagebox.showerror("Não foi possível mudar simplex/duplex", str(erro))
             self.var_gbic.set(self._porta_conector().tipo_gbic)
         self._ajustar_sc()
         self._atualizar_lista()
@@ -3776,7 +3850,7 @@ class DialogPorta(DialogoBase):
             self.rede.definir_conector(self.eq_id, self.modulo_id, self.porta_num,
                                        self.var_conector.get(), self.var_polimento.get())
         except ValueError as erro:
-            messagebox.showerror("Nao foi possivel mudar o conector", str(erro))
+            messagebox.showerror("Não foi possível mudar o conector", str(erro))
             porta = self._porta_conector()
             self.var_conector.set(porta.conector or "SC")
             self.var_polimento.set(porta.polimento or "UPC")
@@ -3787,14 +3861,14 @@ class DialogPorta(DialogoBase):
         i = self.cb_porta.current()
         if eq is None or i < 0 or not self._numeros_destino:
             messagebox.showwarning("Escolha a porta",
-                                   "Selecione o equipamento, o modulo e a porta.")
+                                   "Selecione o equipamento, o módulo e a porta.")
             return
         try:
             self.rede.criar_fusao(self.eq_id, self.modulo_id, self.porta_num,
                                   eq.id, self._mod_id_destino,
                                   self._numeros_destino[i], self.e_rotulo.get().strip())
         except ValueError as erro:
-            messagebox.showerror("Nao foi possivel conectar", str(erro))
+            messagebox.showerror("Não foi possível conectar", str(erro))
             return
         self.e_rotulo.delete(0, tk.END)
         self._atualizar_lista()
@@ -3864,7 +3938,7 @@ class DialogLocal(DialogoBase):
         self.baixador = baixador
         self.resultado = None
         self._resultados_busca = []
-        super().__init__(parent, "Localizacao do diagrama")
+        super().__init__(parent, "Localização do diagrama")
 
     # ---------------- montagem ----------------
     def body(self, master):
@@ -3878,20 +3952,20 @@ class DialogLocal(DialogoBase):
             ttk.Label(ficha, text=texto).grid(row=linha, column=0, sticky="w", pady=(6, 1))
             linha += 1
 
-        rotulo("Este diagrama e de um:")
+        rotulo("Este diagrama é de um:")
         self.var_tipo = tk.StringVar(value=mapa.ROTULO_TIPO_LOCAL.get(self.local["tipo"], ""))
         ttk.Combobox(ficha, textvariable=self.var_tipo, state="readonly", width=34,
                      values=[r for _, r in mapa.TIPOS_LOCAL]).grid(row=linha, column=0,
                                                                    sticky="we")
         linha += 1
 
-        rotulo("Nome / identificacao do local:")
+        rotulo("Nome / identificação do local:")
         self.e_nome = ttk.Entry(ficha, width=36)
         self.e_nome.insert(0, self.local["nome"])
         self.e_nome.grid(row=linha, column=0, sticky="we")
         linha += 1
 
-        rotulo("Endereco (Enter procura no mapa):")
+        rotulo("Endereço (Enter procura no mapa):")
         caixa_end = ttk.Frame(ficha)
         caixa_end.grid(row=linha, column=0, sticky="we")
         self.e_endereco = ttk.Entry(caixa_end, width=27)
@@ -3930,7 +4004,7 @@ class DialogLocal(DialogoBase):
         self.lbl_coord.grid(row=linha, column=0, sticky="w", pady=(2, 0))
         linha += 1
 
-        rotulo("Observacao:")
+        rotulo("Observação:")
         self.t_obs = tk.Text(ficha, width=36, height=3, wrap="word", bd=0,
                              bg=t["ui_painel"], fg=t["ui_texto"], insertbackground=t["ui_texto"],
                              highlightthickness=1, highlightbackground=t["ui_borda"],
@@ -3947,7 +4021,7 @@ class DialogLocal(DialogoBase):
         self.bt_earth = ttk.Button(acoes, text="Abrir no Google Earth",
                                    command=lambda: self._abrir(mapa.link_google_earth))
         self.bt_earth.pack(fill="x", pady=2)
-        self.bt_endereco = ttk.Button(acoes, text="Preencher endereco pelo ponto",
+        self.bt_endereco = ttk.Button(acoes, text="Preencher endereço pelo ponto",
                                       command=self._endereco_do_ponto)
         self.bt_endereco.pack(fill="x", pady=2)
         ttk.Button(acoes, text="Limpar coordenada", command=self._limpar).pack(fill="x", pady=2)
@@ -3961,7 +4035,7 @@ class DialogLocal(DialogoBase):
         topo = ttk.Frame(lado)
         topo.pack(fill="x", pady=(0, 6))
         ttk.Label(topo, text="Clique no mapa para marcar o local. Arraste move, "
-                             "roda do mouse da zoom.", style="Fraco.TLabel").pack(side="left")
+                             "roda do mouse dá zoom.", style="Fraco.TLabel").pack(side="left")
         self.var_fonte = tk.StringVar(value=mapa.fonte_inicial())
         self.quadro_fontes = ttk.Frame(topo)
         self.quadro_fontes.pack(side="right")
@@ -4000,7 +4074,7 @@ class DialogLocal(DialogoBase):
                 self.mapa.marcar(ponto[0], ponto[1], centralizar=centralizar
                                  or self.mapa.marcador is None)
         else:
-            self.lbl_coord.configure(text="Coordenada nao reconhecida." if texto else
+            self.lbl_coord.configure(text="Coordenada não reconhecida." if texto else
                                      "Sem coordenada: clique no mapa ou cole aqui.")
         estado = "normal" if ponto else "disabled"
         for botao in ("bt_maps", "bt_earth", "bt_endereco"):
@@ -4028,7 +4102,7 @@ class DialogLocal(DialogoBase):
         texto = self.e_endereco.get().strip()
         cidade = self.e_cidade.get().strip()
         if not texto:
-            self.lbl_status.configure(text="Digite o endereco para procurar.")
+            self.lbl_status.configure(text="Digite o endereço para procurar.")
             return
         consulta = texto if (not cidade or cidade.lower() in texto.lower()) \
             else "%s, %s" % (texto, cidade)
@@ -4038,12 +4112,12 @@ class DialogLocal(DialogoBase):
     def _busca_pronta(self, resultados, erro):
         self.lista_busca.grid_forget()
         if erro:
-            self.lbl_status.configure(text="Nao consegui procurar (sem internet?). "
+            self.lbl_status.configure(text="Não consegui procurar (sem internet?). "
                                            "Cole a coordenada ou clique no mapa.")
             return
         self._resultados_busca = resultados or []
         if not self._resultados_busca:
-            self.lbl_status.configure(text="Nenhum lugar encontrado com esse endereco.")
+            self.lbl_status.configure(text="Nenhum lugar encontrado com esse endereço.")
             return
         _, lat, lon = self._resultados_busca[0]
         self.mapa.marcar(lat, lon, centralizar=True, avisar=True)
@@ -4068,11 +4142,11 @@ class DialogLocal(DialogoBase):
         ponto = self._ponto()
         if not ponto:
             return
-        self.lbl_status.configure(text="Buscando o endereco do ponto...")
+        self.lbl_status.configure(text="Buscando o endereço do ponto...")
 
         def pronto(resultado, erro):
             if erro or not resultado:
-                self.lbl_status.configure(text="Nao consegui achar o endereco (sem internet?).")
+                self.lbl_status.configure(text="Não consegui achar o endereço (sem internet?).")
                 return
             endereco, cidade = resultado
             if endereco:
@@ -4081,14 +4155,14 @@ class DialogLocal(DialogoBase):
             if cidade:
                 self.e_cidade.delete(0, "end")
                 self.e_cidade.insert(0, cidade)
-            self.lbl_status.configure(text="Endereco preenchido. Confira o numero.")
+            self.lbl_status.configure(text="Endereço preenchido. Confira o número.")
         em_segundo_plano(self, lambda: mapa.endereco_do_ponto(*ponto), pronto)
 
     # ---------------- ok ----------------
     def validate(self):
         texto = self.var_coord.get().strip()
         if texto and not self._ponto():
-            messagebox.showwarning("Coordenada", "Nao entendi a coordenada.\n\nExemplos que "
+            messagebox.showwarning("Coordenada", "Não entendi a coordenada.\n\nExemplos que "
                                    "funcionam:\n-23.550520, -46.633308\n"
                                    "23°33'01.9\"S 46°38'00.0\"W\nou o link do Google Maps.",
                                    parent=self)
@@ -4143,7 +4217,7 @@ class DialogRastreio(DialogoBase):
         ttk.Label(master, text=self.rede.nome_porta(*self.chave),
                   font=("TkDefaultFont", 10, "bold")).grid(row=0, column=0, columnspan=4,
                                                            sticky="w", pady=(0, 6))
-        ttk.Label(master, text="Potencia de saida (dBm):").grid(row=1, column=0, sticky="w")
+        ttk.Label(master, text="Potência de saída (dBm):").grid(row=1, column=0, sticky="w")
         self.e_potencia = ttk.Entry(master, width=8)
         # usa a potencia da propria porta da OLT, se tiver; senao 5 dBm
         pot = self.rede.potencia_da_porta(*self.chave)
@@ -4208,12 +4282,12 @@ class DialogRastreio(DialogoBase):
         self.texto.configure(state="disabled")
 
         pior = max((p["perda_acum"] for p in pontas), default=0.0)
-        aviso = ("Cabo ligado a outro local: entra a metragem da rota (%.2f dB/km). Cabo so "
-                 "deste local: sem metragem. Perdas usadas: fusao %%.1f dB, splitter %%s." % PERDA_CABO_DB_KM
+        aviso = ("Cabo ligado a outro local: entra a metragem da rota (%.2f dB/km). Cabo só "
+                 "deste local: sem metragem. Perdas usadas: fusão %%.1f dB, splitter %%s." % PERDA_CABO_DB_KM
                  % (PERDA_FUSAO_DB,
                     ", ".join("%s=%.1f" % (k, v) for k, v in PERDA_SPLITTER_DB.items())))
-        self.resumo.config(text="%d ponta(s) final(is) | pior perda: %.2f dB\n%s"
-                           % (len(pontas), pior, aviso))
+        self.resumo.config(text="%s | pior perda: %.2f dB\n%s"
+                           % (quantos(len(pontas), "ponta final", "pontas finais"), pior, aviso))
 
     def _destacar(self):
         if self.ao_destacar and self.arvore:
@@ -4230,7 +4304,7 @@ class DialogRastreio(DialogoBase):
         try:
             self.clipboard_clear()
             self.clipboard_append(self.texto.get("1.0", tk.END))
-            messagebox.showinfo("Copiado", "Caminho copiado para a area de transferencia.")
+            messagebox.showinfo("Copiado", "Caminho copiado para a área de transferência.")
         except tk.TclError:
             pass
 
@@ -4263,9 +4337,9 @@ class DialogBusca(tk.Toplevel):
         ttk.Button(topo, text="Buscar", command=self._procurar).pack(side="left")
         ttk.Button(topo, text="Fechar", command=self.destroy).pack(side="right")
 
-        ttk.Label(self, text="Digite parte do nome do equipamento, do modulo, do rotulo "
-                             "da fusao (nome do cliente) ou o numero da porta. "
-                             "Clique num resultado pra ir ate ele no diagrama.",
+        ttk.Label(self, text="Digite parte do nome do equipamento, do módulo, do rótulo "
+                             "da fusão (nome do cliente) ou o número da porta. "
+                             "Clique num resultado pra ir até ele no diagrama.",
                   style="Fraco.TLabel", wraplength=700).pack(anchor="w", padx=12)
 
         quadro = ttk.Frame(self, padding=8)
@@ -4302,8 +4376,8 @@ class DialogBusca(tk.Toplevel):
         if not termo.strip():
             self.status.config(text="")
         else:
-            self.status.config(text="%d resultado(s) para '%s'."
-                               % (len(self.achados), termo.strip()))
+            self.status.config(text="%s para '%s'."
+                               % (quantos(len(self.achados), "resultado"), termo.strip()))
 
     def _abrir_selecionado(self):
         selecao = self.lista.selection()
@@ -4328,7 +4402,7 @@ class DialogPendencias(tk.Toplevel):
         self.ao_escolher = ao_escolher
         self.ao_exportar = ao_exportar
         self.itens = []
-        self.title("Pendencias e capacidade")
+        self.title("Pendências e capacidade")
         self.geometry("1000x560")
         self.configure(bg=TEMA["ui_fundo"])
         self.transient(parent)
@@ -4337,8 +4411,8 @@ class DialogPendencias(tk.Toplevel):
         abas.pack(fill="both", expand=True, padx=8, pady=8)
 
         aba1 = ttk.Frame(abas)
-        abas.add(aba1, text="Pendencias")
-        ttk.Label(aba1, text="Duplo clique leva ate o item no diagrama.",
+        abas.add(aba1, text="Pendências")
+        ttk.Label(aba1, text="Duplo clique leva até o item no diagrama.",
                   style="Fraco.TLabel").pack(anchor="w", padx=6, pady=6)
         self.tabela = ttk.Treeview(aba1, columns=("grav", "tipo", "item", "detalhe"),
                                    show="headings")
@@ -4359,7 +4433,7 @@ class DialogPendencias(tk.Toplevel):
             show="headings")
         for coluna, titulo, largura in (("eq", "Equipamento", 300), ("tipo", "Tipo", 110),
                                         ("total", "Total", 70), ("usadas", "Em uso", 70),
-                                        ("livres", "Livres", 70), ("ocup", "Ocupacao", 90)):
+                                        ("livres", "Livres", 70), ("ocup", "Ocupação", 90)):
             self.tabela_cap.heading(coluna, text=titulo)
             self.tabela_cap.column(coluna, width=largura)
         self.tabela_cap.pack(fill="both", expand=True, padx=6, pady=6)
@@ -4391,9 +4465,11 @@ class DialogPendencias(tk.Toplevel):
         erros = sum(1 for i in self.itens if i["gravidade"] == "erro")
         avisos = sum(1 for i in self.itens if i["gravidade"] == "aviso")
         livres = sum(l["livres"] for l in resumo_capacidade(self.rede))
-        self.resumo.config(text="%d erro(s), %d aviso(s), %d item(ns) no total  |  "
-                                "%d porta(s) livre(s) na rede"
-                           % (erros, avisos, len(self.itens), livres))
+        self.resumo.config(text="%s, %s, %s no total  |  "
+                                "%s na rede"
+                           % (quantos(erros, "erro"), quantos(avisos, "aviso"),
+                              quantos(len(self.itens), "item", "itens"),
+                              quantos(livres, "porta livre", "portas livres")))
 
     def _abrir(self):
         selecao = self.tabela.selection()
@@ -4428,16 +4504,16 @@ class DialogNovoDiagrama(DialogoBase):
         super().__init__(parent, "Novo diagrama - %s" % cidade["titulo"])
 
     def body(self, master):
-        ttk.Label(master, text="Este diagrama e de um:").grid(row=0, column=0, sticky="w", pady=3)
+        ttk.Label(master, text="Este diagrama é de um:").grid(row=0, column=0, sticky="w", pady=3)
         self.var_tipo = tk.StringVar(value=mapa.ROTULO_TIPO_LOCAL["CTO"])
         ttk.Combobox(master, textvariable=self.var_tipo, state="readonly", width=28,
                      values=[r for _, r in mapa.TIPOS_LOCAL]).grid(row=0, column=1, pady=3,
                                                                    sticky="w")
-        ttk.Label(master, text="Nome / identificacao:").grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Label(master, text="Nome / identificação:").grid(row=1, column=0, sticky="w", pady=3)
         self.e_nome = ttk.Entry(master, width=31)
         self.e_nome.grid(row=1, column=1, pady=3, sticky="w")
         self.var_mapa = tk.BooleanVar(value=True)
-        ttk.Checkbutton(master, text="Marcar a localizacao no mapa em seguida",
+        ttk.Checkbutton(master, text="Marcar a localização no mapa em seguida",
                         variable=self.var_mapa).grid(row=2, column=0, columnspan=2,
                                                      sticky="w", pady=(8, 0))
         ttk.Label(master, text="Ex.: POP Centro, CEO-012, CTO Rua das Flores 03",
@@ -4511,6 +4587,9 @@ class LinhaLista(tk.Frame):
                                     fg=tema["ui_texto_fraco"], anchor="w", justify="left",
                                     font=(fonte, 8))
         self.lbl_detalhe.grid(row=1, column=2, sticky="we", pady=(2, 11 if cartao else 8))
+        # quebra a linha em vez de cortar ("25 fu") quando o cartao e estreito
+        self.lbl_detalhe.bind("<Configure>", lambda ev: self.lbl_detalhe.configure(
+            wraplength=max(ev.width - 2, 120)))
         self.lbl_direita = tk.Label(self, text=direita, bg=self.cor_base,
                                     fg=tema["ui_texto_fraco"], anchor="e", justify="right",
                                     font=(fonte, 8))
@@ -4628,7 +4707,7 @@ def marca_wordmark(pai, tema, fonte_titulo, fonte, tamanho_logo=48, subtitulo=Tr
              fg=tema["ui_acento"], font=(fonte, 7, "bold"), padx=6).pack(side="left",
                                                                       padx=(10, 0), pady=(4, 0))
     if subtitulo:
-        tk.Label(textos, text="Documentacao de redes de fibra optica (FTTH)",
+        tk.Label(textos, text="Documentação de redes de fibra óptica (FTTH)",
                  bg=pai.cget("bg"), fg=tema["ui_texto_fraco"], font=(fonte, 8)).pack(anchor="w")
     return caixa
 
@@ -4735,7 +4814,7 @@ class DialogNovaCidade(DialogoBase):
             messagebox.showwarning(self.title(), "Escolha a cidade na lista.", parent=self)
             return False
         if self.municipios and not self._municipio(nome):
-            messagebox.showwarning(self.title(), "%s nao esta na lista de cidades de %s. "
+            messagebox.showwarning(self.title(), "%s não está na lista de cidades de %s. "
                                    "Escolha uma cidade da lista." % (nome, self.var_uf.get()), parent=self)
             return False
         return True
@@ -4855,7 +4934,7 @@ class PainelAcesso(tk.Frame):
             self._campo_email("E-mail")
             self._campo("senha", "Senha", oculto=True)
             self.botao.configure(text="Entrar")
-            self.lbl_troca.configure(text="Ainda nao tem conta?")
+            self.lbl_troca.configure(text="Ainda não tem conta?")
             self.link_troca.configure(text="Criar conta")
         else:
             self.lbl_titulo.configure(text="Criar conta")
@@ -4866,7 +4945,7 @@ class PainelAcesso(tk.Frame):
             self._campo("senha", "Senha (pelo menos 8 caracteres)", oculto=True)
             self._campo("senha2", "Repita a senha", oculto=True)
             self.botao.configure(text="Criar conta")
-            self.lbl_troca.configure(text="Ja tem conta?")
+            self.lbl_troca.configure(text="Já tem conta?")
             self.link_troca.configure(text="Entrar")
         self.campos["email"].insert(0, local)
         self._preencher_lista()
@@ -4901,11 +4980,11 @@ class PainelAcesso(tk.Frame):
             if erro:
                 self.empresas = None
                 self.var_empresa.set("")
-                self.mostrar_msg("Sem conexao com o WaspFiber. Confira a internet e tente "
+                self.mostrar_msg("Sem conexão com o WaspFiber. Confira a internet e tente "
                                  "de novo (clique em %s)." % self.botao.cget("text"))
                 return
             self.empresas = lista or []
-            if self.msg.cget("text").startswith("Sem conexao"):
+            if self.msg.cget("text").startswith("Sem conexão"):
                 self.mostrar_msg("")
             self._preencher_lista()
         em_segundo_plano(self, lambda: nuvem.Conexao.empresas(), pronto)
@@ -4991,7 +5070,7 @@ class PainelAcesso(tk.Frame):
             return None
         email = self.email_completo()
         if not email:
-            self.mostrar_msg("Digite o seu e-mail (so a parte antes do @).")
+            self.mostrar_msg("Digite o seu e-mail (só a parte antes do @).")
             return None
         return email
 
@@ -5032,7 +5111,7 @@ class PainelAcesso(tk.Frame):
             self.mostrar_msg("Preencha o nome e a senha.")
             return
         if senha != senha2:
-            self.mostrar_msg("As duas senhas nao conferem.")
+            self.mostrar_msg("As duas senhas não conferem.")
             self.campos["senha2"].delete(0, "end")
             return
         if len(senha) < 8:
@@ -5059,8 +5138,8 @@ class DialogEntrar(DialogoBase):
         super().__init__(parent, "Entrar no WaspFiber")
 
     def body(self, master):
-        ttk.Label(master, text="A sessao terminou. Entre de novo pra continuar (o diagrama "
-                               "aberto nao se perde).", wraplength=320,
+        ttk.Label(master, text="A sessão terminou. Entre de novo pra continuar (o diagrama "
+                               "aberto não se perde).", wraplength=320,
                   justify="left").pack(anchor="w", pady=(0, 6))
         self.painel = PainelAcesso(master, TEMA, "TkDefaultFont", "TkDefaultFont",
                                    self._entrou, modo_unico=True)
@@ -5259,8 +5338,8 @@ class TelaInicio(tk.Frame):
         BotaoIcone(self.barra_diagramas, t, "download", texto="Importar arquivo",
                    dica="Envia um .wasp.json deste computador pra esta cidade no servidor",
                    comando=self.importar).pack(side="left", padx=(6, 0))
-        self.bt_fonte_mapa = BotaoIcone(self.barra_diagramas, t, "map", texto="Satelite",
-                                        dica="Trocar entre mapa de ruas e satelite",
+        self.bt_fonte_mapa = BotaoIcone(self.barra_diagramas, t, "map", texto="Satélite",
+                                        dica="Trocar entre mapa de ruas e satélite",
                                         comando=self._trocar_fonte_mapa)
         self.bt_fonte_mapa.pack(side="right")
         BotaoIcone(self.barra_diagramas, t, "maximize-2", dica="Enquadrar todos no mapa",
@@ -5339,8 +5418,8 @@ class TelaInicio(tk.Frame):
     def sair(self):
         if self.conexao and nuvem.pendentes():
             if not messagebox.askyesno(
-                    "Sair", "Ainda ha diagrama(s) aguardando envio pro servidor. Eles continuam "
-                            "guardados neste computador e sao enviados no proximo login.\n\n"
+                    "Sair", "Ainda há diagramas aguardando envio pro servidor. Eles continuam "
+                            "guardados neste computador e são enviados no próximo login.\n\n"
                             "Sair mesmo assim?"):
                 return
         if self.conexao:
@@ -5361,7 +5440,7 @@ class TelaInicio(tk.Frame):
                 self.app.conexao = None
                 self._mostrar_login(str(erro))
             elif erro.sem_conexao:
-                self._mostrar_aviso("Sem conexao com o servidor", str(erro) +
+                self._mostrar_aviso("Sem conexão com o servidor", str(erro) +
                                     "\nConfira a rede (ou a VPN) e tente de novo.",
                                     [("rotate-cw", "Tentar de novo", self.atualizar)])
             else:
@@ -5405,7 +5484,7 @@ class TelaInicio(tk.Frame):
             self.cidade = None
             self._mostrar_aviso("Comece cadastrando uma cidade",
                                 "Cada cidade guarda os diagramas dos POPs, caixas de emenda "
-                                "e CTOs dela.\nTudo fica no servidor: a equipe toda ve as "
+                                "e CTOs dela.\nTudo fica no servidor: a equipe toda vê as "
                                 "mesmas cidades.",
                                 [("plus", "Nova cidade", self.nova_cidade)])
             return
@@ -5497,7 +5576,7 @@ class TelaInicio(tk.Frame):
                                                                                padx=(0, 14))
         sem_local = len([i for i in itens if not i["tem_coordenada"] and not i["erro"]])
         if sem_local:
-            tk.Label(self.resumo, text="%d sem localizacao no mapa" % sem_local, bg=profundo,
+            tk.Label(self.resumo, text="%d sem localização no mapa" % sem_local, bg=profundo,
                      fg=t["ui_aviso"], font=(self.app.fonte_ui, 9)).pack(side="left")
 
     def listar_diagramas(self):
@@ -5528,13 +5607,12 @@ class TelaInicio(tk.Frame):
             else:
                 if item["endereco"]:
                     partes.append(item["endereco"])
-                partes.append("%d equipamento%s  ·  %d fusoes" % (
-                    item["equipamentos"], "" if item["equipamentos"] == 1 else "s",
-                    item["fusoes"]))
+                partes.append("%s  ·  %s" % (quantos(item["equipamentos"], "equipamento"),
+                                             quantos(item["fusoes"], "fusão", "fusões")))
                 if not item["tem_coordenada"]:
-                    partes.append("sem localizacao no mapa")
+                    partes.append("sem localização no mapa")
             if nuvem.pendente_de(self.cidade["id"], item["id"]):
-                partes.append("alteracoes deste PC aguardando envio")
+                partes.append("alterações deste PC aguardando envio")
             quando = "alterado em %s" % _quando(item["modificado"])
             if item.get("alterado_por"):
                 quando += " por %s" % item["alterado_por"]
@@ -5681,7 +5759,7 @@ class TelaInicio(tk.Frame):
         if self.mapa_cidade.marcadores:
             self.mapa_cidade.aviso = ""
             return
-        self.mapa_cidade.aviso = ("Nenhum equipamento desta cidade tem localizacao ainda: abra o "
+        self.mapa_cidade.aviso = ("Nenhum equipamento desta cidade tem localização ainda: abra o "
                                   "diagrama e marque o local no mapa.") if itens else ""
         self.mapa_cidade.redesenhar()
         cidade = self.cidade
@@ -5720,7 +5798,7 @@ class TelaInicio(tk.Frame):
 
     def _mostrar_fonte_mapa(self):
         # o botao diz pra onde vai
-        self.bt_fonte_mapa.configure(text="Satelite" if self.mapa_cidade.fonte == "mapa" else "Mapa")
+        self.bt_fonte_mapa.configure(text="Satélite" if self.mapa_cidade.fonte == "mapa" else "Mapa")
 
     def _escolher_diagrama(self, item, no_mapa=False):
         self.diagrama_escolhido = item["id"]
@@ -5769,8 +5847,8 @@ class TelaInicio(tk.Frame):
 
 
 class App(tk.Tk):
-    DICA = ("Clique numa porta do diagrama e depois em outra para criar a fusao. "
-            "Arraste o equipamento (por qualquer parte) para move-lo. "
+    DICA = ("Clique numa porta do diagrama e depois em outra para criar a fusão. "
+            "Arraste o equipamento (por qualquer parte) para movê-lo. "
             "Roda do mouse = zoom, arrastar no vazio = mover a vista.")
 
     def __init__(self):
@@ -5778,6 +5856,7 @@ class App(tk.Tk):
         nix_ui.usar_janela(self)
         self.title(APP_NOME)
         self.geometry("1380x850")
+        nix_ui.barra_de_titulo_em_todas(self, TEMA.get("escuro", True), TEMA["ui_fundo"])
         self.minsize(1000, 620)
 
         self.rede = Rede()
@@ -5840,10 +5919,11 @@ class App(tk.Tk):
             self._refazer.append(json.dumps(self.rede.to_dict()))
             self.rede = Rede.from_dict(json.loads(self._historico.pop()))
         except Exception as erro:
-            messagebox.showerror("Nao foi possivel desfazer", str(erro))
+            messagebox.showerror("Não foi possível desfazer", str(erro))
             return
         self._depois_de_trocar_rede()
-        self.status.config(text="Desfeito. (%d passo(s) restante(s))" % len(self._historico))
+        self.status.config(text="Desfeito. (%s)" % quantos(len(self._historico), "passo restante",
+                                                              "passos restantes"))
 
     def acao_refazer(self, _evento=None):
         if not self._refazer:
@@ -5853,7 +5933,7 @@ class App(tk.Tk):
             self._historico.append(json.dumps(self.rede.to_dict()))
             self.rede = Rede.from_dict(json.loads(self._refazer.pop()))
         except Exception as erro:
-            messagebox.showerror("Nao foi possivel refazer", str(erro))
+            messagebox.showerror("Não foi possível refazer", str(erro))
             return
         self._depois_de_trocar_rede()
 
@@ -5877,9 +5957,9 @@ class App(tk.Tk):
         if not self.alteracoes_pendentes:
             return True
         resposta = messagebox.askyesnocancel(
-            titulo, "Voce tem alteracoes que ainda nao foram salvas.\n\n"
+            titulo, "Você tem alterações que ainda não foram salvas.\n\n"
                     "Salvar antes de continuar?\n\n"
-                    "Sim = salvar    |    Nao = descartar    |    Cancelar = voltar")
+                    "Sim = salvar    |    Não = descartar    |    Cancelar = voltar")
         if resposta is None:
             return False
         if resposta:
@@ -5900,13 +5980,13 @@ class App(tk.Tk):
         rede, info = ler_autosave()
         if rede is None:
             return
-        quando = (info or {}).get("quando", "sessao anterior")
+        quando = (info or {}).get("quando", "sessão anterior")
         arquivo = (info or {}).get("arquivo") or ""
         detalhe = ("\nArquivo de origem: %s" % arquivo) if arquivo else ""
         if messagebox.askyesno(
                 "Recuperar trabalho",
-                "Encontrei um trabalho da sessao anterior que nao foi salvo "
-                "(%d equipamentos, %d fusoes), de %s.%s\n\nQuer recuperar?"
+                "Encontrei um trabalho da sessão anterior que não foi salvo "
+                "(%d equipamentos, %d fusões), de %s.%s\n\nQuer recuperar?"
                 % (len(rede.equipamentos), len(rede.fusoes), quando, detalhe)):
             self.rede = rede
             self.caminho_atual = None
@@ -5963,39 +6043,39 @@ class App(tk.Tk):
         """Tudo que o programa sabe fazer: alimenta a paleta (Ctrl+K) e o
         menu '...'. (icone, nome, atalho, funcao, palavras extras pra busca)"""
         return [
-            ("house", "Inicio (cidades e diagramas)", "", self.mostrar_inicio,
-             "voltar cidade cidades pasta inicio diagramas trocar abrir"),
+            ("house", "Início (cidades e diagramas)", "", self.mostrar_inicio,
+             "voltar cidade cidades pasta início diagramas trocar abrir"),
             ("plus", "Novo equipamento", "", self.acao_novo_equipamento,
              "criar cadastrar dio olt switch rb acomodador cto cabo fibra"),
-            ("layers", "Criar varios equipamentos", "", self.acao_criar_lote, "lote leva serie"),
+            ("layers", "Criar vários equipamentos", "", self.acao_criar_lote, "lote leva serie"),
             ("copy", "Duplicar equipamento", "Ctrl+D", self.acao_duplicar_equipamento,
              "copiar repetir"),
             ("pencil", "Editar equipamento", "", self.acao_editar_equipamento,
              "renomear nome portas"),
-            ("box", "Novo modulo", "", self.acao_novo_modulo,
+            ("box", "Novo módulo", "", self.acao_novo_modulo,
              "placa gpon controle grupamento sfp qsfp splitter"),
             ("arrow-left-right", "Inverter lado das portas", "", self.acao_inverter_lado,
              "espelhar lado"),
-            ("activity", "Mostrar / ocultar potencia (dBm)", "P", self.acao_alternar_potencia,
-             "sinal dbm nivel atenuacao camada"),
-            ("activity", "Potencia de saida da porta da OLT", "", self.acao_potencia_porta,
-             "dbm sinal transmissao tx laser"),
+            ("activity", "Mostrar / ocultar potência (dBm)", "P", self.acao_alternar_potencia,
+             "sinal dbm nível atenuação camada"),
+            ("activity", "Potência de saída da porta da OLT", "", self.acao_potencia_porta,
+             "dbm sinal transmissão tx laser"),
             ("rotate-cw", "Girar (vertical / horizontal)", "", self.acao_girar_dio,
-             "virar deitar em pe orientacao"),
+             "virar deitar em pé orientação"),
             ("trash-2", "Excluir equipamento", "", self.acao_remover_equipamento,
              "remover apagar deletar"),
-            ("map-pin", "Localizacao do diagrama (mapa)", "", self.acao_local,
-             "mapa local gps coordenada endereco pop cto ceo caixa emenda onde fica"),
+            ("map-pin", "Localização do diagrama (mapa)", "", self.acao_local,
+             "mapa local gps coordenada endereço pop cto ceo caixa emenda onde fica"),
             ("map", "Abrir no Google Maps", "", self.acao_google_maps,
              "mapa google maps navegador rota como chegar"),
             ("globe", "Abrir no Google Earth", "", self.acao_google_earth,
-             "google earth satelite 3d navegador"),
+             "google earth satélite 3d navegador"),
             ("route", "Rastrear caminho da fibra", "Ctrl+F", self.acao_rastrear,
-             "perda potencia db sinal caminho"),
+             "perda potência db sinal caminho"),
             ("x", "Limpar destaque do rastreio", "", self.acao_limpar_destaque, "tirar"),
-            ("triangle-alert", "Pendencias e capacidade", "F5", self.acao_pendencias,
-             "erros problemas portas livres ocupacao"),
-            ("search", "Busca avancada (tabela)", "", self.acao_busca_avancada,
+            ("triangle-alert", "Pendências e capacidade", "F5", self.acao_pendencias,
+             "erros problemas portas livres ocupação"),
+            ("search", "Busca avançada (tabela)", "", self.acao_busca_avancada,
              "procurar cliente porta"),
             ("layout-grid", "Organizar layout", "", self.acao_organizar,
              "arrumar colunas alinhar"),
@@ -6009,34 +6089,34 @@ class App(tk.Tk):
             ("download", "Importar diagrama de arquivo", "Ctrl+O", self.acao_abrir,
              "abrir arquivo carregar json importar enviar servidor"),
             ("save", "Salvar", "Ctrl+S", self.acao_salvar, "gravar arquivo"),
-            ("save", "Salvar como copia", "", self.acao_salvar_como, "gravar copia duplicar servidor"),
+            ("save", "Salvar como cópia", "", self.acao_salvar_como, "gravar copia duplicar servidor"),
             ("download", "Exportar diagrama", "", self.acao_exportar,
              "pdf svg ps imagem imprimir"),
-            ("file-text", "Relatorio PDF completo", "", self.acao_relatorio,
+            ("file-text", "Relatório PDF completo", "", self.acao_relatorio,
              "exportar imprimir tabela"),
             ("file-down", "Planilha para o Excel (CSV)", "", self.acao_relatorio_csv,
              "exportar csv excel tabela"),
             ("circle-help", "Como usar", "F1", self.acao_ajuda, "ajuda manual"),
-            ("activity", "Autoteste", "", self.acao_autoteste, "verificar diagnostico"),
+            ("activity", "Autoteste", "", self.acao_autoteste, "verificar diagnóstico"),
             ("x", "Sair do WaspFiber", "", self.acao_sair, "fechar"),
         ]
 
     # comandos mostrados quando a paleta abre sem nada digitado
     PALETA_INICIAL = ("Novo equipamento", "Rastrear caminho da fibra",
-                      "Pendencias e capacidade", "Salvar", "Inicio (cidades e diagramas)",
-                      "Exportar diagrama", "Relatorio PDF completo", "Organizar layout")
+                      "Pendências e capacidade", "Salvar", "Início (cidades e diagramas)",
+                      "Exportar diagrama", "Relatório PDF completo", "Organizar layout")
 
     def _itens_menu(self):
         c = {nome: (ic, nome, atalho, fn) for ic, nome, atalho, fn, _ in self._comandos()}
         grupo = lambda *nomes: [c[n] for n in nomes]
-        return (grupo("Inicio (cidades e diagramas)") + [None]
-                + grupo("Novo diagrama", "Salvar", "Salvar como copia",
+        return (grupo("Início (cidades e diagramas)") + [None]
+                + grupo("Novo diagrama", "Salvar", "Salvar como cópia",
                         "Importar diagrama de arquivo") + [None]
-                + grupo("Exportar diagrama", "Relatorio PDF completo",
+                + grupo("Exportar diagrama", "Relatório PDF completo",
                         "Planilha para o Excel (CSV)") + [None]
-                + grupo("Localizacao do diagrama (mapa)", "Abrir no Google Maps",
+                + grupo("Localização do diagrama (mapa)", "Abrir no Google Maps",
                         "Abrir no Google Earth") + [None]
-                + grupo("Criar varios equipamentos", "Pendencias e capacidade") + [None]
+                + grupo("Criar vários equipamentos", "Pendências e capacidade") + [None]
                 + grupo("Como usar", "Autoteste", "Sair do WaspFiber"))
 
     # ---------------- aparencia ----------------
@@ -6230,7 +6310,7 @@ class App(tk.Tk):
         barra = tk.Frame(self, bg=t["ui_fundo"])
         barra.pack(fill="x", padx=14, pady=10)
         tk.Frame(self, bg=t["ui_borda"], height=1).pack(fill="x")
-        BotaoIcone(barra, t, "house", dica="Inicio: cidades e diagramas",
+        BotaoIcone(barra, t, "house", dica="Início: cidades e diagramas",
                    comando=self.mostrar_inicio).pack(side="left", padx=(0, 8))
         marca = tk.Label(barra, image=nix_ui.logo(32), bg=t["ui_fundo"])
         marca.pack(side="left")
@@ -6241,12 +6321,12 @@ class App(tk.Tk):
         self.lbl_alterado = tk.Label(barra, text="", bg=t["ui_fundo"], fg=t["ui_acento"],
                                      font=(self.fonte_ui, 10))
         self.lbl_alterado.pack(side="left", padx=(4, 0))
-        nix_ui.Tooltip(self.lbl_alterado, "Alteracoes nao salvas (Ctrl+S)", t)
+        nix_ui.Tooltip(self.lbl_alterado, "Alterações não salvas (Ctrl+S)", t)
         # B0.34: onde fica este diagrama (POP / caixa de emenda / CTO)
-        self.botao_local = BotaoIcone(barra, t, "map-pin", texto="Definir localizacao",
+        self.botao_local = BotaoIcone(barra, t, "map-pin", texto="Definir localização",
                                       comando=self.acao_local, variante="normal")
         self.botao_local.pack(side="left", padx=(14, 0))
-        self.dica_local = nix_ui.Tooltip(self.botao_local, "Localizacao do diagrama no mapa", t)
+        self.dica_local = nix_ui.Tooltip(self.botao_local, "Localização do diagrama no mapa", t)
 
         self.botao_menu = BotaoIcone(barra, t, "ellipsis", dica="Menu")
         self.botao_menu.pack(side="right")
@@ -6286,7 +6366,7 @@ class App(tk.Tk):
         self.lbl_qtd_eq.pack(side="left")
         BotaoIcone(topo, t, "plus", dica="Novo equipamento",
                    comando=self.acao_novo_equipamento).pack(side="right")
-        BotaoIcone(topo, t, "layers", dica="Criar varios",
+        BotaoIcone(topo, t, "layers", dica="Criar vários",
                    comando=self.acao_criar_lote).pack(side="right")
 
         # detalhe do equipamento selecionado (some quando nao ha selecao)
@@ -6355,7 +6435,7 @@ class App(tk.Tk):
         BotaoIcone(flutuante, t, "maximize-2", dica="Centralizar", variante="normal",
                    comando=lambda: self.atualizar_tudo(centralizar=True)).pack(side="left")
         self.botao_potencia = BotaoIcone(flutuante, t, "activity", variante="acento",
-                                         dica="Mostrar / ocultar a potencia (dBm)  (P)",
+                                         dica="Mostrar / ocultar a potência (dBm)  (P)",
                                          comando=self.acao_alternar_potencia)
         self.botao_potencia.pack(side="left")
         BotaoIcone(flutuante, t, "layout-grid", dica="Organizar layout", variante="normal",
@@ -6397,9 +6477,9 @@ class App(tk.Tk):
         self.det_titulo_portas.pack(side="left")
         self.det_botoes_modulo = tk.Frame(sub, bg=t["ui_fundo"])
         self.det_botoes_modulo.pack(side="right")
-        for nome, dica, cmd in (("trash-2", "Excluir o modulo escolhido", self.acao_remover_modulo),
-                                ("pencil", "Editar o modulo escolhido", self.acao_editar_modulo),
-                                ("plus", "Novo modulo", self.acao_novo_modulo)):
+        for nome, dica, cmd in (("trash-2", "Excluir o módulo escolhido", self.acao_remover_modulo),
+                                ("pencil", "Editar o módulo escolhido", self.acao_editar_modulo),
+                                ("plus", "Novo módulo", self.acao_novo_modulo)):
             BotaoIcone(self.det_botoes_modulo, t, nome, dica=dica,
                        comando=cmd).pack(side="right")
 
@@ -6524,7 +6604,7 @@ class App(tk.Tk):
         comandos = self._comandos()
         if not termo:
             por_nome = {c[1]: c for c in comandos}
-            return [(por_nome[n][0], n, por_nome[n][2], por_nome[n][3], "SUGESTOES")
+            return [(por_nome[n][0], n, por_nome[n][2], por_nome[n][3], "SUGESTÕES")
                     for n in self.PALETA_INICIAL if n in por_nome]
         palavras = termo.split()
         no_titulo, nas_extras = [], []
@@ -6649,7 +6729,7 @@ class App(tk.Tk):
         if self._nome_documento():
             titulo += " - " + self._nome_documento()
         if self.alteracoes_pendentes:
-            titulo += "  *(nao salvo)"
+            titulo += "  *(não salvo)"
         self.title(titulo)
 
     def _desenhar_canvas(self):
@@ -6665,7 +6745,23 @@ class App(tk.Tk):
         def px(x, y):
             return ((x + dx) * e, (y + dy) * e)
 
-        for it in self.cena.itens:
+        import tkinter.font as tkfont
+        familia = getattr(self, "fonte_ui", "Helvetica")
+        fontes = {}
+
+        def fonte_de(tam_cena, negrito):
+            tam = max(int(round(tam_cena * e)), 6)
+            chave = (tam, bool(negrito))
+            if chave not in fontes:
+                fontes[chave] = tkfont.Font(self, family=familia, size=tam,
+                                            weight="bold" if negrito else "normal")
+            return fontes[chave]
+
+        def medir(s, tam_cena, negrito):
+            f = fonte_de(tam_cena, negrito)
+            return f.measure(s) / e, f.metrics("linespace") / e
+
+        for it in expandir_itens(self.cena.itens, medir):
             tags = it["tags"]
             if it["t"] == "ret":
                 x0, y0 = px(it["x"], it["y"])
@@ -6684,10 +6780,8 @@ class App(tk.Tk):
                 if it["tam"] * e < 3.2:
                     continue   # zoom muito pequeno: nem desenha o texto
                 x, y = px(it["x"], it["y"])
-                tam = max(int(round(it["tam"] * e)), 6)
-                familia = getattr(self, "fonte_ui", "Helvetica")
-                fonte = (familia, tam, "bold") if it["bold"] else (familia, tam)
-                c.create_text(x, y, text=it["s"], font=fonte, fill=it["cor"],
+                c.create_text(x, y, text=it["s"], font=fonte_de(it["tam"], it["bold"]),
+                              fill=it["cor"],
                               anchor={"w": "w", "e": "e", "center": "center"}[it["anc"]],
                               tags=tags)
             elif it["t"] == "oval":
@@ -6874,8 +6968,9 @@ class App(tk.Tk):
         ocup = [self.rede.ocupacao(e) for e in self.rede.equipamentos.values()
                 if not e.is_cabo()]
         usadas, total_portas = sum(o[0] for o in ocup), sum(o[1] for o in ocup)
-        self.status.config(text="%d equipamentos   ·   %d fusoes   ·   %d/%d portas em uso"
-                           % (len(self.rede.equipamentos), len(self.rede.fusoes),
+        self.status.config(text="%s   ·   %s   ·   %d/%d portas em uso"
+                           % (quantos(len(self.rede.equipamentos), "equipamento"),
+                              quantos(len(self.rede.fusoes), "fusão", "fusões"),
                               usadas, total_portas))
         self._atualizar_cabecalho()
 
@@ -6909,7 +7004,7 @@ class App(tk.Tk):
                     "\nClique para ver no mapa" if local["lat"] is not None
                     else "\nSem coordenada - clique para marcar no mapa")
             else:
-                texto, dica = "Definir localizacao", "Localizacao do diagrama no mapa"
+                texto, dica = "Definir localização", "Localização do diagrama no mapa"
             self.botao_local.configure(text=texto)
             self.dica_local.texto = dica
         self.lbl_zoom.configure(text="%d%%" % round(self.escala * 100))
@@ -6934,7 +7029,7 @@ class App(tk.Tk):
                 text=espacado("FIBRAS" if eq.is_cabo() else "PORTAS"))
             self.det_botoes_modulo.pack_forget()
         else:
-            self.det_titulo_portas.configure(text=espacado("MODULOS"))
+            self.det_titulo_portas.configure(text=espacado("MÓDULOS"))
             if not self.det_botoes_modulo.winfo_ismapped():
                 self.det_botoes_modulo.pack(side="right")
         for mod in eq.modulos.values():
@@ -7005,7 +7100,7 @@ class App(tk.Tk):
         """Volta pra tela das cidades (pergunta antes se ha algo nao salvo)."""
         if self.tela_inicio.visivel():
             return
-        if not self._confirmar_descarte("Voltar ao inicio"):
+        if not self._confirmar_descarte("Voltar ao início"):
             return
         self.fechar_paleta()
         cidade = (self.documento or {}).get("cidade")
@@ -7050,8 +7145,8 @@ class App(tk.Tk):
             # o que ficou neste PC sem chegar no servidor vale mais: abre ele
             self._carregar_documento(cidade, diagrama_id, guardado["conteudo"],
                                      guardado["versao_base"], nao_enviado=True)
-            self.status.config(text="Este diagrama tem alteracoes deste computador que ainda "
-                                    "nao chegaram no servidor (salve pra enviar).")
+            self.status.config(text="Este diagrama tem alterações deste computador que ainda "
+                                    "não chegaram no servidor (salve pra enviar).")
             return True
         if not self.conexao:
             messagebox.showwarning("Abrir diagrama", "Entre no servidor primeiro.")
@@ -7065,7 +7160,7 @@ class App(tk.Tk):
         try:
             self._carregar_documento(cidade, diagrama_id, dados["conteudo"], dados["versao"])
         except Exception as erro:
-            messagebox.showerror("Abrir diagrama", "O diagrama no servidor esta com defeito:\n%s"
+            messagebox.showerror("Abrir diagrama", "O diagrama no servidor está com defeito:\n%s"
                                  % erro)
             return False
         return True
@@ -7080,7 +7175,7 @@ class App(tk.Tk):
             if self._erro_servidor(erro, titulo):
                 return self._criar_no_servidor(cidade, nome, rede, titulo)
             if erro.sem_conexao:
-                messagebox.showwarning(titulo, "Sem conexao com o servidor: o diagrama novo so "
+                messagebox.showwarning(titulo, "Sem conexão com o servidor: o diagrama novo só "
                                                "pode ser criado com o servidor no ar.")
             return None
 
@@ -7107,8 +7202,8 @@ class App(tk.Tk):
         caminho = filedialog.askopenfilename(
             title="Importar diagrama para %s" % cidade["titulo"],
             filetypes=[("Rede WaspFiber (*%s)" % EXTENSAO, "*%s" % EXTENSAO),
-                       ("Rede da versao Nix (*%s)" % EXTENSAO_NIX, "*%s" % EXTENSAO_NIX),
-                       ("Arquivos da versao FTTX (*.json)", "*.json"),
+                       ("Rede da versão Nix (*%s)" % EXTENSAO_NIX, "*%s" % EXTENSAO_NIX),
+                       ("Arquivos da versão FTTX (*.json)", "*.json"),
                        ("Todos (*.*)", "*.*")])
         if not caminho:
             return None
@@ -7169,7 +7264,7 @@ class App(tk.Tk):
                                  cidade["titulo"])
                 self.alteracoes_pendentes = False
                 apagar_autosave()
-                self.status.config(text="Sem conexao com o servidor: guardado neste computador "
+                self.status.config(text="Sem conexão com o servidor: guardado neste computador "
                                         "e enviado assim que o servidor voltar.")
                 self.atualizar_tudo()
                 return True
@@ -7178,9 +7273,9 @@ class App(tk.Tk):
                 quando = erro.extra.get("alterado_em") or ""
                 resposta = messagebox.askyesnocancel(
                     "Outra pessoa salvou este diagrama",
-                    "%s salvou este diagrama no servidor%s, depois que voce abriu.\n\n"
-                    "Sim = salvar a sua versao por cima (a dela fica no historico do servidor)\n"
-                    "Nao = salvar a sua como uma COPIA\n"
+                    "%s salvou este diagrama no servidor%s, depois que você abriu.\n\n"
+                    "Sim = salvar a sua versão por cima (a dela fica no histórico do servidor)\n"
+                    "Não = salvar a sua como uma CÓPIA\n"
                     "Cancelar = voltar sem salvar" % (quem, (" em " + quando) if quando else ""))
                 if resposta is None:
                     return False
@@ -7199,21 +7294,21 @@ class App(tk.Tk):
         return True
 
     def acao_salvar_como(self):
-        """Salva uma COPIA no servidor, com outro nome, na mesma cidade."""
+        """Salva uma CÓPIA no servidor, com outro nome, na mesma cidade."""
         cidade = self._cidade_em_uso()
         if not cidade or not self.conexao:
             messagebox.showinfo("Salvar", "Escolha a cidade na tela inicial (casinha) e crie o "
-                                          "diagrama por la: tudo fica no servidor.")
+                                          "diagrama por lá: tudo fica no servidor.")
             return False
         atual = self.rede.local.get("nome") or "Diagrama"
-        nome = perguntar_texto("Salvar como copia", "Nome da copia (fica em %s, no servidor):"
+        nome = perguntar_texto("Salvar como cópia", "Nome da cópia (fica em %s, no servidor):"
                                % cidade["titulo"], self,
                                initialvalue=(atual + " (copia)") if self.documento else atual)
         if not nome or not nome.strip():
             return False
         nome = nome.strip()
         self.rede.local["nome"] = nome
-        criado = self._criar_no_servidor(cidade, nome, self.rede, "Salvar como copia")
+        criado = self._criar_no_servidor(cidade, nome, self.rede, "Salvar como cópia")
         if not criado:
             return False
         self.documento = {"cidade": cidade, "id": criado["id"], "versao": criado["versao"]}
@@ -7247,12 +7342,13 @@ class App(tk.Tk):
                     doc["versao"] = item["versao"]
             partes = []
             if resultado["enviados"]:
-                partes.append("%d enviado(s) pro servidor" % len(resultado["enviados"]))
+                partes.append("%s pro servidor" % quantos(len(resultado["enviados"]), "enviado"))
             if resultado["copias"]:
-                partes.append("%d virou(aram) copia porque alguem salvou antes: %s"
-                              % (len(resultado["copias"]), ", ".join(resultado["copias"])))
+                partes.append("%s cópia porque alguém salvou antes: %s"
+                              % (quantos(len(resultado["copias"]), "virou", "viraram"),
+                                 ", ".join(resultado["copias"])))
             if resultado["falhou"] and avisar:
-                partes.append("o servidor ainda nao respondeu")
+                partes.append("o servidor ainda não respondeu")
             if partes:
                 self.status.config(text="Diagramas guardados neste PC: " + "; ".join(partes) + ".")
             if self.tela_inicio.visivel() and (resultado["enviados"] or resultado["copias"]):
@@ -7286,9 +7382,9 @@ class App(tk.Tk):
         dialogo = DialogFormato(self, [
             ("pdf", "PDF - tema da tela (%s)" % TEMA["nome"]),
             ("pdf_claro", "PDF - fundo claro, pra imprimir"),
-            ("svg", "SVG - tema da tela (abre no navegador, da pra editar)"),
+            ("svg", "SVG - tema da tela (abre no navegador, dá pra editar)"),
             ("svg_claro", "SVG - fundo claro"),
-            ("ps", "PS / PostScript (impressao direta)")])
+            ("ps", "PS / PostScript (impressão direta)")])
         fmt = dialogo.resultado
         if not fmt:
             return
@@ -7325,11 +7421,11 @@ class App(tk.Tk):
         escolha = DialogFormato(self, [
             ("claro", "Fundo claro - pra imprimir (recomendado)"),
             ("tema", "Tema da tela (%s)" % TEMA["nome"])],
-            titulo="Relatorio PDF")
+            titulo="Relatório PDF")
         if not escolha.resultado:
             return
         tema_saida = TEMA_LINHO if escolha.resultado == "claro" else TEMA
-        caminho = filedialog.asksaveasfilename(title="Exportar relatorio",
+        caminho = filedialog.asksaveasfilename(title="Exportar relatório",
                                                defaultextension=".pdf",
                                                initialfile="waspfiber-relatorio.pdf",
                                                filetypes=[("PDF (*.pdf)", "*.pdf")])
@@ -7342,17 +7438,17 @@ class App(tk.Tk):
                                                           potencias=self._potencias()),
                                    caminho, tema=tema_saida)
         except Exception as erro:
-            messagebox.showerror("Erro ao gerar o relatorio", str(erro))
+            messagebox.showerror("Erro ao gerar o relatório", str(erro))
             return
-        messagebox.showinfo("Relatorio gerado",
+        messagebox.showinfo("Relatório gerado",
                             "Salvo em:\n%s\n\nTem o diagrama, a tabela porta a porta, "
-                            "as pendencias e a capacidade." % caminho)
+                            "as pendências e a capacidade." % caminho)
 
     def acao_relatorio_csv(self, tipo=None):
         if tipo is None:
             dialogo = DialogFormato(
-                self, [("portas", "Portas e fusoes (tabela completa)"),
-                       ("pendencias", "Pendencias (o que merece atencao)"),
+                self, [("portas", "Portas e fusões (tabela completa)"),
+                       ("pendencias", "Pendências (o que merece atenção)"),
                        ("capacidade", "Capacidade (portas livres por equipamento)")],
                 titulo="Exportar para Excel")
             tipo = dialogo.resultado
@@ -7385,40 +7481,40 @@ class App(tk.Tk):
         messagebox.showinfo("Como usar", (
             "Ctrl+K abre a PALETA: digite o que quer fazer (\"rastrear\", \"exportar\", "
             "\"novo\") ou o que procura na rede (cliente, equipamento, porta) e "
-            "aperte Enter. Tudo o que o programa faz esta ali.\n\n"
-            "O botao ... no canto de cima tem o menu (abrir, salvar, exportar).\n\n"
-            "INICIO (casinha no topo): as CIDADES e os DIAGRAMAS de cada uma. Cada "
-            "cidade e uma pasta; cada POP, CEO ou CTO e um diagrama dentro "
+            "aperte Enter. Tudo o que o programa faz está ali.\n\n"
+            "O botão ... no canto de cima tem o menu (abrir, salvar, exportar).\n\n"
+            "INÍCIO (casinha no topo): as CIDADES e os DIAGRAMAS de cada uma. Cada "
+            "cidade é uma pasta; cada POP, CEO ou CTO é um diagrama dentro "
             "dela. Use uma pasta compartilhada no servidor pra equipe toda.\n\n"
             "1. Na tela inicial (casinha), escolha a cidade e abra ou crie o diagrama "
             "do POP, da CEO ou da CTO.\n\n"
             "2. O + da barra lateral cadastra um equipamento (DIO, CABO, acomodador, "
-            "OLT, switch, RB); o icone ao lado cria "
-            "varios de uma vez (DIO-01 ... DIO-24).\n\n"
-            "3. Clique num cartao pra escolher o equipamento: embaixo aparecem as "
-            "acoes (editar, duplicar, inverter, rastrear, excluir) e a lista de "
-            "modulos e portas. Duplo clique numa porta abre GBIC e fusoes.\n\n"
+            "OLT, switch, RB); o ícone ao lado cria "
+            "vários de uma vez (DIO-01 ... DIO-24).\n\n"
+            "3. Clique num cartão pra escolher o equipamento: embaixo aparecem as "
+            "ações (editar, duplicar, inverter, rastrear, excluir) e a lista de "
+            "módulos e portas. Duplo clique numa porta abre GBIC e fusões.\n\n"
             "4. No diagrama, clique numa porta e depois em outra para fundir. "
-            "O DIO tem traseira (fusao da fibra do cabo) e frente (cordao). "
-            "Pra fundir varias de uma vez: clique na primeira, Shift+clique na ultima "
+            "O DIO tem traseira (fusão da fibra do cabo) e frente (cordão). "
+            "Pra fundir várias de uma vez: clique na primeira, Shift+clique na última "
             "e depois clique na primeira porta de destino.\n\n"
-            "Botao direito no equipamento: inverter lado (tecla I), girar, editar, "
-            "duplicar, excluir. Botao direito numa porta da OLT: potencia de saida - o "
+            "Botão direito no equipamento: inverter lado (tecla I), girar, editar, "
+            "duplicar, excluir. Botão direito numa porta da OLT: potência de saída - o "
             "caminho do sinal aparece marcado em dBm (tecla P liga/desliga).\n\n"
             "Duplo clique numa porta da lista lateral troca o conector (SC/LC), o "
-            "polimento (APC verde / UPC azul) e simplex/duplex (duplex e sempre LC).\n\n"
-            "5. RASTREAR (Ctrl+F): por onde o sinal passa, perda em dB e potencia "
+            "polimento (APC verde / UPC azul) e simplex/duplex (duplex é sempre LC).\n\n"
+            "5. RASTREAR (Ctrl+F): por onde o sinal passa, perda em dB e potência "
             "em cada ponta. Esc tira o destaque.\n\n"
-            "6. PENDENCIAS (F5): splitter sem entrada, duplex pela metade, nomes "
-            "repetidos - e quantas portas ainda estao livres.\n\n"
-            "7. LOCALIZACAO: o botao com o pino, no topo, diz de qual local e o "
+            "6. PENDÊNCIAS (F5): splitter sem entrada, duplex pela metade, nomes "
+            "repetidos - e quantas portas ainda estão livres.\n\n"
+            "7. LOCALIZAÇÃO: o botão com o pino, no topo, diz de qual local é o "
             "diagrama (POP, CEO ou CTO). Clique no mapa pra marcar, ou "
             "cole a coordenada / o link do Google Maps. Dali abre no Google Maps "
             "e no Google Earth.\n\n"
-            "Arraste o equipamento por qualquer parte pra move-lo; o botao de girar "
+            "Arraste o equipamento por qualquer parte pra movê-lo; o botão de girar "
             "deita/levanta o DIO. Roda do mouse = zoom; arrastar no vazio = mover a vista. "
             "Ctrl+Z desfaz, Ctrl+S salva. Se fechar no meio do trabalho, o programa "
-            "oferece recuperar na proxima abertura."))
+            "oferece recuperar na próxima abertura."))
 
     # ---------------- localizacao (B0.34) ----------------
     def acao_local(self):
@@ -7429,13 +7525,13 @@ class App(tk.Tk):
         self.rede.definir_local(dialogo.resultado)
         self._marcar_alterado()
         self.atualizar_tudo()
-        self.status.config(text="Localizacao do diagrama: %s"
+        self.status.config(text="Localização do diagrama: %s"
                            % (mapa.resumo_local(self.rede.local) or "removida"))
 
     def _abrir_no_google(self, gerar_link, nome):
         local = self.rede.local
         if local.get("lat") is None:
-            if messagebox.askyesno(nome, "Este diagrama ainda nao tem coordenada.\n\n"
+            if messagebox.askyesno(nome, "Este diagrama ainda não tem coordenada.\n\n"
                                          "Marcar o local no mapa agora?"):
                 self.acao_local()
             if self.rede.local.get("lat") is None:
@@ -7473,8 +7569,8 @@ class App(tk.Tk):
             return True
         return messagebox.askyesno(
             "Nome repetido",
-            "Ja existe um equipamento chamado '%s' (%s).\n\nNomes iguais ficam "
-            "dificeis de distinguir no relatorio e no diagrama.\n\nContinuar assim?"
+            "Já existe um equipamento chamado '%s' (%s).\n\nNomes iguais ficam "
+            "difíceis de distinguir no relatório e no diagrama.\n\nContinuar assim?"
             % (iguais[0].nome, iguais[0].id))
 
     def acao_novo_equipamento(self):
@@ -7493,7 +7589,7 @@ class App(tk.Tk):
                     eq.add_splitter(tipo_split)
         except ValueError as erro:
             self._historico.pop()
-            messagebox.showerror("Nao foi possivel criar", str(erro))
+            messagebox.showerror("Não foi possível criar", str(erro))
             return
         self._marcar_alterado()
         self.atualizar_tudo(centralizar=True)
@@ -7513,12 +7609,13 @@ class App(tk.Tk):
                 dados["qtd_modulos"])
         except ValueError as erro:
             self._historico.pop()
-            messagebox.showerror("Nao foi possivel criar", str(erro))
+            messagebox.showerror("Não foi possível criar", str(erro))
             return
         self._marcar_alterado()
         self.atualizar_tudo(centralizar=True)
-        self.status.config(text="%d equipamento(s) criado(s): %s ... %s"
-                           % (len(criados), criados[0].nome, criados[-1].nome))
+        self.status.config(text="%s: %s ... %s"
+                           % (quantos(len(criados), "equipamento criado", "equipamentos criados"),
+                              criados[0].nome, criados[-1].nome))
 
     def acao_duplicar_equipamento(self):
         """Repete o equipamento selecionado com os mesmos modulos (v2.2)."""
@@ -7528,7 +7625,7 @@ class App(tk.Tk):
             return
         sugestao = proximo_nome(eq.nome, [e.nome for e in self.rede.equipamentos.values()])
         nome = perguntar_texto("Duplicar equipamento",
-                                      "Nome da copia de '%s':" % eq.nome,
+                                      "Nome da cópia de '%s':" % eq.nome,
                                       initialvalue=sugestao, parent=self)
         if not nome:
             return
@@ -7537,13 +7634,14 @@ class App(tk.Tk):
             copia = self.rede.duplicar_equipamento(eq.id, nome.strip())
         except ValueError as erro:
             self._historico.pop()
-            messagebox.showerror("Nao foi possivel duplicar", str(erro))
+            messagebox.showerror("Não foi possível duplicar", str(erro))
             return
         self._marcar_alterado()
         self.atualizar_tudo()
         self._selecionar_equipamento(copia.id)
-        self.status.config(text="'%s' duplicado como '%s' (%d modulo(s), sem fusoes)."
-                           % (eq.nome, copia.nome, len(copia.modulos)))
+        self.status.config(text="'%s' duplicado como '%s' (%s, sem fusões)."
+                           % (eq.nome, copia.nome,
+                              quantos(len(copia.modulos), "módulo", "módulos")))
 
     def acao_organizar(self):
         """Arruma as caixas em colunas, sem sobreposicao (v2.2)."""
@@ -7553,8 +7651,9 @@ class App(tk.Tk):
         movidos = self.rede.organizar_layout()
         self._marcar_alterado()
         self.atualizar_tudo(centralizar=True)
-        self.status.config(text="Layout organizado (%d caixa(s) movida(s)). "
-                                "Ctrl+Z volta como estava." % movidos)
+        self.status.config(text="Layout organizado (%s). "
+                                "Ctrl+Z volta como estava."
+                                % quantos(movidos, "caixa movida", "caixas movidas"))
 
     def acao_editar_equipamento(self):
         eq = self._eq_selecionado()
@@ -7573,7 +7672,7 @@ class App(tk.Tk):
             if getattr(dialogo, "conector_lote", None):
                 self.rede.definir_conector_em_lote(eq.id, "F", *dialogo.conector_lote)
         except ValueError as erro:
-            messagebox.showerror("Nao foi possivel editar", str(erro))
+            messagebox.showerror("Não foi possível editar", str(erro))
         self._marcar_alterado()
         self.atualizar_tudo()
 
@@ -7581,7 +7680,7 @@ class App(tk.Tk):
         eq = self._eq_selecionado()
         if eq is None:
             return
-        if messagebox.askyesno("Remover", "Remover '%s' e todas as fusoes dele?\n\n"
+        if messagebox.askyesno("Remover", "Remover '%s' e todas as fusões dele?\n\n"
                                "(da pra desfazer com Ctrl+Z)" % eq.nome):
             self._snapshot()
             self.rede.remover_equipamento(eq.id)
@@ -7596,23 +7695,23 @@ class App(tk.Tk):
         self.botao_potencia._sair()
         self.atualizar_tudo()
         if self.mostrar_potencia and not calcular_potencias(self._rede_para_sinal())["fontes"]:
-            self.status.config(text="Nenhuma porta de OLT tem potencia: clique com o botao "
-                                    "direito numa porta da OLT > Potencia de saida.")
+            self.status.config(text="Nenhuma porta de OLT tem potência: clique com o botão "
+                                    "direito numa porta da OLT > Potência de saída.")
         else:
-            self.status.config(text="Potencia no diagrama: %s."
+            self.status.config(text="Potência no diagrama: %s."
                                % ("ligada" if self.mostrar_potencia else "desligada"))
 
     def acao_potencia_porta(self, chave=None):
         """Pergunta a potencia de saida (dBm) de uma porta de OLT/ativo."""
         chave = chave or self._porta_para_rastrear()
         if chave is None or self.rede.equipamentos[chave[0]].tipo not in TIPOS_ATIVOS:
-            messagebox.showinfo("Potencia", "Escolha uma porta de OLT (clique na porta ou "
-                                            "use o botao direito em cima dela).")
+            messagebox.showinfo("Potência", "Escolha uma porta de OLT (clique na porta ou "
+                                            "use o botão direito em cima dela).")
             return
         atual = self.rede.potencia_da_porta(*chave)
         texto = perguntar_texto(
-            "Potencia de saida",
-            "%s\n\nPotencia de saida em dBm (ex.: 3, 5, 7 ou -1,5).\n"
+            "Potência de saída",
+            "%s\n\nPotência de saída em dBm (ex.: 3, 5, 7 ou -1,5).\n"
             "Deixe vazio pra tirar." % self.rede.nome_porta(*chave),
             parent=self, initialvalue="" if atual is None else ("%g" % atual).replace(".", ","))
         if texto is None:
@@ -7621,14 +7720,14 @@ class App(tk.Tk):
         try:
             valor = float(texto) if texto else None
         except ValueError:
-            messagebox.showerror("Potencia invalida", "Digite so o numero em dBm, ex.: 5 ou -1,5.")
+            messagebox.showerror("Potência inválida", "Digite só o número em dBm, ex.: 5 ou -1,5.")
             return
         self._snapshot()
         try:
             self.rede.definir_potencia(*chave, valor)
         except ValueError as erro:
             self._historico.pop()
-            messagebox.showerror("Potencia invalida", str(erro))
+            messagebox.showerror("Potência inválida", str(erro))
             return
         self._limpar_selecao()
         self._marcar_alterado()
@@ -7637,7 +7736,7 @@ class App(tk.Tk):
         self.atualizar_tudo()
         self.status.config(text="%s: %s" % (self.rede.nome_porta(*chave),
                                             formatar_dbm(valor) if valor is not None
-                                            else "sem potencia"))
+                                            else "sem potência"))
 
     def acao_girar_dio(self):
         eq = self._eq_selecionado()
@@ -7649,7 +7748,7 @@ class App(tk.Tk):
         self._marcar_alterado()
         self.atualizar_tudo()
         self.ir_para({"eq_id": eq.id, "chave": None})
-        self.status.config(text="%s agora esta na %s. Se encostou em outra caixa, use "
+        self.status.config(text="%s agora está na %s. Se encostou em outra caixa, use "
                                 "Organizar." % (eq.nome, nova))
 
     def acao_inverter_lado(self):
@@ -7667,7 +7766,7 @@ class App(tk.Tk):
             messagebox.showinfo("Selecione", "Escolha o equipamento na barra lateral.")
             return
         if eq.tem_lados():
-            messagebox.showinfo(eq.tipo, "%s nao tem modulos. Use Editar para mudar a "
+            messagebox.showinfo(eq.tipo, "%s não tem módulos. Use Editar para mudar a "
                                          "quantidade de %s."
                                 % (eq.tipo, "fibras" if eq.is_cabo() else "portas"))
             return
@@ -7685,7 +7784,7 @@ class App(tk.Tk):
                 eq.add_grupamento(tipo, qtd, nome)
         except ValueError as erro:
             self._historico.pop()
-            messagebox.showerror("Nao foi possivel adicionar", str(erro))
+            messagebox.showerror("Não foi possível adicionar", str(erro))
             return
         self._marcar_alterado()
         self.atualizar_tudo()
@@ -7693,11 +7792,11 @@ class App(tk.Tk):
     def acao_editar_modulo(self):
         item = self._item_arvore()
         if item and item[0] == "modulo" and self.rede.equipamentos[item[1]].tem_lados():
-            messagebox.showinfo("Lados", "Os dois lados de um DIO/cabo sao fixos. "
+            messagebox.showinfo("Lados", "Os dois lados de um DIO/cabo são fixos. "
                                          "Para mudar a quantidade, edite o equipamento.")
             return
         if item is None or item[0] != "modulo":
-            messagebox.showinfo("Selecione", "Escolha um modulo na lista da barra lateral.")
+            messagebox.showinfo("Selecione", "Escolha um módulo na lista da barra lateral.")
             return
         _, eq_id, mod_id, _ = item
         eq = self.rede.equipamentos[eq_id]
@@ -7710,22 +7809,22 @@ class App(tk.Tk):
             if getattr(dialogo, "conector_lote", None):
                 self.rede.definir_conector_em_lote(eq_id, mod_id, *dialogo.conector_lote)
         except ValueError as erro:
-            messagebox.showerror("Nao foi possivel editar", str(erro))
+            messagebox.showerror("Não foi possível editar", str(erro))
         self._marcar_alterado()
         self.atualizar_tudo()
 
     def acao_remover_modulo(self):
         item = self._item_arvore()
         if item and item[0] == "modulo" and self.rede.equipamentos[item[1]].tem_lados():
-            messagebox.showinfo("Lados", "Os dois lados de um DIO/cabo sao fixos. "
+            messagebox.showinfo("Lados", "Os dois lados de um DIO/cabo são fixos. "
                                          "Para mudar a quantidade, edite o equipamento.")
             return
         if item is None or item[0] != "modulo":
-            messagebox.showinfo("Selecione", "Escolha um modulo na lista da barra lateral.")
+            messagebox.showinfo("Selecione", "Escolha um módulo na lista da barra lateral.")
             return
         _, eq_id, mod_id, _ = item
         nome = self.rede.equipamentos[eq_id].modulos[mod_id].nome
-        if messagebox.askyesno("Remover modulo", "Remover '%s' e as fusoes dele?\n\n"
+        if messagebox.askyesno("Remover módulo", "Remover '%s' e as fusões dele?\n\n"
                                "(da pra desfazer com Ctrl+Z)" % nome):
             self._snapshot()
             self.rede.remover_modulo(eq_id, mod_id)
@@ -7774,7 +7873,7 @@ class App(tk.Tk):
                           em(self.acao_girar_dio)))
         itens.append(("pencil", "Editar", "", em(self.acao_editar_equipamento)))
         if not eq.tem_lados():
-            itens.append(("box", "Novo modulo", "", em(self.acao_novo_modulo)))
+            itens.append(("box", "Novo módulo", "", em(self.acao_novo_modulo)))
         itens.append(("copy", "Duplicar", "Ctrl+D", em(self.acao_duplicar_equipamento)))
         if eq.is_cabo():
             if eq.enlace:
@@ -7786,7 +7885,7 @@ class App(tk.Tk):
             else:
                 itens.append(("cable", "Ligar a outro local...", "", lambda: self.acao_ligar_cabo(eq_id)))
         if eq.tipo == "OLT":
-            itens.append(("activity", "Potencia em todas as portas PON...", "",
+            itens.append(("activity", "Potência em todas as portas PON...", "",
                           lambda: self.acao_potencia_olt(eq_id)))
         itens += [None, ("trash-2", "Excluir", "", em(self.acao_remover_equipamento))]
         return itens
@@ -7801,16 +7900,16 @@ class App(tk.Tk):
 
     def _menu_porta(self, evento, chave):
         eq = self.rede.equipamentos[chave[0]]
-        itens = [("pencil", "Editar porta (conector, duplex, fusoes)", "",
+        itens = [("pencil", "Editar porta (conector, duplex, fusões)", "",
                   lambda: self.abrir_porta(chave))]
         if eq.tipo in TIPOS_ATIVOS:
             atual = self.rede.potencia_da_porta(*chave)
-            itens.append(("activity", "Potencia de saida%s..." % (
+            itens.append(("activity", "Potência de saída%s..." % (
                 "  (%s)" % formatar_dbm(atual) if atual is not None else ""), "",
                 lambda: self.acao_potencia_porta(chave)))
         itens.append(("route", "Rastrear a partir daqui", "", lambda: self._rastrear_chave(chave)))
         if self.rede.fusoes_na_porta(*chave):
-            itens.append(("x", "Remover a(s) fusao(oes) desta porta", "",
+            itens.append(("x", "Remover as fusões desta porta", "",
                           lambda: self._remover_fusoes_da_porta(chave)))
         itens += [None] + self._itens_menu_equipamento(chave[0])
         self._selecionar_equipamento(chave[0])
@@ -7827,20 +7926,22 @@ class App(tk.Tk):
         self.destaque = set()
         self._marcar_alterado()
         self.atualizar_tudo()
-        self.status.config(text="%d fusao(oes) removida(s) de %s. Ctrl+Z desfaz."
-                           % (len(fusoes), self.rede.nome_porta(*chave)))
+        self.status.config(text="%s de %s. Ctrl+Z desfaz."
+                           % (quantos(len(fusoes), "fusão removida", "fusões removidas"),
+                              self.rede.nome_porta(*chave)))
 
     def acao_potencia_olt(self, eq_id):
         """Mesma potencia em todas as portas das placas GPON da OLT."""
         eq = self.rede.equipamentos[eq_id]
         placas = [m for m in eq.modulos.values() if m.tipo.startswith("GPON")]
         if not placas:
-            messagebox.showinfo("Potencia", "Esta OLT nao tem placa GPON.")
+            messagebox.showinfo("Potência", "Esta OLT não tem placa GPON.")
             return
         texto = perguntar_texto(
-            "Potencia nas portas PON",
-            "%s - %d placa(s) GPON.\n\nPotencia de saida em dBm pra TODAS as portas PON "
-            "(ex.: 3, 5, 7).\nDeixe vazio pra tirar." % (eq.nome, len(placas)), parent=self)
+            "Potência nas portas PON",
+            "%s - %s.\n\nPotência de saída em dBm pra TODAS as portas PON "
+            "(ex.: 3, 5, 7).\nDeixe vazio pra tirar."
+            % (eq.nome, quantos(len(placas), "placa GPON", "placas GPON")), parent=self)
         if texto is None:
             return
         texto = texto.strip().replace(",", ".").replace("+", "").replace("dBm", "").strip()
@@ -7849,7 +7950,7 @@ class App(tk.Tk):
             if valor is not None and not -40.0 <= valor <= 30.0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Potencia invalida", "Digite so o numero em dBm (-40 a +30).")
+            messagebox.showerror("Potência inválida", "Digite só o número em dBm (-40 a +30).")
             return
         self._snapshot()
         for placa in placas:
@@ -7977,11 +8078,11 @@ class App(tk.Tk):
             self._erro_servidor(erro, "Ligar a outro local")
             return
         if not itens:
-            messagebox.showinfo("Ligar a outro local", "Nao ha outro local nesta cidade.")
+            messagebox.showinfo("Ligar a outro local", "Não há outro local nesta cidade.")
             return
         d = DialogEscolherLista(self, "Ligar a outro local", "%s vai para qual local?" % eq.nome,
                                 [(i["id"], "%-4s %s%s" % (i.get("tipo") or "", i["titulo"],
-                                                          "" if i.get("lat") is not None else "   (sem localizacao)"))
+                                                          "" if i.get("lat") is not None else "   (sem localização)"))
                                  for i in itens])
         if not d.resultado:
             return
@@ -7995,9 +8096,9 @@ class App(tk.Tk):
         cands = [e for e in outra.equipamentos.values()
                  if e.is_cabo() and e.num_portas == eq.num_portas and not e.enlace]
         opcoes = [(e.id, "E este: %s" % e.nome) for e in cands] + \
-                 [("__novo__", "Criar o cabo la (%d fibras)" % eq.num_portas)]
+                 [("__novo__", "Criar o cabo lá (%d fibras)" % eq.num_portas)]
         d2 = DialogEscolherLista(self, "Cabo em %s" % destino["titulo"],
-                                 "E o mesmo cabo de %d fibras. Ja existe la?" % eq.num_portas, opcoes)
+                                 "E o mesmo cabo de %d fibras. Já existe lá?" % eq.num_portas, opcoes)
         if not d2.resultado:
             return
         self._tracar_e_ligar(eq, destino, dados, outra,
@@ -8006,8 +8107,8 @@ class App(tk.Tk):
     def _tracar_e_ligar(self, eq, destino, dados, outra, cabo_la, inicial):
         aqui, la = self.rede.local, outra.local
         if aqui.get("lat") is None or la.get("lat") is None:
-            messagebox.showwarning("Falta a localizacao",
-                                   "Marque no mapa a localizacao de %s antes de tracar o cabo."
+            messagebox.showwarning("Falta a localização",
+                                   "Marque no mapa a localização de %s antes de traçar o cabo."
                                    % ((aqui.get("nome") or "este local") if aqui.get("lat") is None
                                       else destino.get("titulo")))
             return
@@ -8033,7 +8134,7 @@ class App(tk.Tk):
             self.conexao.salvar(cid, destino["id"], outra.to_dict(), dados["versao"])
         except nuvem.ErroServidor as erro:
             if erro.status == 409:
-                messagebox.showwarning("Ligar a outro local", "Alguem acabou de salvar %s. Tente de novo."
+                messagebox.showwarning("Ligar a outro local", "Alguém acabou de salvar %s. Tente de novo."
                                        % destino.get("titulo"))
             else:
                 self._erro_servidor(erro, "Ligar a outro local")
@@ -8067,8 +8168,8 @@ class App(tk.Tk):
         if not eq.enlace or not self._pode_ligar("Desligar o cabo"):
             return
         titulo = eq.enlace.get("titulo") or eq.enlace.get("diagrama")
-        if not messagebox.askyesno("Desligar o cabo", "Desligar %s de %s?\n\nA rota no mapa e a ligacao "
-                                   "saem; as fusoes de cada local continuam." % (eq.nome, titulo)):
+        if not messagebox.askyesno("Desligar o cabo", "Desligar %s de %s?\n\nA rota no mapa e a ligação "
+                                   "saem; as fusões de cada local continuam." % (eq.nome, titulo)):
             return
         cid = self.documento["cidade"]["id"]
         try:
@@ -8097,9 +8198,9 @@ class App(tk.Tk):
     def _aplicar_destaque(self, fusoes):
         self.destaque = set(fusoes or ())
         self.atualizar_tudo()
-        self.status.config(text="Caminho destacado: %d fusao(oes). "
+        self.status.config(text="Caminho destacado: %s. "
                                 "Esc tira o destaque."
-                           % len(self.destaque))
+                           % quantos(len(self.destaque), "fusão", "fusões"))
 
     def acao_limpar_destaque(self):
         self.destaque = set()
@@ -8131,7 +8232,7 @@ class App(tk.Tk):
                                   for f in fusoes)
                 if messagebox.askyesno(
                         "Porta cheia",
-                        "%s\n\nJa conectada a: %s\n\nRemover a(s) fusao(oes) desta "
+                        "%s\n\nJá conectada a: %s\n\nRemover as fusões desta "
                         "porta?  (da pra desfazer com Ctrl+Z)"
                         % (self.rede.nome_porta(*chave), nomes)):
                     self._snapshot()
@@ -8159,8 +8260,8 @@ class App(tk.Tk):
         if origem == chave:
             self._limpar_selecao()
             return "break"
-        rotulo = perguntar_texto("Rotulo da fusao",
-                                        "Rotulo (opcional, ex.: TX, RX, Cliente 12):",
+        rotulo = perguntar_texto("Rótulo da fusão",
+                                        "Rótulo (opcional, ex.: TX, RX, Cliente 12):",
                                         parent=self)
         if rotulo is None:
             self._limpar_selecao()
@@ -8172,7 +8273,7 @@ class App(tk.Tk):
             self._marcar_alterado()
         except ValueError as erro:
             self._historico.pop()
-            messagebox.showerror("Nao foi possivel conectar", str(erro))
+            messagebox.showerror("Não foi possível conectar", str(erro))
         self._limpar_selecao()
         return "break"
 
@@ -8208,20 +8309,20 @@ class App(tk.Tk):
         eq = self.rede.equipamentos[destino[0]]
         numeros = [n for n in sorted(eq.modulos[destino[1]].portas) if n >= destino[2]]
         if len(numeros) < len(self.selecao_lote):
-            raise ValueError("A partir de %s so existem %d porta(s); foram marcadas %d."
-                             % (self.rede.nome_porta(*destino), len(numeros),
+            raise ValueError("A partir de %s só existem %s; foram marcadas %d."
+                             % (self.rede.nome_porta(*destino), quantos(len(numeros), "porta"),
                                 len(self.selecao_lote)))
         pares = [(o, (destino[0], destino[1], n))
                  for o, n in zip(self.selecao_lote, numeros)]
         ocupadas = []
         for o, d in pares:
             if o == d or d in self.selecao_lote:
-                raise ValueError("O destino se sobrepoe as portas marcadas.")
+                raise ValueError("O destino se sobrepõe às portas marcadas.")
             for ponta in (o, d):
                 if len(self.rede.fusoes_na_porta(*ponta)) >= self.rede.limite_porta(*ponta):
                     ocupadas.append(self.rede.nome_porta(*ponta))
         if ocupadas:
-            raise ValueError("Ja estao ocupadas:\n- " + "\n- ".join(ocupadas[:12])
+            raise ValueError("Já estão ocupadas:\n- " + "\n- ".join(ocupadas[:12])
                              + ("\n... e mais %d" % (len(ocupadas) - 12)
                                 if len(ocupadas) > 12 else ""))
         return pares
@@ -8230,12 +8331,12 @@ class App(tk.Tk):
         try:
             pares = self._plano_lote(destino)
         except ValueError as erro:
-            messagebox.showerror("Nao da pra fundir em lote", str(erro))
+            messagebox.showerror("Não dá pra fundir em lote", str(erro))
             return
         primeiro, ultimo = pares[0][1], pares[-1][1]
         rotulo = perguntar_texto(
             "Fundir %d fibras" % len(pares),
-            "%d fusoes: %s ... ate %s.\n\nRotulo (opcional). Use # pra numerar:\n"
+            "%d fusões: %s ... até %s.\n\nRótulo (opcional). Use # pra numerar:\n"
             "'Cliente #' vira Cliente 1, Cliente 2..." % (
                 len(pares), self.rede.nome_porta(*primeiro), self.rede.nome_porta(*ultimo)),
             parent=self)
@@ -8253,12 +8354,12 @@ class App(tk.Tk):
             # tudo ou nada: volta como estava
             self.rede = Rede.from_dict(json.loads(estado))
             self._historico.pop()
-            messagebox.showerror("Nao foi possivel fundir em lote", str(erro))
+            messagebox.showerror("Não foi possível fundir em lote", str(erro))
             self._limpar_selecao()
             return
         self._marcar_alterado()
         self._limpar_selecao()
-        self.status.config(text="%d fusoes criadas de uma vez (%s ... %s). Ctrl+Z desfaz todas."
+        self.status.config(text="%d fusões criadas de uma vez (%s ... %s). Ctrl+Z desfaz todas."
                            % (len(pares), self.rede.rotulo_porta(*pares[0][0]),
                               self.rede.rotulo_porta(*pares[-1][0])))
 
@@ -8381,10 +8482,10 @@ def autoteste(caminho_saida=None):
     ok = True
     try:
         rede = rede_exemplo()
-        linhas.append("rede de exemplo: %d equipamentos, %d fusoes"
+        linhas.append("rede de exemplo: %d equipamentos, %d fusões"
                       % (len(rede.equipamentos), len(rede.fusoes)))
         cena = montar_cena(rede)
-        linhas.append("diagrama: %d primitivas, %d portas, area %.0fx%.0f"
+        linhas.append("diagrama: %d primitivas, %d portas, área %.0fx%.0f"
                       % (len(cena.itens), len(cena.portas), cena.largura, cena.altura))
         pasta = tempfile.mkdtemp(prefix="waspfiber_teste_")
         # (nome, funcao, tamanho minimo aceitavel) - a rede de exemplo nao tem
@@ -8406,15 +8507,15 @@ def autoteste(caminho_saida=None):
                           % (nome, tamanho, "ok" if tamanho >= minimo else "SUSPEITO"))
             ok = ok and tamanho >= minimo
         recarregada = Rede.carregar(os.path.join(pasta, "rede.wasp.json"))
-        linhas.append("reabrir json: %d equipamentos, %d fusoes"
+        linhas.append("reabrir json: %d equipamentos, %d fusões"
                       % (len(recarregada.equipamentos), len(recarregada.fusoes)))
 
         # rastreio: da porta 5 da placa GPON o sinal passa pelo splitter 1x8
         arvore = rastrear_caminho(rede, ("OLT-01", "OLT-01-PLACA-01", 5), 5.0)
         pontas = pontas_finais(arvore)
         destacadas = fusoes_do_rastreio(arvore)
-        linhas.append("rastreio: %d ponta(s), %d fusao(oes) no caminho, pior perda %.2f dB"
-                      % (len(pontas), len(destacadas),
+        linhas.append("rastreio: %s, %s no caminho, pior perda %.2f dB"
+                      % (quantos(len(pontas), "ponta"), quantos(len(destacadas), "fusão", "fusões"),
                          max((p["perda_acum"] for p in pontas), default=0.0)))
         ok = ok and len(pontas) >= 2 and len(destacadas) >= 3
 
@@ -8428,7 +8529,7 @@ def autoteste(caminho_saida=None):
         # duplicar e criar em lote
         copia = rede.duplicar_equipamento("OLT-01")
         em_lote = rede.criar_em_lote("TESTE-##", TIPO_DIO, 3, 1, 12)
-        linhas.append("duplicar: '%s' com %d modulo(s) | lote: %s"
+        linhas.append("duplicar: '%s' com %d módulo(s) | lote: %s"
                       % (copia.nome, len(copia.modulos),
                          ", ".join(e.nome for e in em_lote)))
         ok = ok and len(copia.modulos) == 2 and len(em_lote) == 3
@@ -8444,7 +8545,7 @@ def autoteste(caminho_saida=None):
                 alt_a = layout_equipamento(a)["altura"]
                 if b.pos_y < a.pos_y + alt_a and a.pos_y < b.pos_y + layout_equipamento(b)["altura"]:
                     sobreposicao = True
-        linhas.append("organizar layout: %d caixas, sobreposicao=%s"
+        linhas.append("organizar layout: %d caixas, sobreposição=%s"
                       % (len(caixas), sobreposicao))
         ok = ok and not sobreposicao
 
@@ -8453,8 +8554,8 @@ def autoteste(caminho_saida=None):
         # e que aparecem equipamentos sem nenhuma fusao
         lista = pendencias(rede)
         tipos = sorted(set(p["tipo"] for p in lista))
-        linhas.append("pendencias: %d item(ns) - %s" % (len(lista), ", ".join(tipos)))
-        ok = ok and any(p["tipo"] == "Sem conexao" for p in lista)
+        linhas.append("pendências: %d item(ns) - %s" % (len(lista), ", ".join(tipos)))
+        ok = ok and any(p["tipo"] == "Sem conexão" for p in lista)
         livres = sum(c["livres"] for c in resumo_capacidade(rede))
         linhas.append("capacidade: %d porta(s) livre(s) na rede de teste" % livres)
 
@@ -8467,7 +8568,7 @@ def autoteste(caminho_saida=None):
         ok = ok and salvo and lida is not None
         apagar_autosave()
 
-        linhas.append("tkinter disponivel: %s" % (tk.TkVersion,))
+        linhas.append("tkinter disponível: %s" % (tk.TkVersion,))
         linhas.append("RESULTADO: %s" % ("TUDO OK" if ok else "FALHOU"))
         linhas.append("arquivos de teste em: %s" % pasta)
     except Exception:

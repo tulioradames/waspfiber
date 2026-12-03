@@ -60,7 +60,7 @@ object Api {
         val conexao = try {
             URL(servidor + caminho).openConnection() as HttpURLConnection
         } catch (e: IOException) {
-            throw ErroServidor("Sem conexao com o WaspFiber.", semConexao = true)
+            throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true)
         }
         try {
             conexao.requestMethod = metodo
@@ -85,7 +85,7 @@ object Api {
         } catch (e: ErroServidor) {
             throw e
         } catch (e: IOException) {
-            throw ErroServidor("Sem conexao com o WaspFiber. Confira a internet.", semConexao = true)
+            throw ErroServidor("Sem conexão com o WaspFiber. Confira a internet.", semConexao = true)
         } finally {
             conexao.disconnect()
         }
@@ -189,7 +189,7 @@ object Api {
     suspend fun baixarMapa(id: String, parte: File, progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         val inicio = if (parte.exists()) parte.length() else 0L
         val c = try { URL(servidor + "/api/mapas/" + q(id)).openConnection() as HttpURLConnection }
-                catch (e: IOException) { throw ErroServidor("Sem conexao com o WaspFiber.", semConexao = true) }
+                catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true) }
         try {
             c.connectTimeout = 20000; c.readTimeout = 60000
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
@@ -220,7 +220,7 @@ object Api {
             progresso(feito, total)
             if (total > 0 && feito < total) throw ErroServidor("Download incompleto.", semConexao = true)
         } catch (e: ErroServidor) { throw e
-        } catch (e: IOException) { throw ErroServidor("Sem conexao com o WaspFiber.", semConexao = true)
+        } catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true)
         } finally { c.disconnect() }
     }
 

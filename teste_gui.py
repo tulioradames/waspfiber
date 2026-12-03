@@ -110,7 +110,7 @@ app.acao_desfazer()
 app.update()
 
 print("== aviso de nao salvo e autosave ==")
-checar(app.alteracoes_pendentes and "(nao salvo)" in app.title(), "titulo avisa")
+checar(app.alteracoes_pendentes and "(não salvo)" in app.title(), "titulo avisa")
 rec, _ = fttx.ler_autosave()
 checar(rec is not None, "autosave gravado a cada alteracao")
 mb.askyesnocancel = lambda *a, **k: None
@@ -302,7 +302,7 @@ checar(app.paleta is not None and app.paleta.winfo_ismapped(), "Ctrl+K abre a pa
 checar(len(app._itens_paleta) == len(App.PALETA_INICIAL), "paleta vazia mostra sugestoes")
 app.var_paleta.set("pend")
 app.update()
-checar(app._itens_paleta and app._itens_paleta[0][1] == "Pendencias e capacidade",
+checar(app._itens_paleta and app._itens_paleta[0][1] == "Pendências e capacidade",
        "digitar filtra os comandos", app._itens_paleta[0][1] if app._itens_paleta else None)
 app.var_paleta.set("excel")
 app.update()
@@ -482,7 +482,7 @@ app._tecla_atalho(app.acao_inverter_lado)(_t2.SimpleNamespace(widget=app.canvas)
 checar(app.rede.equipamentos["DIO-01"].lado_efetivo() == lado_antes, "tecla I inverte de novo")
 app._menu_porta(ev3, ("OLT-01", "OLT-01-PLACA-01", 1))
 nomes = [i[1] for i in app.menu_contexto.itens if i]
-checar(any(n.startswith("Potencia de saida") for n in nomes), "botao direito na porta da OLT oferece potencia")
+checar(any(n.startswith("Potência de saída") for n in nomes), "botao direito na porta da OLT oferece potencia")
 app.menu_contexto.fechar()
 fttx.perguntar_texto = lambda *a, **k: "+3,5"
 app.acao_potencia_porta(("OLT-01", "OLT-01-PLACA-01", 1))
@@ -576,7 +576,7 @@ app.update()
 checar(app.rede.local["tipo"] == "POP", "Ctrl+Z desfaz a localizacao")
 nomes = [r[1] for r in app.resultados_paleta("google")]
 checar("Abrir no Google Maps" in nomes and "Abrir no Google Earth" in nomes, "paleta acha 'google'", nomes)
-checar(any("Localizacao" in r[1] for r in app.resultados_paleta("cto")), "paleta acha o local por 'cto'")
+checar(any("Localização" in r[1] for r in app.resultados_paleta("cto")), "paleta acha o local por 'cto'")
 app.rede = fttx.Rede()
 app.atualizar_tudo()
 abertos.clear()
@@ -585,7 +585,7 @@ mb.askyesno = lambda *a, **k: False
 app.acao_google_maps()
 mb.askyesno = lambda *a, **k: True
 checar(not abertos, "sem coordenada nao abre o navegador")
-checar(app.botao_local.cget("text") == "Definir localizacao", "rede nova pede pra definir o local")
+checar(app.botao_local.cget("text") == "Definir localização", "rede nova pede pra definir o local")
 
 print("== mapa mais rapido (B0.35) ==")
 res2 = {}
@@ -612,7 +612,7 @@ def dialogo_rapido():
 app.after(50, dialogo_rapido)
 app.acao_local()
 app.update()
-checar(res2.get("radios") == ["Mapa", "Satelite"], "opcoes do mapa: Mapa e Satelite", res2.get("radios"))
+checar(res2.get("radios") == ["Mapa", "Satélite"], "opcoes do mapa: Mapa e Satelite", res2.get("radios"))
 checar(res2.get("previa"), "mostra a previa ampliada enquanto o tile carrega")
 checar(res2.get("config_fonte") == "satelite", "lembra a escolha de fonte")
 checar(not any("Chave do Google" in r[1] for r in app.resultados_paleta("chave")),
@@ -1012,7 +1012,7 @@ for k, v in (("nome", "Bruno"), ("email", "bruno"), ("senha", "senha-bruno-1"),
     form.campos[k].delete(0, "end")
     form.campos[k].insert(0, v)
 form.enviar()
-checar("nao conferem" in form.msg.cget("text"), "senhas diferentes: avisa")
+checar("não conferem" in form.msg.cget("text"), "senhas diferentes: avisa")
 form.campos["senha2"].insert(0, "senha-bruno-1")
 form.enviar()
 app.update()

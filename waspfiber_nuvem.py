@@ -115,7 +115,7 @@ class Conexao:
                                erro.code, detalhe)
         except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as erro:
             motivo = getattr(erro, "reason", erro)
-            raise ErroServidor("Sem conexao com o servidor %s (%s)." % (self.url, motivo),
+            raise ErroServidor("Sem conexão com o servidor %s (%s)." % (self.url, motivo),
                                sem_conexao=True)
 
     # ---------------- sessao ----------------

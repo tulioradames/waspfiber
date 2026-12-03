@@ -60,7 +60,7 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
     LaunchedEffect(recarregar) {
         aviso = ""
         try { mapas = Api.mapas() } catch (e: ErroServidor) {
-            aviso = if (e.semConexao) "Sem internet agora. Os mapas ja baixados continuam funcionando." else tratar(e)
+            aviso = if (e.semConexao) "Sem internet agora. Os mapas já baixados continuam funcionando." else tratar(e)
             mapas = emptyList()
         }
     }
@@ -78,14 +78,14 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
                verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("O mapa de ruas fica guardado no celular e funciona em qualquer lugar, sem sinal. " +
-                 "Baixe uma vez (de preferencia no Wi-Fi). O satelite continua precisando de internet.",
+                 "Baixe uma vez (de preferência no Wi-Fi). O satélite continua precisando de internet.",
                  fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (aviso.isNotEmpty()) Text(aviso, color = Color(0xFFF2B84B), fontSize = 13.sp)
             val lista = mapas
             // os que estao no celular mesmo sem a lista do servidor (sem internet)
             val todos = (lista.orEmpty().map { it.id } + MapaOffline.instalados.keys).distinct()
             if (lista == null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else if (todos.isEmpty()) Text("Nenhum mapa disponivel no servidor ainda.")
+            else if (todos.isEmpty()) Text("Nenhum mapa disponível no servidor ainda.")
             for (id in todos) {
                 val remoto = lista?.firstOrNull { it.id == id }
                 val local = MapaOffline.instalados[id]
@@ -98,9 +98,9 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val estado = when {
                             baixandoEste -> "Baixando... %.0f%%".format(MapaOffline.progresso * 100)
-                            local == null -> "Nao baixado" + (remoto?.let { "  •  ${formatarBytes(it.bytes)}" } ?: "")
-                            remoto != null && remoto.versao != local -> "Tem versao nova (${remoto.versao})  •  ${formatarBytes(remoto.bytes)}"
-                            else -> "Baixado - funciona sem internet  •  versao $local"
+                            local == null -> "Não baixado" + (remoto?.let { "  •  ${formatarBytes(it.bytes)}" } ?: "")
+                            remoto != null && remoto.versao != local -> "Tem versão nova (${remoto.versao})  •  ${formatarBytes(remoto.bytes)}"
+                            else -> "Baixado - funciona sem internet  •  versão $local"
                         }
                         Text(estado, fontSize = 13.sp, color = when {
                             local != null && (remoto == null || remoto.versao == local) -> Color(0xFF5AD18A)
@@ -134,15 +134,15 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
 
     confirmar4g?.let { m ->
         AlertDialog(onDismissRequest = { confirmar4g = null },
-            title = { Text("Voce nao esta no Wi-Fi") },
-            text = { Text("O mapa ${m.titulo} tem ${formatarBytes(m.bytes)}. Baixar pelos dados moveis assim mesmo?") },
+            title = { Text("Você não está no Wi-Fi") },
+            text = { Text("O mapa ${m.titulo} tem ${formatarBytes(m.bytes)}. Baixar pelos dados móveis assim mesmo?") },
             confirmButton = { TextButton(onClick = { confirmar4g = null; MapaOffline.baixar(ctx, m) }) { Text("Baixar") } },
             dismissButton = { TextButton(onClick = { confirmar4g = null }) { Text("Esperar o Wi-Fi") } })
     }
     apagar?.let { id ->
         AlertDialog(onDismissRequest = { apagar = null },
             title = { Text("Apagar o mapa do celular?") },
-            text = { Text("Libera ${formatarBytes(MapaOffline.bytesNoCelular(ctx, id))}. Sem ele, o mapa de ruas so aparece com internet.") },
+            text = { Text("Libera ${formatarBytes(MapaOffline.bytesNoCelular(ctx, id))}. Sem ele, o mapa de ruas só aparece com internet.") },
             confirmButton = { TextButton(onClick = { apagar = null; MapaOffline.apagar(ctx, id) }) {
                 Text("Apagar", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { apagar = null }) { Text("Cancelar") } })
@@ -174,7 +174,7 @@ fun TelaBaixarMapa(m: MapaRemoto) {
         Text("Baixar o mapa de ruas", fontSize = 24.sp, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
         Text("Para trabalhar sem internet, o mapa ${m.titulo} (${formatarBytes(m.bytes)}) fica guardado no celular. " +
-             "Baixe agora, uma vez so: o app libera quando chegar a 100%.",
+             "Baixe agora, uma vez só: o app libera quando chegar a 100%.",
              fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
              textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(24.dp))
@@ -192,11 +192,11 @@ fun TelaBaixarMapa(m: MapaRemoto) {
             Spacer(Modifier.height(12.dp))
         }
         if (baixando) {
-            Text("Pode deixar o celular parado. Nao feche o app.", fontSize = 13.sp,
+            Text("Pode deixar o celular parado. Não feche o app.", fontSize = 13.sp,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             if (!MapaOffline.noWifi(ctx)) {
-                Text("Voce esta nos dados moveis: de preferencia, conecte no Wi-Fi.", fontSize = 13.sp,
+                Text("Você está nos dados móveis: de preferência, conecte no Wi-Fi.", fontSize = 13.sp,
                      color = Color(0xFFF2B84B), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
             }

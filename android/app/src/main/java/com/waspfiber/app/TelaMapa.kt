@@ -277,7 +277,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 actions = {
                     IconButton(onClick = { trocarFonte() }) {
                         Icon(if (fonte == "mapa") Icons.Default.Satellite else Icons.Default.Map,
-                             if (fonte == "mapa") "Satelite" else "Mapa")
+                             if (fonte == "mapa") "Satélite" else "Mapa")
                     }
                     IconButton(onClick = { enquadrado = false; recarregar++ }) {
                         Icon(Icons.Default.Refresh, "Atualizar")
@@ -295,8 +295,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     if (p != null) mapa.controller.animateTo(p, maxOf(mapa.zoomLevelDouble, 17.0), 600L)
                     else if (!permitido) pedirPermissao.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
                                                                        Manifest.permission.ACCESS_COARSE_LOCATION))
-                    else aviso = "Procurando o GPS... (ligue a localizacao do celular)"
-                }) { Icon(Icons.Default.MyLocation, "Minha posicao") }
+                    else aviso = "Procurando o GPS... (ligue a localização do celular)"
+                }) { Icon(Icons.Default.MyLocation, "Minha posição") }
                 ExtendedFloatingActionButton(
                     onClick = { aoEquipamento(null, minhaPosicao() ?: mapa.mapCenter as GeoPoint) },
                     icon = { Icon(Icons.Default.Add, null) },
@@ -309,7 +309,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             Column(Modifier.align(Alignment.TopStart).padding(10.dp)) {
                 if (semLocal.isNotEmpty()) {
                     AssistChip(onClick = { semLocalAberto = true },
-                               label = { Text("${semLocal.size} sem localizacao") },
+                               label = { Text("${semLocal.size} sem localização") },
                                colors = AssistChipDefaults.assistChipColors(
                                    containerColor = MaterialTheme.colorScheme.surface,
                                    labelColor = MaterialTheme.colorScheme.onSurface),
@@ -406,7 +406,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     if (semLocalAberto) {
         AlertDialog(
             onDismissRequest = { semLocalAberto = false },
-            title = { Text("Sem localizacao no mapa") },
+            title = { Text("Sem localização no mapa") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(semLocal, key = { it.id }) { item ->
@@ -427,10 +427,10 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         val precisao = eu.myLocationProvider?.lastKnownLocation?.accuracy
         AlertDialog(
             onDismissRequest = { corrigir = null },
-            title = { Text("Corrigir a localizacao") },
+            title = { Text("Corrigir a localização") },
             text = {
-                Text(if (p == null) "Ainda sem sinal de GPS. Espere uns segundos (ligue a localizacao do celular)."
-                     else "Colocar ${item.titulo} na sua posicao atual?\n\n" +
+                Text(if (p == null) "Ainda sem sinal de GPS. Espere uns segundos (ligue a localização do celular)."
+                     else "Colocar ${item.titulo} na sua posição atual?\n\n" +
                          "%.6f, %.6f".format(p.latitude, p.longitude) +
                          (precisao?.let { "\nPrecisao do GPS: ±%.0f m".format(it) } ?: ""))
             },
@@ -443,7 +443,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                             Local.atualizar(d.conteudo, item.tipo,
                                             item.titulo, item.endereco, p!!.latitude, p.longitude)
                             val sv = Repo.salvar(cidade.id, item.id, d.conteudo, d.versao)
-                            aviso = "Localizacao de ${item.titulo} corrigida" +
+                            aviso = "Localização de ${item.titulo} corrigida" +
                                     if (sv.enviado) "." else " (salva no celular, envia quando tiver internet)."
                             escolhido = null
                             recarregar++
@@ -488,19 +488,19 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
             }
             if (item.endereco.isNotEmpty()) Text(item.endereco, fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-            Text("${item.equipamentos} equipamento${if (item.equipamentos == 1) "" else "s"}  ·  ${item.fusoes} fusoes" +
+            Text("${item.equipamentos} equipamento${if (item.equipamentos == 1) "" else "s"}  ·  ${item.fusoes} fusões" +
                  (if (item.alteradoPor.isNotEmpty()) "  ·  por ${item.alteradoPor}" else ""),
                  fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = aoCorrigir, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp)); Text("Minha posicao")
+                    Spacer(Modifier.width(6.dp)); Text("Minha posição")
                 }
                 OutlinedButton(onClick = aoDetalhes, modifier = Modifier.weight(1f)) { Text("Detalhes") }
             }
             Spacer(Modifier.height(8.dp))
-            Button(onClick = aoFusoes, modifier = Modifier.fillMaxWidth()) { Text("Diagrama de fusao") }
+            Button(onClick = aoFusoes, modifier = Modifier.fillMaxWidth()) { Text("Diagrama de fusão") }
         }
     }
 }

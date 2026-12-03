@@ -35,8 +35,9 @@ sealed interface Tela {
 }
 
 val Cores = darkColorScheme(
-    primary = Color(0xFF4DD0E1), onPrimary = Color(0xFF0B2529),
-    primaryContainer = Color(0xFF4DD0E1), onPrimaryContainer = Color(0xFF0B2529),
+    // M0.15: botoes em branco-gelo com texto grafite (o ciano saturado saiu)
+    primary = Color(0xFFF1F5F9), onPrimary = Color(0xFF090B0E),
+    primaryContainer = Color(0xFFF1F5F9), onPrimaryContainer = Color(0xFF090B0E),
     secondaryContainer = Color(0xFF262E37), onSecondaryContainer = Color(0xFFEEF1F4),
     tertiaryContainer = Color(0xFF262E37), onTertiaryContainer = Color(0xFFEEF1F4),
     secondary = Color(0xFF5AD18A), onSecondary = Color(0xFF06210F),
@@ -93,7 +94,7 @@ fun App() {
     }
     /** erro do servidor: sessao vencida volta pro login */
     fun tratar(erro: ErroServidor): String {
-        if (erro.status == 401) sair("Sua sessao terminou. Entre de novo.")
+        if (erro.status == 401) sair("Sua sessão terminou. Entre de novo.")
         return erro.message ?: "Erro"
     }
 

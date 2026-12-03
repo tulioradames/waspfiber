@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +79,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private val VERDE = Color(0xFF5AD18A)
+private val CINZA_LIVRE = Color(0xFF6B7280)   // porta vazia: cinza, pra nao parecer sinal
 private val AMBAR = Color(0xFFF2B84B)
 private val VERMELHO = Color(0xFFE5736A)
 
@@ -200,8 +203,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 alterado = false
                 avisar("Cabo ligado a ${rp.destino.titulo} (${formatarMetros(metros)})")
             } catch (e: ErroServidor) {
-                avisar(if (e.status == 409) "Alguem salvou um dos locais agora. Abra de novo e repita." else tratar(e))
-            } catch (e: ErroModelo) { avisar(e.message ?: "Nao foi possivel") }
+                avisar(if (e.status == 409) "Alguém salvou um dos locais agora. Abra de novo e repita." else tratar(e))
+            } catch (e: ErroModelo) { avisar(e.message ?: "Não foi possível") }
             finally { salvando = false }
         }
     }
@@ -274,9 +277,9 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         val la = coordenadaDoLocal(rp.conteudoDestino) ?: rp.destino.lat?.let { a -> rp.destino.lon?.let { a to it } }
         if (aqui == null || la == null) {
             AlertDialog(onDismissRequest = { rota = null },
-                title = { Text("Falta a localizacao") },
-                text = { Text("Marque no mapa a localizacao de " + (if (aqui == null) item.titulo else rp.destino.titulo) +
-                              " antes de tracar o cabo.") },
+                title = { Text("Falta a localização") },
+                text = { Text("Marque no mapa a localização de " + (if (aqui == null) item.titulo else rp.destino.titulo) +
+                              " antes de traçar o cabo.") },
                 confirmButton = { TextButton(onClick = { rota = null }) { Text("OK") } })
         } else {
             TelaRota(aqui, item.tipo.ifEmpty { m?.json?.optJSONObject("local")?.optString("tipo").orEmpty() }, item.titulo,
@@ -309,9 +312,9 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                         Text(when {
                             origem != null -> "Fundir com..."
                             eqAberto != null -> eqAberto.nome
-                            else -> "Fusoes"
+                            else -> "Fusões"
                         }, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.titulo + if (alterado) "  •  nao salvo" else "", fontSize = 12.sp,
+                        Text(item.titulo + if (alterado) "  •  não salvo" else "", fontSize = 12.sp,
                              color = if (alterado) Color(0xFFF2B84B) else MaterialTheme.colorScheme.onSurfaceVariant,
                              maxLines = 1)
                     }
@@ -340,7 +343,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                     val e0 = m.equipamento(lote.first().eq)
                     val rot = { pt: Ponta -> e0?.modulos?.firstOrNull { it.id == pt.modulo }
                         ?.portas?.firstOrNull { it.ponta == pt }?.rotulo ?: pt.porta.toString() }
-                    Text(if (lote.size == 1) "Toque na ULTIMA porta da sequencia"
+                    Text(if (lote.size == 1) "Toque na ÚLTIMA porta da sequência"
                          else "${lote.size} portas: ${rot(lote.first())} a ${rot(lote.last())}", fontSize = 15.sp)
                     Text(if (lote.size == 1) "(ou segure outra porta para recomecar)" else "segure outra porta para recomecar",
                          fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -362,7 +365,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 carregando -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 m == null -> Column(Modifier.align(Alignment.Center).padding(24.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(erro.ifEmpty { "Nao foi possivel abrir." }, color = MaterialTheme.colorScheme.error)
+                    Text(erro.ifEmpty { "Não foi possível abrir." }, color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { carregar() }) { Text("Tentar de novo") }
                 }
                 origem != null -> EscolherDestino(m, origem!!, rev, qtdLote) { destino, qtd, rotulo ->
@@ -371,8 +374,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                                 else m.criarEmSequencia(origem!!, destino, qtd, rotulo)
                         origem = null; qtdLote = 1
                         mudou()
-                        avisar(if (n == 1) "Fusao criada" else "$n fusoes criadas")
-                    } catch (e: ErroModelo) { avisar(e.message ?: "Nao foi possivel") }
+                        avisar(if (n == 1) "Fusão criada" else "$n fusões criadas")
+                    } catch (e: ErroModelo) { avisar(e.message ?: "Não foi possível") }
                 }
                 eqAberto != null -> PortasDoEquipamento(m, eqAberto, rev, comp!!.calcularPotencias(), topo = if (eqAberto.tipo != Modelo.CABO) null else ({
                     CartaoEnlace(Enlaces.enlace(m.json, eqAberto.id),
@@ -408,7 +411,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             lote.addAll(nums.filter { it in de..ate }.map { Ponta(p.eq, p.modulo, it) })
                         } else avisar("Marque portas da mesma ponta / do mesmo splitter (ou Cancelar).")
                     } else if (segue != null && m.fusoesNa(p).isEmpty())
-                        avisar("Esta ponta segue no cabo ate $segue. Faca as fusoes na outra ponta.")
+                        avisar("Esta ponta segue no cabo até $segue. Faça as fusões na outra ponta.")
                     else if (m.fusoesNa(p).isEmpty() && !m.ehAtivo(p.eq)) origem = p else portaAberta = p
                 }
                 else -> ListaEquipamentos(m, rev) { abertos.add(it) }
@@ -436,7 +439,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
     desligar?.let { cabo ->
         AlertDialog(onDismissRequest = { desligar = null },
             title = { Text("Desligar o cabo?") },
-            text = { Text("A rota no mapa e a ligacao com o outro local saem. As fusoes de cada local continuam.") },
+            text = { Text("A rota no mapa e a ligação com o outro local saem. As fusões de cada local continuam.") },
             confirmButton = { TextButton(onClick = { desligar = null; desfazerEnlace(cabo) }) {
                 Text("Desligar", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { desligar = null }) { Text("Cancelar") } })
@@ -452,7 +455,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
             aoCaminho = { portaAberta = null; caminho = p },
             aoFechar = { portaAberta = null },
             aoRotulo = { id, r -> m.definirRotulo(id, r); mudou() },
-            aoRemover = { id -> m.removerFusao(id); mudou(); avisar("Fusao removida") },
+            aoRemover = { id -> m.removerFusao(id); mudou(); avisar("Fusão removida") },
             aoFundir = { portaAberta = null; origem = p },
             aoIr = { outra -> portaAberta = null; abertos.add(outra.eq) })
     }
@@ -492,7 +495,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         val n = m.fusoes().count { it.a.eq == eqAberto.id || it.b.eq == eqAberto.id }
         AlertDialog(onDismissRequest = { excluir = false },
             title = { Text("Excluir ${eqAberto.nome}?") },
-            text = { Text(if (n > 0) "As $n fusao(oes) dele tambem saem do diagrama." else "Ele nao tem fusoes.") },
+            text = { Text(if (n > 0) (if (n == 1) "A fusão dele também sai do diagrama." else "As $n fusões dele também saem do diagrama.") else "Ele não tem fusões.") },
             confirmButton = { TextButton(onClick = {
                 m.removerEquipamento(eqAberto.id); abertos.remove(eqAberto.id)
                 excluir = false; mudou()
@@ -500,15 +503,15 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
             dismissButton = { TextButton(onClick = { excluir = false }) { Text("Cancelar") } })
     }
     if (perguntarSair) AlertDialog(onDismissRequest = { perguntarSair = false },
-        title = { Text("Salvar as alteracoes?") },
-        text = { Text("As fusoes feitas aqui ainda nao foram para o servidor.") },
+        title = { Text("Salvar as alterações?") },
+        text = { Text("As fusões feitas aqui ainda não foram para o servidor.") },
         confirmButton = { TextButton(onClick = { perguntarSair = false; salvar { aoVoltar() } }) { Text("Salvar") } },
         dismissButton = { TextButton(onClick = { perguntarSair = false; aoVoltar() }) {
             Text("Descartar", color = MaterialTheme.colorScheme.error) } })
     if (conflito.isNotEmpty()) AlertDialog(onDismissRequest = { conflito = "" },
         title = { Text("Outra pessoa salvou") },
-        text = { Text("$conflito salvou este diagrama depois que voce abriu. Salvar o seu por cima " +
-                      "(o dele fica no historico do servidor) ou recarregar e perder o que fez aqui?") },
+        text = { Text("$conflito salvou este diagrama depois que você abriu. Salvar o seu por cima " +
+                      "(o dele fica no histórico do servidor) ou recarregar e perder o que fez aqui?") },
         confirmButton = { TextButton(onClick = { conflito = ""; salvar(forcar = true) }) { Text("Salvar por cima") } },
         dismissButton = { TextButton(onClick = { conflito = ""; carregar() }) { Text("Recarregar") } })
 }
@@ -521,7 +524,7 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp),
                verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text("${eqs.size} equipamento(s)  •  $nFus fusao(oes)",
+            Text("${quantos(eqs.size, "equipamento")}  •  ${quantos(nFus, "fusão", "fusões")}",
                  color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
                  modifier = Modifier.padding(4.dp))
         }
@@ -538,12 +541,13 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
                     SeloEq(e.tipo)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(e.nome, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(e.nome, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                             color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
                         Text(when (e.tipo) {
                             Modelo.CABO -> "$total fibras" + (Enlaces.enlace(m.json, e.id)?.let { "  →  " + it.optString("titulo") } ?: "")
                             Modelo.DIO -> "$total portas"
-                            Modelo.ACOMODADOR -> "${e.modulos.size} splitter(s)"
-                            else -> "${e.modulos.size} modulo(s), $total portas"
+                            Modelo.ACOMODADOR -> quantos(e.modulos.size, "splitter")
+                            else -> "${quantos(e.modulos.size, "módulo", "módulos")}, ${quantos(total, "porta")}"
                         }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("$usadas/$total", fontSize = 14.sp,
@@ -565,16 +569,16 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         if (topo != null) item { topo() }
         if (pot.fontes.isEmpty()) item {
-            Text(if (e.tipo in Modelo.ATIVOS) "Toque numa porta para informar a potencia de saida (dBm). " +
+            Text(if (e.tipo in Modelo.ATIVOS) "Toque numa porta para informar a potência de saída (dBm). " +
                      "O sinal segue por toda a rota deste diagrama."
-                 else "Sem sinal neste diagrama: informe a potencia nas portas da OLT.",
+                 else "Sem sinal neste diagrama: informe a potência nas portas da OLT.",
                  fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
         if (e.modulos.isNotEmpty()) item {
             // fica sempre no lugar (sumir empurraria as portas e o toque cairia na de baixo)
-            Text(if (marcadas.isEmpty()) "Dica: segure uma porta e toque em outra para marcar varias e fundir em sequencia."
-                 else "Marcando: toque na ultima porta da sequencia.",
+            Text(if (marcadas.isEmpty()) "Dica: segure uma porta e toque em outra para marcar várias e fundir em sequência."
+                 else "Marcando: toque na última porta da sequência.",
                  fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
@@ -601,20 +605,24 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                         .combinedClickable(onClick = { aoTocar(p.ponta) }, onLongClick = { aoSegurar(p.ponta) })
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Bolinha(p.corFibra)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.width(78.dp)) {
-                        Text(p.rotulo, fontSize = 15.sp)
-                        p.nomeCor?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
+                    // a porta do DIO mostra a cor ABNT da fibra que chega nela
+                    Bolinha(p.corFibra ?: minhas.firstNotNullOfOrNull { m.corDaFibra(m.outraPonta(it, p.ponta)) })
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(p.rotulo, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                            p.nomeCor?.let { Text("  $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            if (minhas.isEmpty() && saidas[p.ponta] == null)
+                                Text("  ·  livre", color = CINZA_LIVRE, fontSize = 12.sp)
+                        }
                         val segue = saidas[p.ponta]
                         if (minhas.isEmpty() && segue != null)
-                            Text("segue no cabo ate $segue", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
-                        else if (minhas.isEmpty()) Text("livre", color = VERDE, fontSize = 14.sp)
+                            Text("segue no cabo até $segue", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         for (f in minhas) {
-                            Text("→ " + m.nomePonta(m.outraPonta(f, p.ponta)), fontSize = 14.sp,
-                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(m.nomeCurto(m.outraPonta(f, p.ponta)), fontSize = 13.sp,
+                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (f.rotulo.isNotEmpty())
                                 Text(f.rotulo, fontSize = 12.sp, color = Color(0xFFF2B84B))
                         }
@@ -627,8 +635,9 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                                                                modifier = Modifier.padding(start = 8.dp)) {
                         val v = fonte ?: chega!!
                         Text(formatarDbm(v), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                              color = if (fonte != null) MaterialTheme.colorScheme.primary else corNivel(v))
-                        if (fonte != null) Text("saida", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                        if (fonte != null) Text("saída", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
@@ -655,25 +664,25 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, qtdInicial: Int 
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(14.dp)) {
                 val n = qtd.toIntOrNull() ?: 1
-                Text(if (n > 1) "De ($n portas em sequencia)" else "De", fontSize = 12.sp,
+                Text(if (n > 1) "De ($n portas em sequência)" else "De", fontSize = 12.sp,
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val ultima = m.equipamento(origem.eq)?.modulos?.firstOrNull { it.id == origem.modulo }
                     ?.portas?.firstOrNull { it.ponta.porta == origem.porta + n - 1 }?.rotulo
-                Text(m.nomePonta(origem) + if (n > 1 && ultima != null) "  ate  $ultima" else "",
+                Text(m.nomePonta(origem) + if (n > 1 && ultima != null) "  até  $ultima" else "",
                      fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(qtd, { qtd = it.filter(Char::isDigit).take(3) }, singleLine = true,
-                              label = { Text("Em sequencia") },
+                              label = { Text("Em sequência") },
                               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                               modifier = Modifier.width(130.dp))
             OutlinedTextField(rotulo, { rotulo = it }, singleLine = true,
-                              label = { Text("Rotulo (opcional)") }, modifier = Modifier.weight(1f))
+                              label = { Text("Rótulo (opcional)") }, modifier = Modifier.weight(1f))
         }
         if ((qtd.toIntOrNull() ?: 1) > 1)
-            Text("Liga ${qtd} portas seguidas: esta e as proximas com a escolhida e as proximas. " +
-                 "Use # no rotulo para numerar (ex.: Cliente #).", fontSize = 12.sp,
+            Text("Liga ${qtd} portas seguidas: esta e as próximas com a escolhida e as próximas. " +
+                 "Use # no rótulo para numerar (ex.: Cliente #).", fontSize = 12.sp,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Text("Para", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -691,7 +700,7 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, qtdInicial: Int 
                                                   label = { Text(md.nome, maxLines = 1) })
             }
             val mod = eq.modulos.firstOrNull { it.id == modId }
-            if (mod == null) Text("Este equipamento nao tem portas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (mod == null) Text("Este equipamento não tem portas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                          verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (p in mod.portas) {
@@ -712,7 +721,7 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, qtdInicial: Int 
                     }
                 }
             }
-            Text(if ((qtd.toIntOrNull() ?: 1) > 1) "Toque na PRIMEIRA porta de destino: as ${qtd} ficam em sequencia (1-1, 2-2...)."
+            Text(if ((qtd.toIntOrNull() ?: 1) > 1) "Toque na PRIMEIRA porta de destino: as ${qtd} ficam em sequência (1-1, 2-2...)."
                  else "Verde = livre. Toque na porta para fundir.", fontSize = 12.sp,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -737,12 +746,12 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
                     Text("Fundida com", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(m.nomePonta(outra), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
                     OutlinedTextField(rotulos.getOrElse(i) { "" }, { if (i < rotulos.size) rotulos[i] = it },
-                                      singleLine = true, label = { Text("Rotulo") }, modifier = Modifier.fillMaxWidth())
+                                      singleLine = true, label = { Text("Rótulo") }, modifier = Modifier.fillMaxWidth())
                     Row {
                         TextButton(onClick = { aoIr(outra) }) { Text("Ver a outra ponta") }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { aoRemover(f.id) }) {
-                            Text("Desfazer fusao", color = MaterialTheme.colorScheme.error)
+                            Text("Desfazer fusão", color = MaterialTheme.colorScheme.error)
                         }
                     }
                     if (i < fusoes.lastIndex) HorizontalDivider()
@@ -753,7 +762,7 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
                     var erroPot by remember { mutableStateOf("") }
                     fun valor(): Double? = texto.trim().replace(",", ".").ifEmpty { null }?.toDoubleOrNull()
                     HorizontalDivider()
-                    Text("Potencia de saida (sinal)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Potência de saída (sinal)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(texto, { texto = it.filter { c -> c.isDigit() || c in "-+,." }.take(6) },
                                       singleLine = true, label = { Text("dBm (ex.: 5)") },
                                       placeholder = { Text("vazio = sem sinal") },
@@ -763,11 +772,11 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
                     Row {
                         TextButton(onClick = {
                             val v = valor()
-                            erroPot = if (texto.isNotBlank() && v == null) "Numero invalido." else aoPotencia(v, false) ?: ""
+                            erroPot = if (texto.isNotBlank() && v == null) "Número inválido." else aoPotencia(v, false) ?: ""
                         }) { Text("Aplicar") }
                         TextButton(onClick = {
                             val v = valor()
-                            erroPot = if (texto.isNotBlank() && v == null) "Numero invalido." else aoPotencia(v, true) ?: ""
+                            erroPot = if (texto.isNotBlank() && v == null) "Número inválido." else aoPotencia(v, true) ?: ""
                         }) { Text("Em toda a placa") }
                     }
                 }
@@ -905,7 +914,7 @@ private fun DialogoCaminho(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit) 
         if (trilha != null) {
             trilha.dropLast(1).forEachIndexed { i, no -> out += LinhaCaminho(i, no) }
             descer(trilha.last(), trilha.size - 1)
-            (if (trilha.size == 1) "Sinal saindo de ${m.nomePonta(p)}" else "Sinal ate ${m.nomePonta(p)}") to out
+            (if (trilha.size == 1) "Sinal saindo de ${m.nomePonta(p)}" else "Sinal até ${m.nomePonta(p)}") to out
         } else {
             descer(m.rastrear(p, null), 0)
             "Caminho a partir de ${m.nomePonta(p)} (sem sinal da OLT)" to out
@@ -919,27 +928,40 @@ private fun DialogoCaminho(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit) 
                     val l = linhas[i]
                     val no = l.no
                     val aqui = no.ponta == p
-                    Row(Modifier.fillMaxWidth().padding(start = (minOf(l.nivel, 8) * 10).dp, top = 4.dp, bottom = 4.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(no.nome, fontSize = 13.sp, fontWeight = if (aqui) FontWeight.Bold else FontWeight.Normal,
-                                 color = if (aqui) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    val ultimo = i == linhas.size - 1
+                    val corTrilho = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    val corPonto = if (aqui) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    // degrau: bolinha + trilho fino ligando ao proximo
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                        Box(Modifier.width(22.dp).fillMaxHeight()) {
+                            if (!ultimo) Box(Modifier.padding(start = 10.dp, top = 14.dp).width(1.dp).fillMaxHeight()
+                                .background(corTrilho))
+                            if (i > 0) Box(Modifier.padding(start = 10.dp).width(1.dp).height(8.dp).background(corTrilho))
+                            Box(Modifier.padding(start = 6.dp, top = 6.dp).size(9.dp)
+                                .background(if (aqui) corPonto else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                                .border(1.5.dp, corPonto, CircleShape))
+                        }
+                        Column(Modifier.weight(1f).padding(bottom = 12.dp)) {
+                            Text(no.nome, fontSize = 13.sp, fontWeight = if (aqui) FontWeight.SemiBold else FontWeight.Normal,
+                                 color = MaterialTheme.colorScheme.onSurface)
                             val via = when (no.via) {
-                                "fusao" -> "fusao" + if (no.rotulo.isNotEmpty()) " (${no.rotulo})" else ""
+                                "fusao" -> "fusão" + if (no.rotulo.isNotEmpty()) " ${no.rotulo}" else ""
                                 "dio" -> "conector do DIO"
                                 "cabo" -> "pelo cabo"
                                 "splitter" -> "splitter ${no.rotulo}"
-                                else -> "inicio"
+                                else -> "início"
                             }
-                            Text(via + if (no.perda > 0) "  -%.2f dB".format(java.util.Locale.US, no.perda).replace(".", ",") else "",
+                            Text(via + if (no.perda > 0) "  ·  -%.2f dB".format(java.util.Locale.US, no.perda).replace(".", ",") else "",
                                  fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         val v = no.potencia
                         Text(if (v != null) formatarDbm(v) else "-%.2f dB".format(java.util.Locale.US, no.perdaAcum).replace(".", ","),
-                             fontSize = 13.sp, color = if (v != null) corNivel(v) else MaterialTheme.colorScheme.onSurfaceVariant)
+                             fontSize = 13.sp, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"), modifier = Modifier.padding(start = 8.dp),
+                             color = if (v != null) corNivel(v) else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 item {
-                    Text("Perdas de referencia: fusao 0,1 dB, conector 0,5 dB, splitter 1x2 3,5 / 1x4 7,2 / " +
+                    Text("Perdas de referência: fusão 0,1 dB, conector 0,5 dB, splitter 1x2 3,5 / 1x4 7,2 / " +
                          "1x8 10,5 / 1x16 13,7 dB. Sem a perda do cabo (metragem).", fontSize = 11.sp,
                          color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }

@@ -154,7 +154,7 @@ object Enlaces {
                 val metros = enl.optDouble("metros", 0.0).let { if (it.isNaN()) 0.0 else it }
                 val n = minOf(ea.optInt("num_portas"), eb.optInt("num_portas"))
                 for (k in 1..n) fus.put(JSONObject().put("id", "ENL::$a::$b::$k")
-                    .put("rotulo", "cabo ate ${titulos[od] ?: ""} (${"%.0f".format(java.util.Locale.US, metros)} m)")
+                    .put("rotulo", "cabo até ${titulos[od] ?: ""} (${"%.0f".format(java.util.Locale.US, metros)} m)")
                     .put("eq_a", a).put("modulo_a", sa).put("porta_a", k)
                     .put("eq_b", b).put("modulo_b", sb).put("porta_b", k)
                     .put("perda", perda(metros)))

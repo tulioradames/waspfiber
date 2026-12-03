@@ -50,7 +50,7 @@ fun CartaoEnlace(enlace: JSONObject?, aoLigar: () -> Unit, aoAbrir: () -> Unit,
                                           contentColor = MaterialTheme.colorScheme.onSurface)) {
         Column(Modifier.padding(14.dp)) {
             if (enlace == null) {
-                Text("Este cabo fica so neste local.", fontSize = 14.sp)
+                Text("Este cabo fica só neste local.", fontSize = 14.sp)
                 Text("Ligue-o ao cabo do outro local para o mapa mostrar a rota e o sinal seguir.",
                      fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.padding(4.dp))
@@ -63,7 +63,7 @@ fun CartaoEnlace(enlace: JSONObject?, aoLigar: () -> Unit, aoAbrir: () -> Unit,
                      fontSize = 12.sp, color = Color(0xFF8B98A4))
                 Spacer(Modifier.padding(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = aoAbrir, modifier = Modifier.weight(1f)) { Text("Abrir la") }
+                    Button(onClick = aoAbrir, modifier = Modifier.weight(1f)) { Text("Abrir lá") }
                     OutlinedButton(onClick = aoRota, modifier = Modifier.weight(1f)) { Text("Rota") }
                     OutlinedButton(onClick = aoDesligar, modifier = Modifier.weight(1f)) { Text("Desligar") }
                 }
@@ -82,7 +82,7 @@ fun DialogoEscolherLocal(locais: List<ItemDiagrama>?, atual: String, aoEscolher:
             if (locais == null) CircularProgressIndicator()
             else {
                 val outros = locais.filter { it.id != atual }
-                if (outros.isEmpty()) Text("Nao ha outro local nesta cidade.")
+                if (outros.isEmpty()) Text("Não há outro local nesta cidade.")
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(outros, key = { it.id }) { it2 ->
                         TextButton(onClick = { aoEscolher(it2) }, modifier = Modifier.fillMaxWidth()) {
@@ -111,13 +111,13 @@ fun DialogoEscolherCaboDestino(destino: ItemDiagrama, conteudo: JSONObject, fibr
         title = { Text("Cabo em ${destino.titulo}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("E o mesmo cabo de $fibras fibras. Ja existe la?", fontSize = 13.sp,
+                Text("É o mesmo cabo de $fibras fibras. Já existe lá?", fontSize = 13.sp,
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
                 for (c in candidatos) TextButton(onClick = { aoEscolher(c.id) }, modifier = Modifier.fillMaxWidth()) {
                     Text(c.nome, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                 }
                 Button(onClick = { aoEscolher(null) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (candidatos.isEmpty()) "Criar o cabo la" else "Nao, criar o cabo la")
+                    Text(if (candidatos.isEmpty()) "Criar o cabo lá" else "Não, criar o cabo lá")
                 }
             }
         },

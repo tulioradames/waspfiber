@@ -341,8 +341,8 @@ tipos = {x["tipo"] for x in pendencias(p)}
 checar("Splitter sem entrada" in tipos, "aponta splitter sem alimentacao")
 checar("Duplex pela metade" in tipos, "aponta duplex com 1 fibra so")
 checar("Nome repetido" in tipos, "aponta nomes repetidos")
-checar("Sem conexao" in tipos, "aponta equipamento sem nenhuma fusao")
-checar("Fusao sem rotulo" in tipos, "aponta fusao sem rotulo")
+checar("Sem conexão" in tipos, "aponta equipamento sem nenhuma fusao")
+checar("Fusão sem rótulo" in tipos, "aponta fusao sem rotulo")
 erros = [x for x in pendencias(p) if x["gravidade"] == "erro"]
 checar(len(erros) >= 2 and pendencias(p)[0]["gravidade"] == "erro",
        "erros vem primeiro na lista", "%d erro(s)" % len(erros))

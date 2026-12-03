@@ -48,7 +48,7 @@ FONTES = {
              "credito": "© colaboradores do OpenStreetMap"},
     # zoom 18 e o maximo confiavel do satelite: no 19 a Esri nao tem foto em
     # muitos lugares (responde erro) - B0.43
-    "satelite": {"rotulo": "Satelite", "zoom_max": 18,
+    "satelite": {"rotulo": "Satélite", "zoom_max": 18,
                  # o servico de tiles da Esri entrega JPEG (o Tk nao le sem
                  # PIL); o "export" da mesma camada entrega PNG do mesmo recorte
                  "url": ("https://server.arcgisonline.com/ArcGIS/rest/services/"
@@ -888,8 +888,8 @@ class MapaWidget(tk.Canvas):
                          font=("TkDefaultFont", 8))
         texto_aviso = self.aviso
         if not texto_aviso and falhou_na_tela and self.erro_rede:
-            texto_aviso = ("Sem conexao com o servidor do mapa." if self.modo == "ver" else
-                           "Sem conexao com o servidor do mapa. A coordenada pode ser "
+            texto_aviso = ("Sem conexão com o servidor do mapa." if self.modo == "ver" else
+                           "Sem conexão com o servidor do mapa. A coordenada pode ser "
                            "digitada ou colada ao lado.")
         if texto_aviso:
             self.create_rectangle(0, 0, w, 26, fill=t.get("ui_painel", "#222"), outline="")

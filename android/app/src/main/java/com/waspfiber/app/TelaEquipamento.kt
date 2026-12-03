@@ -104,7 +104,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             if (atual == null || leitura.accuracy <= atual.accuracy ||
                 leitura.time - atual.time > 15000) ultimaLeitura = leitura
         } else null
-        if (gps != null && !gps.comecar()) mensagem = "Ligue a localizacao (GPS) do celular."
+        if (gps != null && !gps.comecar()) mensagem = "Ligue a localização (GPS) do celular."
         onDispose { gps?.parar() }
     }
 
@@ -165,23 +165,23 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                                label = { Text(t) }, leadingIcon = { IconeTipo(t, 18) })
                 }
             }
-            OutlinedTextField(nome, { nome = it }, label = { Text("Nome / identificacao") },
+            OutlinedTextField(nome, { nome = it }, label = { Text("Nome / identificação") },
                               placeholder = { Text("Ex.: CTO Prata 03") }, singleLine = true,
                               modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(endereco, { endereco = it }, label = { Text("Endereco") },
+            OutlinedTextField(endereco, { endereco = it }, label = { Text("Endereço") },
                               modifier = Modifier.fillMaxWidth())
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                                   contentColor = MaterialTheme.colorScheme.onSurface)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Localizacao", fontSize = 15.sp)
+                    Text("Localização", fontSize = 15.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text(if (lat != null && lon != null) "%.6f, %.6f".format(lat, lon) else "Sem localizacao",
+                    Text(if (lat != null && lon != null) "%.6f, %.6f".format(lat, lon) else "Sem localização",
                          fontSize = 18.sp)
                     Text(when (origem) {
-                        "gps" -> "Da sua posicao (GPS)"
-                        "mapa" -> "Ponto do mapa / da sua posicao ao abrir"
-                        "salva" -> "A que ja estava salva"
+                        "gps" -> "Da sua posição (GPS)"
+                        "mapa" -> "Ponto do mapa / da sua posição ao abrir"
+                        "salva" -> "A que já estava salva"
                         else -> "Use o GPS na frente da caixa"
                     }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     Spacer(Modifier.height(12.dp))
@@ -199,7 +199,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(onClick = { usarLeitura() }, enabled = ultimaLeitura != null,
-                                   modifier = Modifier.weight(1f)) { Text("Usar esta posicao") }
+                                   modifier = Modifier.weight(1f)) { Text("Usar esta posição") }
                             OutlinedButton(onClick = { gpsLigado = false }) { Text("Cancelar") }
                         }
                     } else {
@@ -211,18 +211,18 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                         }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.GpsFixed, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Usar minha posicao (GPS)")
+                            Text("Usar minha posição (GPS)")
                         }
                     }
                 }
             }
             if (item != null && diagrama != null) {
                 val d = diagrama!!.conteudo
-                Text("${d.optJSONArray("equipamentos")?.length() ?: 0} equipamento(s) e " +
-                     "${d.optJSONArray("fusoes")?.length() ?: 0} fusao(oes) neste diagrama",
+                Text("${quantos(d.optJSONArray("equipamentos")?.length() ?: 0, "equipamento")} e " +
+                     "${quantos(d.optJSONArray("fusoes")?.length() ?: 0, "fusão", "fusões")} neste diagrama",
                      color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 OutlinedButton(onClick = { aoFusoes(item) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Abrir diagrama de fusao")
+                    Text("Abrir diagrama de fusão")
                 }
             }
             if (mensagem.isNotEmpty()) Text(mensagem, color = MaterialTheme.colorScheme.error)
@@ -239,8 +239,8 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         AlertDialog(
             onDismissRequest = { conflito = "" },
             title = { Text("Outra pessoa salvou") },
-            text = { Text("$conflito salvou este equipamento depois que voce abriu. Salvar o seu por cima? " +
-                          "(a versao anterior fica no historico do servidor)") },
+            text = { Text("$conflito salvou este equipamento depois que você abriu. Salvar o seu por cima? " +
+                          "(a versão anterior fica no histórico do servidor)") },
             confirmButton = { TextButton(onClick = { conflito = ""; salvar(forcar = true) }) { Text("Salvar por cima") } },
             dismissButton = { TextButton(onClick = { conflito = "" }) { Text("Cancelar") } },
         )

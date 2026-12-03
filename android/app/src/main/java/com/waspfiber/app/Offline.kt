@@ -54,7 +54,7 @@ object Repo {
         atualizarEstado()
     }
 
-    private fun pasta(nome: String) = File(base ?: error("Repo nao iniciado"), nome).also { it.mkdirs() }
+    private fun pasta(nome: String) = File(base ?: error("Repo não iniciado"), nome).also { it.mkdirs() }
     private fun ler(f: File): JSONObject? = try { if (f.exists()) JSONObject(f.readText()) else null } catch (e: Exception) { null }
     private fun gravar(f: File, j: Any) {
         val tmp = File(f.parentFile, f.name + ".tmp")
@@ -125,7 +125,7 @@ object Repo {
         } catch (e: ErroServidor) {
             if (!e.semConexao) throw e
             val c = ler(arqLista(cid)) ?: if (pendentesDa(cid).isNotEmpty()) JSONObject().put("lista", JSONArray()) else throw ErroServidor(
-                "Sem internet, e esta cidade ainda nao foi aberta com internet neste celular. " +
+                "Sem internet, e esta cidade ainda não foi aberta com internet neste celular. " +
                 "O mapa de ruas funciona; os equipamentos aparecem depois de abrir a cidade uma vez com internet.",
                 semConexao = true)
             offline(c.optLong("quando")); c.getJSONArray("lista")
@@ -174,7 +174,7 @@ object Repo {
         } catch (e: ErroServidor) {
             if (!e.semConexao) throw e
             val c = ler(arqCache(cid, did)) ?: throw ErroServidor(
-                "Sem internet, e este local ainda nao foi baixado neste celular.", semConexao = true)
+                "Sem internet, e este local ainda não foi baixado neste celular.", semConexao = true)
             offline(c.optLong("quando"))
             Diagrama(did, c.getJSONObject("conteudo"), c.optString("versao"))
         }

@@ -103,12 +103,12 @@ object MapaOffline {
                 }
             } catch (e: ErroServidor) {
                 withContext(Dispatchers.Main) {
-                    erro = if (e.semConexao) "A conexao caiu. Toque em Baixar de novo: continua de onde parou." else (e.message ?: "Erro")
+                    erro = if (e.semConexao) "A conexão caiu. Toque em Baixar de novo: continua de onde parou." else (e.message ?: "Erro")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { erro = "Nao foi possivel gravar o mapa (espaco no celular?)." }
+                withContext(Dispatchers.Main) { erro = "Não foi possível gravar o mapa (espaço no celular?)." }
             } finally {
                 withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) { baixando = null }
             }

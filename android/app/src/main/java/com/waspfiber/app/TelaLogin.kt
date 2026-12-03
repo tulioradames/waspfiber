@@ -75,9 +75,9 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
             val dom = lembrado.substringAfter("@", "")
             empresa = lista.firstOrNull { dom in it.dominios } ?: lista.singleOrNull()
             dominio = empresa?.dominios?.firstOrNull() ?: ""
-            if (mensagem.startsWith("Sem conexao")) mensagem = ""
+            if (mensagem.startsWith("Sem conexão")) mensagem = ""
         } catch (e: ErroServidor) {
-            mensagem = "Sem conexao com o WaspFiber. Confira a internet e toque em Tentar de novo."
+            mensagem = "Sem conexão com o WaspFiber. Confira a internet e toque em Tentar de novo."
         }
     }
 
@@ -93,10 +93,10 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
         when {
             empresas == null -> { tentativa++; mensagem = "Buscando as empresas..."; return }
             empresa == null -> { mensagem = "Escolha a sua empresa."; return }
-            email == null -> { mensagem = "Digite o seu e-mail (so a parte antes do @)."; return }
+            email == null -> { mensagem = "Digite o seu e-mail (só a parte antes do @)."; return }
             senha.isEmpty() -> { mensagem = "Digite a senha."; return }
             criar && nome.isBlank() -> { mensagem = "Informe o seu nome."; return }
-            criar && senha != senha2 -> { mensagem = "As duas senhas nao conferem."; return }
+            criar && senha != senha2 -> { mensagem = "As duas senhas não conferem."; return }
             criar && senha.length < 8 -> { mensagem = "A senha precisa ter pelo menos 8 caracteres."; return }
         }
         ocupado = true
@@ -220,12 +220,12 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                                                        color = MaterialTheme.colorScheme.onPrimary)
                 else Text(if (criar) "Criar conta" else "Entrar", fontSize = 16.sp)
             }
-            if (empresas == null && mensagem.startsWith("Sem conexao")) {
+            if (empresas == null && mensagem.startsWith("Sem conexão")) {
                 TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
             }
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center, modifier = Modifier.padding(top = 8.dp)) {
-                Text(if (criar) "Ja tem conta?" else "Ainda nao tem conta?",
+                Text(if (criar) "Já tem conta?" else "Ainda não tem conta?",
                      color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 TextButton(onClick = { criar = !criar; mensagem = ""; mensagemOk = false }) {
                     Text(if (criar) "Entrar" else "Criar conta")
