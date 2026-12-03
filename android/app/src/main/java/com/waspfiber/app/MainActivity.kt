@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
         // modo offline: quando a internet volta, manda o que ficou guardado no celular
         (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager)
             .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { Repo.enviarDepois() }
+                override fun onAvailable(network: Network) { Repo.aoVoltarRede() }
             })
         // M0.13: com rede o mapa e online; sem rede, o mapa baixado
         MapaOffline.vigiarRede(this)

@@ -62,7 +62,12 @@ object MapaOffline {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val principal = android.os.Handler(android.os.Looper.getMainLooper())
         comRede = temInternet(cm)
-        val atualizar = { principal.post { comRede = temInternet(cm) }; Unit }
+        val atualizar = { principal.post {
+            val antes = comRede
+            comRede = temInternet(cm)
+            // M0.19: a internet voltou de fato (rede com acesso): confere o servidor e tira a faixa
+            if (!antes && comRede) Repo.aoVoltarRede()
+        }; Unit }
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) = atualizar()
             override fun onLost(network: android.net.Network) { principal.post { comRede = false } }

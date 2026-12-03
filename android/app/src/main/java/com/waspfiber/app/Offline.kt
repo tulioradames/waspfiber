@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -261,6 +262,25 @@ object Repo {
     }
 
     fun enviarDepois() { escopo.launch { enviarPendentes() } }
+
+    /** M0.19: a rede do celular voltou. Se a faixa "Sem internet" esta na tela, confere se o
+     *  servidor responde (algumas tentativas, a rede leva uns segundos pra firmar) e tira a faixa
+     *  sozinha, sem precisar tocar em Atualizar. Sem servidor, a faixa continua. */
+    fun aoVoltarRede() {
+        if (!EstadoOffline.semConexao) { enviarDepois(); return }
+        if (base == null || Api.token == null) return
+        escopo.launch {
+            for (espera in longArrayOf(0L, 2000L, 5000L, 10000L)) {
+                if (espera > 0) delay(espera)
+                if (!EstadoOffline.semConexao) return@launch
+                val respondeu = try { Api.cidadesJson(); true } catch (e: ErroServidor) { !e.semConexao } catch (e: Exception) { false }
+                if (respondeu) {
+                    withContext(Dispatchers.Main) { online(); EstadoOffline.rodada++ }
+                    return@launch
+                }
+            }
+        }
+    }
 
     /** manda a fila pro servidor. Devolve quantos foram. */
     suspend fun enviarPendentes(): Int = trava.withLock {

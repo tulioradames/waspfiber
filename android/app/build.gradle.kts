@@ -24,8 +24,8 @@ android {
         applicationId = "com.waspfiber.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 18
-        versionName = "M0.18"
+        versionCode = 19
+        versionName = "M0.19"
     }
 
     signingConfigs {
