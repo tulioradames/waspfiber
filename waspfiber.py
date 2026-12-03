@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.57"
+VERSAO = "B0.58"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -1624,7 +1624,7 @@ PORTAS_POR_BANDEJA = 24     # 2 fileiras de 12 por bandeja
 ALT_FILEIRA_DIO = 44.0
 LARGURA_CABO = 220.0
 ALT_FIBRA = 15.0
-LARGURA_ACOMODADOR = 316.0   # B0.57: folga pro nome do splitter
+LARGURA_ACOMODADOR = 332.0   # B0.57/B0.58: folga pro nome do splitter
 ALT_SAIDA_SPLITTER = 15.0
 LARGURA_ATIVO = {"OLT": 284.0, "SWITCH": 436.0, "RB": 316.0}
 CELULA_MODULO = {"GPON-8": 32.0, "GPON-16": 32.0, "CONTROLE": 46.0,
@@ -2439,8 +2439,9 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
     por_cima = []          # destaque do rastreio e rotulos ficam acima das caixas
     # B0.55: caixas dos rotulos ja desenhados (pra nao encavalar); B0.57: as
     # caixas dos equipamentos entram tambem, pro rotulo nao cair em cima delas
-    rotulos_postos = [(e.pos_x, e.pos_y, e.pos_x + layout_equipamento(e)["largura"],
-                       e.pos_y + layout_equipamento(e)["altura"], "caixa")
+    # B0.58: com 8 de folga em volta, o rotulo nem encosta na borda da caixa
+    rotulos_postos = [(e.pos_x - 8, e.pos_y - 8, e.pos_x + layout_equipamento(e)["largura"] + 8,
+                       e.pos_y + layout_equipamento(e)["altura"] + 8, "caixa")
                       for e in rede.equipamentos.values()]
 
     # ---- fusoes ----
@@ -2668,7 +2669,14 @@ def _lugar_do_rotulo(pts, texto, postos):
             if escolhido:
                 break
     if escolhido is None:
+        # B0.58: ultimo recurso: o meio do caminho, empurrado de lado pra fora
+        # da caixa que ele cobriria (pro lado que anda menos)
         x, y = _ponto_no_caminho(pts, 0.5)
+        for b in postos:
+            if (len(b) > 4 and x - larg < b[2] and b[0] < x + larg
+                    and y - 7 - alt < b[3] and b[1] < y - 7 + alt):
+                esq, dir_ = (x + larg) - b[0], b[2] - (x - larg)
+                x = x - esq if esq <= dir_ else x + dir_
         escolhido = (x, y, (x - larg, y - 7 - alt, x + larg, y - 7 + alt))
     postos.append(escolhido[2])
     return escolhido[0], escolhido[1]
