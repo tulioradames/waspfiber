@@ -91,12 +91,16 @@ private fun corNivel(dbm: Double?) = when (classificarPotencia(dbm)) {
 
 /** M0.16: etiqueta so com texto e contorno fino (as cores fortes sairam) */
 @Composable
-private fun SeloEq(tipo: String) {
+private fun SeloEq(tipo: String, larguraFixa: Boolean = false) {
+    // M0.19: na lista, todas as etiquetas com a mesma largura (68dp), texto centralizado
     Surface(color = Color.Transparent, shape = RoundedCornerShape(4.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = if (larguraFixa) Modifier.width(68.dp) else Modifier) {
         Text(if (tipo == Modelo.ACOMODADOR) "ACOMOD." else tipo,
              color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, letterSpacing = 0.6.sp,
-             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+             fontWeight = FontWeight.SemiBold, maxLines = 1,
+             textAlign = if (larguraFixa) androidx.compose.ui.text.style.TextAlign.Center else null,
+             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
     }
 }
 
@@ -578,7 +582,7 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
             Card(onClick = { aoAbrir(e.id) }, modifier = Modifier.fillMaxWidth(),
                  colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Row(Modifier.padding(14.dp, 14.dp, 14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(78.dp)) { SeloEq(e.tipo) }   // coluna fixa: nomes alinhados
+                    Box(Modifier.width(78.dp)) { SeloEq(e.tipo, larguraFixa = true) }   // coluna fixa: nomes alinhados
                     Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
                         Text(e.nome, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

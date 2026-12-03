@@ -872,9 +872,11 @@ _seq = [tela.mapa_cidade.fonte]
 for _ in range(2):
     tela._trocar_fonte_mapa()
     _seq.append(tela.mapa_cidade.fonte)
-checar(_f == "mapa" and _seq == ["escuro", "satelite", "mapa"]
-       and tela.bt_fonte_mapa.cget("text") == "Mapa escuro",
-       "botao roda mapa -> escuro -> satelite -> mapa", (_seq, tela.bt_fonte_mapa.cget("text")))
+# B0.57: no tema grafite, sem escolha anterior, o mapa ja abre escuro
+checar(_f == "escuro" and _seq == ["satelite", "mapa", "escuro"]
+       and tela.bt_fonte_mapa.cget("text") == fttx.mapa.FONTES["satelite"]["rotulo"],
+       "grafite abre no mapa escuro; botao roda escuro -> satelite -> mapa -> escuro",
+       (_f, _seq, tela.bt_fonte_mapa.cget("text")))
 tela._trocar_fonte_mapa()
 checar(fttx.mapa.TIPOS_LOCAL[1] == ("CEO", "CEO"), "tipo 'CEO' (sem 'Caixa de emenda')")
 print("== editar e excluir (B0.45) ==")

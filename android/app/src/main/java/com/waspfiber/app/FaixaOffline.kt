@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val AMARELO = Color(0xFFF2B84B)
+// M0.19: no Modo Sol a faixa e ambar claro (antes ficava marrom-escura no topo claro)
+private val SOL_FUNDO = Color(0xFFFEF3C7)
+private val SOL_TEXTO = Color(0xFF78350F)
 
 /** Faixa no alto das telas: sem internet, alteracoes aguardando envio e
  *  conflitos (alguem salvou o mesmo local antes). */
@@ -36,33 +39,36 @@ fun FaixaOffline() {
     val conflitos = pend.filter { it.conflito.isNotEmpty() || it.erro.isNotEmpty() }
     val aguardando = pend.size - conflitos.size
     if (!sem && pend.isEmpty()) return
-    Column(Modifier.fillMaxWidth().background(Color(0xFF2A2416)).padding(horizontal = 14.dp, vertical = 6.dp),
+    val sol = Tema.sol
+    val destaque = if (sol) SOL_TEXTO else AMARELO
+    val texto = if (sol) SOL_TEXTO else Color(0xFFEEF1F4)
+    Column(Modifier.fillMaxWidth().background(if (sol) SOL_FUNDO else Color(0xFF2A2416)).padding(horizontal = 14.dp, vertical = 6.dp),
            verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (sem) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CloudOff, null, tint = AMARELO, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.CloudOff, null, tint = destaque, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text("Sem internet" + Repo.textoBaixado().let { if (it.isEmpty()) "" else " — mostrando o que foi baixado ($it)" },
-                 color = AMARELO, fontSize = 12.sp)
+                 color = destaque, fontSize = 12.sp)
         }
         if (aguardando > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CloudUpload, null, tint = AMARELO, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.CloudUpload, null, tint = destaque, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text("${quantos(aguardando, "alteração salva", "alterações salvas")} no celular, aguardando envio",
-                 color = Color(0xFFEEF1F4), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                 color = texto, fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (EstadoOffline.enviando) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            else TextButton(onClick = { Repo.enviarDepois() }) { Text("Enviar agora", fontSize = 12.sp) }
+            else TextButton(onClick = { Repo.enviarDepois() }) { Text("Enviar agora", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
         }
         for (p in conflitos) Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, null, tint = Color(0xFFE5736A), modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.Warning, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (p.conflito.isNotEmpty()) "${p.titulo}: ${p.conflito} salvou antes de você enviar."
                      else "${p.titulo}: o servidor recusou (${p.erro}).",
-                     color = Color(0xFFEEF1F4), fontSize = 12.sp)
+                     color = texto, fontSize = 12.sp)
             }
             Row {
-                TextButton(onClick = { Repo.manterMinha(p) }) { Text("Manter a minha", fontSize = 12.sp) }
-                TextButton(onClick = { Repo.usarDoServidor(p) }) { Text("Usar a do servidor", fontSize = 12.sp) }
+                TextButton(onClick = { Repo.manterMinha(p) }) { Text("Manter a minha", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
+                TextButton(onClick = { Repo.usarDoServidor(p) }) { Text("Usar a do servidor", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
             }
         }
     }

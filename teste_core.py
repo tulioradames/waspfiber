@@ -463,8 +463,10 @@ _rgb = mapa.escurecer_png(_png(2, b"\1\xf2\xef\xe9\x0e\x11\x16"))
 checar(_rgb[:4] == b"\x89PNG" and _rgb != _png(2, b"\1\xf2\xef\xe9\x0e\x11\x16"),
        "escuro: PNG RGB (com filtro) tambem e convertido")
 checar(mapa.fonte_inicial() == "mapa", "abre no mapa de ruas")
+checar(mapa.fonte_inicial(True) == "escuro", "B0.57: tema escuro sem escolha abre no mapa escuro")
 mapa.gravar_config({"fonte": "satelite"})
 checar(mapa.fonte_inicial() == "satelite", "lembra a fonte escolhida")
+checar(mapa.fonte_inicial(True) == "satelite", "B0.57: a escolha da pessoa vale mais que o tema")
 mapa.gravar_config({"fonte": "google_hibrido"})
 checar(mapa.fonte_inicial() == "mapa", "fonte desconhecida (versao antiga) volta pro mapa")
 checar(not hasattr(mapa, "chave_google") and not hasattr(mapa, "URL_GOOGLE"),

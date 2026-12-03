@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.56"
+VERSAO = "B0.57"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -1624,7 +1624,7 @@ PORTAS_POR_BANDEJA = 24     # 2 fileiras de 12 por bandeja
 ALT_FILEIRA_DIO = 44.0
 LARGURA_CABO = 220.0
 ALT_FIBRA = 15.0
-LARGURA_ACOMODADOR = 300.0
+LARGURA_ACOMODADOR = 316.0   # B0.57: folga pro nome do splitter
 ALT_SAIDA_SPLITTER = 15.0
 LARGURA_ATIVO = {"OLT": 284.0, "SWITCH": 436.0, "RB": 316.0}
 CELULA_MODULO = {"GPON-8": 32.0, "GPON-16": 32.0, "CONTROLE": 46.0,
@@ -1804,13 +1804,17 @@ class Cena:
                            "lw": largura, "dash": tracejado, "tags": tuple(tags)})
 
     def texto(self, x, y, texto, tamanho=9.0, cor=None, ancora="w",
-              negrito=False, tags=(), fundo=None):
-        """fundo: cor de uma pilula atras do texto (rotulo em cima de fibra)."""
+              negrito=False, tags=(), fundo=None, caber=None):
+        """fundo: cor de uma pilula atras do texto (rotulo em cima de fibra).
+        caber: largura maxima (B0.57); na tela o texto e cortado com '…' pela
+        medida real da fonte (no zoom pequeno a letra tem tamanho minimo)."""
         it = {"t": "texto", "x": x, "y": y, "s": texto,
               "tam": tamanho, "cor": cor or self.tema["porta_cor"],
               "anc": ancora, "bold": negrito, "tags": tuple(tags)}
         if fundo:
             it["fundo"] = fundo
+        if caber:
+            it["caber"] = caber
         self.itens.append(it)
 
     def fluxo(self, x, y, partes, tamanho=6.6, cor=None):
@@ -1906,9 +1910,9 @@ def _desenhar_titulo(cena, eq, x0, y0, largura, subtitulo):
     util = largura - 24.0
     nome = caber_texto(eq.nome, util, 9.0, True)
     cena.texto(x0 + 12, y0 + 12.0, nome, 9.0, t["titulo_cor"], "w", True,
-               tags=(tag_eq, tag_tit))
+               tags=(tag_eq, tag_tit), caber=util)
     cena.texto(x0 + 12, y0 + 25.0, caber_texto(subtitulo, util, t["tipo_tam"]),
-               t["tipo_tam"], t["tipo_cor"], "w", tags=(tag_eq, tag_tit))
+               t["tipo_tam"], t["tipo_cor"], "w", tags=(tag_eq, tag_tit), caber=util)
     cena.titulos[eq.id] = {"x0": x0, "y0": y0, "x1": x0 + largura, "y1": y0 + ALT_TITULO}
 
 
@@ -2217,9 +2221,9 @@ def _desenhar_acomodador(cena, rede, eq, x0, y0, info):
     saidas_esq = eq.lado_efetivo() == "esquerda"
     y = y0 + ALT_TITULO + 8.0
     for mod in eq.modulos.values():
-        cena.texto(x0 + 12, y + 8, ("%s  ·  PLC %s%s" % (mod.nome.upper(), mod.tipo,
-                                                         _tipo_do_modulo(rede, eq, mod)))[:54],
-                   6.2, t["modulo_cor"], "w", tags=(tag_eq,))
+        cab = "%s  ·  PLC %s%s" % (mod.nome.upper(), mod.tipo, _tipo_do_modulo(rede, eq, mod))
+        cena.texto(x0 + 12, y + 8, caber_texto(cab, largura - 24.0, 6.2), 6.2,
+                   t["modulo_cor"], "w", tags=(tag_eq,), caber=largura - 24.0)
         y += 18.0
         saidas = sorted(n for n in mod.portas if n != 1)
         alt = max(len(saidas) * ALT_SAIDA_SPLITTER + 10.0, 44.0)
@@ -2271,8 +2275,8 @@ def _desenhar_ativo(cena, rede, eq, x0, y0, info):
     y = y0 + ALT_TITULO + 8.0
     for mod in eq.modulos.values():
         extra = "  ·  GBIC %s" % mod.gbic_fixo if mod.gbic_fixo else ""
-        cena.texto(x0 + 12, y + 8, (mod.nome.upper() + extra)[:52], 6.2, t["modulo_cor"],
-                   "w", tags=(tag_eq,))
+        cena.texto(x0 + 12, y + 8, caber_texto(mod.nome.upper() + extra, largura - 24.0, 6.2),
+                   6.2, t["modulo_cor"], "w", tags=(tag_eq,), caber=largura - 24.0)
         y += 18.0
         celula, colunas, fileiras = _grade_ativo(eq, mod)
         gaiola = celula - 6.0
@@ -2330,12 +2334,10 @@ def _desenhar_ativo_vertical(cena, rede, eq, x0, y0, info):
     portas_esq = eq.lado_efetivo() == "esquerda"
     y = y0 + ALT_TITULO + 8.0
     for mod in eq.modulos.values():
-        extra = "  ·  GBIC %s" % mod.gbic_fixo if mod.gbic_fixo else ""
-        texto = mod.nome.upper() + extra
-        if len(texto) > 34:
-            texto = texto[:33] + "…"
+        extra = " · GBIC %s" % mod.gbic_fixo if mod.gbic_fixo else ""
+        texto = caber_texto(mod.nome.upper() + extra, largura - 28.0, 6.0)
         cena.texto(x0 + largura / 2.0, y + 8, texto, 6.0, t["modulo_cor"], "center",
-                   tags=(tag_eq,))
+                   tags=(tag_eq,), caber=largura - 28.0)
         y += 16.0
         cena.ret(x0 + 6, y - 1, largura - 12, mod.num_portas * ALT_FIBRA + 2,
                  fill=t["bandeja"], outline=t["chassi_borda"], largura=0.8, tags=(tag_eq,))
@@ -2435,7 +2437,11 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
     itens_equipamentos = cena.itens
     cena.itens = []
     por_cima = []          # destaque do rastreio e rotulos ficam acima das caixas
-    rotulos_postos = []    # B0.55: caixas dos rotulos ja desenhados (pra nao encavalar)
+    # B0.55: caixas dos rotulos ja desenhados (pra nao encavalar); B0.57: as
+    # caixas dos equipamentos entram tambem, pro rotulo nao cair em cima delas
+    rotulos_postos = [(e.pos_x, e.pos_y, e.pos_x + layout_equipamento(e)["largura"],
+                       e.pos_y + layout_equipamento(e)["altura"], "caixa")
+                      for e in rede.equipamentos.values()]
 
     # ---- fusoes ----
     for f in sorted(rede.fusoes.values(), key=lambda x: x.id):
@@ -2491,12 +2497,15 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
             del cena.itens[n:]
     # a fibra que so passa por tras de uma caixa some atras dela (como no
     # papel), em vez de riscar por cima das portas
-    cena.itens = cena.itens + itens_equipamentos + por_cima
+    cena.itens = cena.itens + itens_equipamentos
 
     _desenhar_conexoes(cena, rede)
     cena.potencias = potencias
     if potencias:
         _desenhar_potencias(cena, rede, potencias)
+    # B0.57: destaque e rotulos por ultimo (camada de cima): nenhuma linha,
+    # conector ou valor de sinal passa por cima deles
+    cena.itens += por_cima
 
     # portas marcadas com Shift (fusao em lote)
     for chave in (selecao_lote or ()):
@@ -2611,27 +2620,76 @@ _LARGURAS = {" ": 278, "!": 278, '"': 355, "'": 191, "(": 333, ")": 333, ",": 27
              "T": 611, "U": 722, "V": 667, "X": 667, "Y": 667, "Z": 611}
 
 
+def _ponto_no_caminho(pts, fracao):
+    """Ponto a 'fracao' do comprimento do caminho (nao do numero de pontos:
+    no jumper em angulo os pontos ficam todos nos cantos)."""
+    trechos = [((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+               for (x0, y0), (x1, y1) in zip(pts, pts[1:])]
+    falta = sum(trechos) * fracao
+    for (a, b), d in zip(zip(pts, pts[1:]), trechos):
+        if d > 0 and falta <= d:
+            k = falta / d
+            return (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)
+        falta -= d
+    return pts[-1]
+
+
 def _lugar_do_rotulo(pts, texto, postos):
-    """Ponto da curva onde o rotulo da fusao nao cobre outro rotulo: tenta o
-    meio e depois 1/3, 2/3, 1/4, 3/4 do caminho; anota a caixa usada."""
-    larg = largura_texto(texto, 6.6) * FOLGA_TELA / 2 + 4
-    alt = 6.6
+    """Ponto da curva onde o rotulo da fusao nao cobre outro rotulo nem uma
+    caixa: tenta o meio e depois outros pontos do caminho; anota a caixa usada.
+    B0.57: a caixa reservada e maior, porque com o zoom pequeno a letra tem
+    tamanho minimo e fica relativamente maior que o desenho."""
+    larg = largura_texto(texto, 6.6) * FOLGA_TELA * 0.75 + 5
+    alt = 9.0
     escolhido = None
-    for fracao in (0.5, 0.36, 0.64, 0.25, 0.75, 0.15, 0.85):
-        x, y = pts[min(len(pts) - 1, int(len(pts) * fracao))]
-        caixa = (x - larg, y - 7 - alt, x + larg, y - 7 + alt)
-        if not any(caixa[0] < b[2] and b[0] < caixa[2] and caixa[1] < b[3] and b[1] < caixa[3]
-                   for b in postos):
-            escolhido = (x, y, caixa)
+    # em cima da linha primeiro; se nao der, logo abaixo dela
+    for desloc in (0.0, 15.0):
+        for fracao in (0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78, 0.14, 0.86):
+            x, y = _ponto_no_caminho(pts, fracao)
+            y += desloc
+            caixa = (x - larg, y - 7 - alt, x + larg, y - 7 + alt)
+            if not any(caixa[0] < b[2] and b[0] < caixa[2] and caixa[1] < b[3] and b[1] < caixa[3]
+                       for b in postos):
+                escolhido = (x, y, caixa)
+                break
+        if escolhido:
             break
     if escolhido is None:
-        x, y = pts[len(pts) // 2]
+        # tudo ocupado: aceita encostar noutro rotulo, mas nao em cima de caixa
+        for desloc in (0.0, 15.0):
+            for fracao in (0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78, 0.14, 0.86):
+                x, y = _ponto_no_caminho(pts, fracao)
+                y += desloc
+                caixa = (x - larg, y - 7 - alt, x + larg, y - 7 + alt)
+                if not any(caixa[0] < b[2] and b[0] < caixa[2] and caixa[1] < b[3]
+                           and b[1] < caixa[3] for b in postos if len(b) > 4):
+                    escolhido = (x, y, caixa)
+                    break
+            if escolhido:
+                break
+    if escolhido is None:
+        x, y = _ponto_no_caminho(pts, 0.5)
         escolhido = (x, y, (x - larg, y - 7 - alt, x + larg, y - 7 + alt))
     postos.append(escolhido[2])
     return escolhido[0], escolhido[1]
 
 
 FATOR_DPI = 1.0   # B0.55: 1.0 em 100%; 1.25 em 125%; 1.5 em 150%...
+
+
+def area_de_trabalho(raiz):
+    """B0.57: (x, y, largura, altura) da tela SEM a barra de tarefas. Antes a
+    janela usava a tela inteira menos 90 px e, em telas de 900 px de altura, o
+    rodape ficava escondido atras da barra de tarefas."""
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+        r = wt.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):
+            return r.left, r.top, r.right - r.left, r.bottom - r.top
+    except Exception:
+        pass
+    return 0, 0, raiz.winfo_screenwidth(), raiz.winfo_screenheight() - 48
 
 
 def medir_escala_da_tela(raiz):
@@ -4178,7 +4236,7 @@ class DialogLocal(DialogoBase):
         topo.pack(fill="x", pady=(0, 6))
         ttk.Label(topo, text="Clique no mapa para marcar o local. Arraste move, "
                              "roda do mouse dá zoom.", style="Fraco.TLabel").pack(side="left")
-        self.var_fonte = tk.StringVar(value=mapa.fonte_inicial())
+        self.var_fonte = tk.StringVar(value=mapa.fonte_inicial(bool(TEMA.get("escuro"))))
         self.quadro_fontes = ttk.Frame(topo)
         self.quadro_fontes.pack(side="right")
         self._montar_fontes()
@@ -6126,8 +6184,11 @@ class App(tk.Tk):
         medir_escala_da_tela(self)
         nix_ui.usar_janela(self)
         self.title(APP_NOME)
-        tela_l, tela_a = self.winfo_screenwidth(), self.winfo_screenheight()
-        self.geometry("%dx%d" % (min(ppx(1380), tela_l - 40), min(ppx(850), tela_a - 90)))
+        ax, ay, tela_l, tela_a = area_de_trabalho(self)
+        # altura: a area livre menos a barra de titulo (~40 px) e uma folga
+        larg, alt = min(ppx(1380), tela_l - 40), min(ppx(850), tela_a - ppx(40) - 16)
+        self.geometry("%dx%d+%d+%d" % (larg, alt, ax + max(0, (tela_l - larg) // 2),
+                                       ay + max(0, (tela_a - alt - ppx(40)) // 3)))
         nix_ui.barra_de_titulo_em_todas(self, TEMA.get("escuro", True), TEMA["ui_fundo"])
         self.minsize(min(ppx(1000), tela_l - 80), min(ppx(620), tela_a - 120))
 
@@ -6609,10 +6670,10 @@ class App(tk.Tk):
         rodape = tk.Frame(self, bg=t["ui_painel"])
         rodape.pack(fill="x", side="bottom")
         self.status = ttk.Label(rodape, text="Pronto.", style="Status.TLabel")
-        self.status.pack(side="left", padx=14, pady=5)
+        self.status.pack(side="left", padx=14, pady=6)
         self.status_direita = ttk.Label(rodape, text="Ctrl K  comandos     F1  ajuda",
                                         style="Status.TLabel")
-        self.status_direita.pack(side="right", padx=14)
+        self.status_direita.pack(side="right", padx=14, pady=6)
 
         # ----- barra do topo -----
         barra = tk.Frame(self, bg=t["ui_fundo"])
@@ -7135,7 +7196,15 @@ class App(tk.Tk):
                 if it["tam"] * e < 3.2:
                     continue   # zoom muito pequeno: nem desenha o texto
                 x, y = px(it["x"], it["y"])
-                c.create_text(x, y, text=it["s"], font=fonte_de(it["tam"], it["bold"]),
+                s = it["s"]
+                if it.get("caber"):
+                    f = fonte_de(it["tam"], it["bold"])
+                    limite = it["caber"] * e
+                    if f.measure(s) > limite:
+                        while len(s) > 2 and f.measure(s + "\u2026") > limite:
+                            s = s[:-1]
+                        s = s.rstrip(" ·") + "\u2026"
+                c.create_text(x, y, text=s, font=fonte_de(it["tam"], it["bold"]),
                               fill=it["cor"],
                               anchor={"w": "w", "e": "e", "center": "center"}[it["anc"]],
                               tags=tags)

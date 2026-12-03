@@ -399,9 +399,13 @@ def fontes_disponiveis():
     return FONTES_DISPONIVEIS
 
 
-def fonte_inicial():
+def fonte_inicial(tema_escuro=False):
+    """A fonte que a pessoa escolheu por ultimo; sem escolha, B0.57: no tema
+    escuro (grafite) abre no mapa escuro, pra nao estourar um bloco claro."""
     preferida = ler_config().get("fonte")
-    return preferida if preferida in FONTES_DISPONIVEIS else FONTES_DISPONIVEIS[0]
+    if preferida in FONTES_DISPONIVEIS:
+        return preferida
+    return "escuro" if tema_escuro else FONTES_DISPONIVEIS[0]
 
 
 VISTA_PADRAO = (-15.78, -47.93, 4)    # Brasil inteiro
@@ -551,7 +555,7 @@ class MapaWidget(tk.Canvas):
         vista = ler_ultima_vista()
         self.lat, self.lon = centro if centro else vista[:2]
         self.zoom = zoom if zoom is not None else (17 if centro else vista[2])
-        self.fonte = fonte if fonte in FONTES else fonte_inicial()
+        self.fonte = fonte if fonte in FONTES else fonte_inicial(bool(tema.get("escuro")))
         self.zoom = min(self.zoom, self.zoom_max())    # satelite vai so ate o 18
         self.marcador = None                  # (lat, lon)
         self.ao_marcar = ao_marcar
