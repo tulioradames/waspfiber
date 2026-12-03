@@ -123,7 +123,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             try {
                 if (item == null) {
                     val conteudo = Local.novoDiagrama(tipo, nome.trim(), cidade.titulo, endereco.trim(), lat, lon)
-                    Repo.criarDiagrama(cidade.id, nome.trim(), conteudo)
+                    EstadoOffline.recemCriado = Repo.criarDiagrama(cidade.id, nome.trim(), conteudo).id
                 } else {
                     val d = diagrama ?: Repo.abrir(cidade.id, item.id)
                     val conteudo = Local.atualizar(JSONObject(d.conteudo.toString()), tipo, nome.trim(),
@@ -145,7 +145,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         topBar = { Column {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
-                title = { Text(if (item == null) "Novo equipamento" else item.titulo, fontSize = 19.sp) },
+                title = { Text(if (item == null) "Novo local" else item.titulo, fontSize = 19.sp) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
             FaixaOffline()
@@ -230,7 +230,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                    modifier = Modifier.fillMaxWidth().height(50.dp)) {
                 if (salvando) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp,
                                                         color = MaterialTheme.colorScheme.onPrimary)
-                else Text(if (item == null) "Criar equipamento" else "Salvar", fontSize = 16.sp)
+                else Text(if (item == null) "Criar local" else "Salvar", fontSize = 16.sp)
             }
         }
     }

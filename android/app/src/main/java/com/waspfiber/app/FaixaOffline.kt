@@ -30,7 +30,8 @@ private val AMARELO = Color(0xFFF2B84B)
  *  conflitos (alguem salvou o mesmo local antes). */
 @Composable
 fun FaixaOffline() {
-    val sem = EstadoOffline.semConexao
+    // M0.17: o aparelho sem rede ja liga a faixa (antes so depois de uma ida ao servidor)
+    val sem = EstadoOffline.semConexao || !MapaOffline.comRede
     val pend = EstadoOffline.pendentes
     val conflitos = pend.filter { it.conflito.isNotEmpty() || it.erro.isNotEmpty() }
     val aguardando = pend.size - conflitos.size
@@ -40,7 +41,7 @@ fun FaixaOffline() {
         if (sem) Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.CloudOff, null, tint = AMARELO, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Sem internet" + Repo.textoBaixado().let { if (it.isEmpty()) "" else " - mostrando o que foi baixado ($it)" },
+            Text("Sem internet" + Repo.textoBaixado().let { if (it.isEmpty()) "" else " — mostrando o que foi baixado ($it)" },
                  color = AMARELO, fontSize = 12.sp)
         }
         if (aguardando > 0) Row(verticalAlignment = Alignment.CenterVertically) {

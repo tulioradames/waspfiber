@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -330,8 +331,23 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                     if (origem == null && eqAberto != null) {
                         if (eqAberto.tipo !in listOf(Modelo.DIO, Modelo.CABO))
                             IconButton(onClick = { novoModulo = true }) { Icon(Icons.Default.Add, "Adicionar") }
-                        IconButton(onClick = { renomear = true }) { Icon(Icons.Default.Edit, "Renomear") }
-                        IconButton(onClick = { excluir = true }) { Icon(Icons.Default.Delete, "Excluir") }
+                        // M0.17: renomear/excluir no menu "mais" (a lixeira longe do Salvar)
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Default.MoreVert, "Mais opções")
+                            }
+                            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Renomear") },
+                                    leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                    onClick = { menu = false; renomear = true })
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Excluir equipamento", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { menu = false; excluir = true })
+                            }
+                        }
                     }
                     IconButton(onClick = { salvar() }, enabled = alterado && !salvando) {
                         if (salvando) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -579,7 +595,9 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
         if (pot.fontes.isEmpty()) item {
             Text(if (e.tipo in Modelo.ATIVOS) "Toque numa porta para informar a potência de saída (dBm). " +
                      "O sinal segue por toda a rota deste diagrama."
-                 else "Sem sinal neste diagrama: informe a potência nas portas da OLT.",
+                 else if (m.equipamentos().any { it.tipo == "OLT" })
+                     "Sem sinal neste diagrama: informe a potência nas portas da OLT."
+                 else "Sem sinal aqui: ligue o cabo de entrada a um POP com a potência da OLT informada.",
                  fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
@@ -717,7 +735,7 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, qtdInicial: Int 
                             enabled = pode, shape = RoundedCornerShape(8.dp),
                             color = if (pode) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background,
                             border = androidx.compose.foundation.BorderStroke(1.dp,
-                                if (pode) VERDE.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline),
+                                if (pode) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                             modifier = Modifier.heightIn(min = 46.dp)) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -730,7 +748,7 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, qtdInicial: Int 
                 }
             }
             Text(if ((qtd.toIntOrNull() ?: 1) > 1) "Toque na PRIMEIRA porta de destino: as ${qtd} ficam em sequência (1-1, 2-2...)."
-                 else "Verde = livre. Toque na porta para fundir.", fontSize = 12.sp,
+                 else "Com contorno = livre; apagada = já em uso. Toque na porta para fundir.", fontSize = 12.sp,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

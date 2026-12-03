@@ -31,6 +31,8 @@ object EstadoOffline {
     var baixadoEm by mutableStateOf(0L)
     /** sobe a cada envio que muda dados no servidor: as telas recarregam */
     var rodada by mutableStateOf(0)
+    /** M0.17: local recem-criado; o mapa abre o cartao dele ao voltar */
+    var recemCriado by mutableStateOf("")
 }
 
 class Salvo(val versao: String, val enviado: Boolean)
@@ -124,10 +126,10 @@ object Repo {
             }
         } catch (e: ErroServidor) {
             if (!e.semConexao) throw e
-            val c = ler(arqLista(cid)) ?: if (pendentesDa(cid).isNotEmpty()) JSONObject().put("lista", JSONArray()) else throw ErroServidor(
+            val c = ler(arqLista(cid)) ?: if (pendentesDa(cid).isNotEmpty()) JSONObject().put("lista", JSONArray()) else { offline(0); throw ErroServidor(
                 "Sem internet, e esta cidade ainda não foi aberta com internet neste celular. " +
-                "O mapa de ruas funciona; os equipamentos aparecem depois de abrir a cidade uma vez com internet.",
-                semConexao = true)
+                "O mapa de ruas funciona; os locais aparecem depois de abrir a cidade uma vez com internet.",
+                semConexao = true) }
             offline(c.optLong("quando")); c.getJSONArray("lista")
         }
         // o que esta na fila deste celular vale mais (e os criados sem internet aparecem)

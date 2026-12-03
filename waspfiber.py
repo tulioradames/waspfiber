@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.54"
+VERSAO = "B0.55"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -1553,7 +1553,7 @@ TEMA_GRAFITE = {
     "livre": "#39424a", "uso": "#53c08d", "parcial": "#d9a441",
     "fibra": "#64727c", "duplex1": "#e08a4c", "duplex2": "#6aa9e0",
     "rotulo_cor": "#8b98a2",
-    "destaque": "#4dd0e1", "halo": "#1f3b42", "selecao": "#4dd0e1",
+    "destaque": "#4dd0e1", "halo": "#1d4f59", "selecao": "#4dd0e1",
     "cabecalho_cor": "#eef1f4",
     # equipamentos "de verdade" (B0.25)
     "chassi": "#161b22", "chassi_borda": "#2c3440", "chassi_titulo": "#13171d",
@@ -2398,6 +2398,7 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
     itens_equipamentos = cena.itens
     cena.itens = []
     por_cima = []          # destaque do rastreio e rotulos ficam acima das caixas
+    rotulos_postos = []    # B0.55: caixas dos rotulos ja desenhados (pra nao encavalar)
 
     # ---- fusoes ----
     for f in sorted(rede.fusoes.values(), key=lambda x: x.id):
@@ -2422,10 +2423,14 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
         pts = _bezier(p0, c1, c2, p3)
         if f.id in destaque:
             n = len(cena.itens)
-            cena.linha(pts, t["halo"], 7.0, None, tags=("fusao:%s" % f.id,))
-            cena.linha(pts, t["destaque"], 1.8, dash, tags=("fusao:%s" % f.id,))
+            cena.linha(pts, t["halo"], 10.0, None, tags=("fusao:%s" % f.id,))
+            cena.linha(pts, t["destaque"], 2.8, None, tags=("fusao:%s" % f.id,))
             por_cima += cena.itens[n:]
             del cena.itens[n:]
+        elif destaque:
+            # B0.55: com um caminho destacado, as outras fusoes ficam apagadas
+            cena.linha(pts, misturar(cor, t["fundo"], 0.72), 1.2, dash,
+                       tags=("fusao:%s" % f.id,))
         else:
             if potencias and f.id in potencias["fusoes"]:
                 # fibra com sinal: contorno na cor do nivel, a cor da fibra por cima
@@ -2433,7 +2438,7 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
                            tags=("fusao:%s" % f.id,))
             cena.linha(pts, cor, 1.7, dash, tags=("fusao:%s" % f.id,))
         if f.rotulo:
-            meio = pts[len(pts) // 2]
+            meio = _lugar_do_rotulo(pts, f.rotulo, rotulos_postos)
             n = len(cena.itens)
             cena.texto(meio[0], meio[1] - 7, f.rotulo, 6.6, t["rotulo_cor"],
                        "center", tags=("fusao:%s" % f.id,), fundo=t["fundo"])
@@ -2558,6 +2563,61 @@ _LARGURAS = {" ": 278, "!": 278, '"': 355, "'": 191, "(": 333, ")": 333, ",": 27
              "D": 722, "E": 667, "F": 611, "G": 778, "H": 722, "J": 500, "K": 667,
              "L": 556, "N": 722, "O": 778, "P": 667, "Q": 778, "R": 722, "S": 667,
              "T": 611, "U": 722, "V": 667, "X": 667, "Y": 667, "Z": 611}
+
+
+def _lugar_do_rotulo(pts, texto, postos):
+    """Ponto da curva onde o rotulo da fusao nao cobre outro rotulo: tenta o
+    meio e depois 1/3, 2/3, 1/4, 3/4 do caminho; anota a caixa usada."""
+    larg = largura_texto(texto, 6.6) * FOLGA_TELA / 2 + 4
+    alt = 6.6
+    escolhido = None
+    for fracao in (0.5, 0.36, 0.64, 0.25, 0.75, 0.15, 0.85):
+        x, y = pts[min(len(pts) - 1, int(len(pts) * fracao))]
+        caixa = (x - larg, y - 7 - alt, x + larg, y - 7 + alt)
+        if not any(caixa[0] < b[2] and b[0] < caixa[2] and caixa[1] < b[3] and b[1] < caixa[3]
+                   for b in postos):
+            escolhido = (x, y, caixa)
+            break
+    if escolhido is None:
+        x, y = pts[len(pts) // 2]
+        escolhido = (x, y, (x - larg, y - 7 - alt, x + larg, y - 7 + alt))
+    postos.append(escolhido[2])
+    return escolhido[0], escolhido[1]
+
+
+FATOR_DPI = 1.0   # B0.55: 1.0 em 100%; 1.25 em 125%; 1.5 em 150%...
+
+
+def medir_escala_da_tela(raiz):
+    """Le a escala do Windows (o Tk ja ajusta as fontes); os tamanhos fixos
+    em pixels da interface passam por ppx() pra acompanhar."""
+    global FATOR_DPI
+    try:
+        FATOR_DPI = max(1.0, float(raiz.tk.call("tk", "scaling")) / (96.0 / 72.0))
+    except (tk.TclError, ValueError):
+        FATOR_DPI = 1.0
+    return FATOR_DPI
+
+
+def ppx(n):
+    """Pixels de projeto (em 100%) -> pixels da tela atual."""
+    return int(round(n * FATOR_DPI))
+
+
+def ligar_dpi_do_windows():
+    """B0.55: sem isso o Windows estica a janela em 125-150% e tudo fica
+    borrado. Tem que ser chamado antes de criar a janela."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            import ctypes
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
 
 
 def largura_texto(texto, tamanho, negrito=False):
@@ -3087,7 +3147,17 @@ class DialogoBase(simpledialog.Dialog):
             nix_ui.barra_de_titulo_escura(self)
         return super().protocol(nome, funcao)
 
+    def _folga_do_corpo(self):
+        """B0.55: o simpledialog encosta o conteudo na borda (padx=5) e, com a
+        barra de titulo escura, o campo da direita ficava rente/cortado.
+        Da 16 px de respiro dos lados."""
+        for filho in self.pack_slaves():
+            if filho.winfo_class() == "Frame":
+                filho.pack_configure(padx=16, pady=(14, 6))
+                break
+
     def buttonbox(self):
+        self._folga_do_corpo()
         caixa = ttk.Frame(self, padding=(10, 4, 10, 10))
         ttk.Button(caixa, text="OK", width=12, style="Acento.TButton",
                    command=self.ok).pack(side="left", padx=4)
@@ -3106,7 +3176,7 @@ class DialogEscolherLista(DialogoBase):
         super().__init__(parent, titulo)
 
     def body(self, master):
-        ttk.Label(master, text=self.pergunta, wraplength=420).pack(anchor="w", pady=(0, 6))
+        ttk.Label(master, text=self.pergunta, wraplength=ppx(420)).pack(anchor="w", pady=(0, 6))
         self.lista = tk.Listbox(master, width=56, height=min(14, max(4, len(self.opcoes))),
                                 bg=TEMA["ui_campo"], fg=TEMA["ui_texto"], highlightthickness=0,
                                 selectbackground=TEMA["ui_acento"], selectforeground=TEMA["ui_acento_texto"],
@@ -3135,15 +3205,15 @@ class DialogRotaCabo(DialogoBase):
         ini = [tuple(p) for p in (inicial or [])]
         self.meio = ini[1:-1] if len(ini) > 2 else []
         self.resultado = None
-        super().__init__(parent, "Rota do cabo: %s -> %s" % (origem["titulo"], destino["titulo"]))
+        super().__init__(parent, "Rota do cabo: %s → %s" % (origem["titulo"], destino["titulo"]))
 
     def body(self, master):
         ttk.Label(master, text="Clique nos postes / esquinas por onde o cabo passa, na ordem, de %s até %s. "
                                "Arrastar move o mapa; a roda do mouse dá zoom."
                                % (self.origem["titulo"], self.destino["titulo"]),
-                  wraplength=760).pack(anchor="w", pady=(0, 6))
+                  wraplength=ppx(760)).pack(anchor="w", pady=(0, 6))
         self._icones = {tipo: nix_ui.icone(nome, "branco", 14) for tipo, nome in ICONE_LOCAL.items()}
-        self.mapa = mapa.MapaWidget(master, TEMA, largura=780, altura=480, modo="rota",
+        self.mapa = mapa.MapaWidget(master, TEMA, largura=ppx(780), altura=ppx(480), modo="rota",
                                     ao_marcar=self._ponto, icones=self._icones.get, cores=COR_LOCAL,
                                     centro=(self.origem["lat"], self.origem["lon"]))
         self.mapa.pack(fill="both", expand=True)
@@ -3196,7 +3266,7 @@ class DialogTexto(DialogoBase):
         super().__init__(parent, titulo)
 
     def body(self, master):
-        ttk.Label(master, text=self.pergunta, wraplength=380, justify="left").pack(
+        ttk.Label(master, text=self.pergunta, wraplength=ppx(380), justify="left").pack(
             anchor="w", pady=(4, 6))
         self.e_texto = ttk.Entry(master, width=48)
         self.e_texto.insert(0, self.inicial or "")
@@ -3250,7 +3320,7 @@ class DialogNovoEquipamento(DialogoBase):
                                      state="readonly", values=list(TIPOS_SPLITTER))
         self.cb_split.grid(row=4, column=1, pady=3)
 
-        self.dica = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=300)
+        self.dica = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=ppx(300))
         self.dica.grid(row=5, column=0, columnspan=2, pady=(8, 0), sticky="w")
         self._muda_tipo()
         return self.e_nome
@@ -3368,11 +3438,11 @@ class DialogLote(DialogoBase):
                                         width=16, state="readonly")
         self.cb_tipo_mod.pack(side="left", padx=4)
 
-        self.previa = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=330)
+        self.previa = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=ppx(330))
         self.previa.grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(master, text="Use ## no nome base pra dizer onde entra o número "
                                "(DIO-## vira DIO-01, DIO-02...).",
-                  style="Fraco.TLabel", wraplength=330).grid(row=7, column=0, columnspan=2,
+                  style="Fraco.TLabel", wraplength=ppx(330)).grid(row=7, column=0, columnspan=2,
                                                           sticky="w", pady=(4, 0))
         self._atualizar()
         return self.e_base
@@ -3492,7 +3562,7 @@ class DialogNovoModulo(DialogoBase):
         self.e_qtd.insert(0, "24")
         self.e_qtd.grid(row=2, column=1, pady=3)
 
-        self.info = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=300)
+        self.info = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=ppx(300))
         self.info.grid(row=3, column=0, columnspan=2, pady=(8, 0), sticky="w")
         self._atualiza()
         return cb
@@ -3632,7 +3702,7 @@ class DialogEditarModulo(DialogoBase):
             self.e_qtd = None
         ttk.Label(master, text="Reduzir portas só funciona se as portas removidas "
                               "estiverem livres.", style="Fraco.TLabel",
-                  wraplength=320).grid(row=3, column=0, columnspan=2, pady=(8, 0))
+                  wraplength=ppx(320)).grid(row=3, column=0, columnspan=2, pady=(8, 0))
         self.var_conector = _campo_conector_lote(master, 4)
         return self.e_nome
 
@@ -3807,11 +3877,12 @@ class DialogPorta(DialogoBase):
         for f in self._fusoes:
             destino = self.rede.nome_porta(*f.outra_ponta(self.eq_id, self.modulo_id,
                                                           self.porta_num))
-            self.lista.insert(tk.END, "%s -> %s%s"
-                              % (f.id, destino,
-                                 ("  [%s]" % f.rotulo) if f.rotulo else ""))
+            # B0.55: sem o codigo interno (FUS-0002) e com seta de verdade
+            self.lista.insert(tk.END, "→  %s%s"
+                              % (destino, ("  ·  %s" % f.rotulo) if f.rotulo else ""))
         if not self._fusoes:
-            self.lista.insert(tk.END, "(nenhuma fusão - limite desta porta: %d)" % limite)
+            self.lista.insert(tk.END, "Nenhuma fusão (esta porta aceita %s)."
+                              % quantos(limite, "fusão", "fusões"))
 
     def _salvar_potencia(self):
         texto = self.e_pot.get().strip().replace(",", ".").replace("+", "").replace("dBm", "")
@@ -3886,6 +3957,7 @@ class DialogPorta(DialogoBase):
         self.ao_mudar()
 
     def buttonbox(self):
+        self._folga_do_corpo()
         caixa = ttk.Frame(self)
         if self.ao_rastrear is not None:
             ttk.Button(caixa, text="Rastrear caminho da fibra",
@@ -4001,7 +4073,7 @@ class DialogLocal(DialogoBase):
         self.e_coord.bind("<Return>", lambda _e: (self._ler_coord(centralizar=True), "break")[1])
         self.var_coord.trace_add("write", lambda *_: self._ler_coord())
         linha += 1
-        self.lbl_coord = ttk.Label(ficha, text="", style="Fraco.TLabel", wraplength=280)
+        self.lbl_coord = ttk.Label(ficha, text="", style="Fraco.TLabel", wraplength=ppx(280))
         self.lbl_coord.grid(row=linha, column=0, sticky="w", pady=(2, 0))
         linha += 1
 
@@ -4027,7 +4099,7 @@ class DialogLocal(DialogoBase):
         self.bt_endereco.pack(fill="x", pady=2)
         ttk.Button(acoes, text="Limpar coordenada", command=self._limpar).pack(fill="x", pady=2)
         linha += 1
-        self.lbl_status = ttk.Label(ficha, text="", style="Fraco.TLabel", wraplength=280)
+        self.lbl_status = ttk.Label(ficha, text="", style="Fraco.TLabel", wraplength=ppx(280))
         self.lbl_status.grid(row=linha, column=0, sticky="w", pady=(8, 0))
 
         # ----- mapa -----
@@ -4042,7 +4114,7 @@ class DialogLocal(DialogoBase):
         self.quadro_fontes.pack(side="right")
         self._montar_fontes()
         centro = None if self.local["lat"] is None else (self.local["lat"], self.local["lon"])
-        self.mapa = mapa.MapaWidget(lado, t, largura=680, altura=500, centro=centro,
+        self.mapa = mapa.MapaWidget(lado, t, largura=ppx(680), altura=ppx(500), centro=centro,
                                     ao_marcar=self._marcado_no_mapa, baixador=self.baixador,
                                     fonte=self.var_fonte.get())
         self.mapa.pack(fill="both", expand=True)
@@ -4231,7 +4303,7 @@ class DialogRastreio(DialogoBase):
                    command=self._destacar).grid(row=1, column=3, sticky="e")
 
         # B0.54: lista em degraus (antes era texto ASCII com "|-")
-        self.tela = tk.Canvas(master, width=720, height=430, bg=t["ui_profundo"],
+        self.tela = tk.Canvas(master, width=ppx(720), height=ppx(430), bg=t["ui_profundo"],
                               highlightthickness=1, highlightbackground=t["ui_borda"],
                               borderwidth=0)
         self.tela.grid(row=2, column=0, columnspan=4, sticky="nsew", pady=(8, 0))
@@ -4242,7 +4314,7 @@ class DialogRastreio(DialogoBase):
         self.tela.bind("<MouseWheel>",
                        lambda ev: self.tela.yview_scroll(-1 if ev.delta > 0 else 1, "units"))
 
-        self.resumo = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=760)
+        self.resumo = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=ppx(760))
         self.resumo.grid(row=4, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self._calcular()
         return self.e_potencia
@@ -4278,10 +4350,10 @@ class DialogRastreio(DialogoBase):
         if not self.arvore:
             return
         mostrar = self._potencia_informada() is not None
-        largura = max(c.winfo_width(), 520)
+        largura = max(c.winfo_width(), ppx(520))
         fonte, fraca, tabular = ("Segoe UI", 10), ("Segoe UI", 9), ("Consolas", 10)
-        passo, recuo, x0 = 44, 18, 22
-        y = [14]
+        passo, recuo, x0 = ppx(44), ppx(18), ppx(22)
+        y = [ppx(14)]
 
         def direita(no):
             if mostrar and no["potencia"] is not None:
@@ -4290,28 +4362,28 @@ class DialogRastreio(DialogoBase):
 
         def desenhar(no, nivel, pai):
             x = x0 + min(nivel, 12) * recuo
-            yc = y[0] + 9
+            yc = y[0] + ppx(9)
             if pai is not None:
                 px, py = pai
                 if x == px:
-                    c.create_line(px, py + 6, px, yc - 6, fill=t["ui_trilho"], width=1)
+                    c.create_line(px, py + ppx(6), px, yc - ppx(6), fill=t["ui_trilho"], width=1)
                 else:   # ramo (splitter/duplex): desce e vira pro lado
-                    c.create_line(px, py + 6, px, yc, x - 6, yc, fill=t["ui_trilho"], width=1)
+                    c.create_line(px, py + ppx(6), px, yc, x - ppx(6), yc, fill=t["ui_trilho"], width=1)
             destaque = pai is None or not no["filhos"]
             cor = t["ui_texto"] if destaque else t["ui_texto_fraco"]
-            c.create_oval(x - 4, yc - 4, x + 4, yc + 4, outline=cor, width=1.5,
+            c.create_oval(x - ppx(4), yc - ppx(4), x + ppx(4), yc + ppx(4), outline=cor, width=1.5,
                           fill=cor if destaque else t["ui_profundo"])
-            c.create_text(x + 14, yc, text=no["nome"], anchor="w", fill=t["ui_texto"],
+            c.create_text(x + ppx(14), yc, text=no["nome"], anchor="w", fill=t["ui_texto"],
                           font=("Segoe UI Semibold", 10) if pai is None else fonte)
-            c.create_text(x + 14, yc + 18, text=self._via(no), anchor="w",
+            c.create_text(x + ppx(14), yc + ppx(18), text=self._via(no), anchor="w",
                           fill=t["ui_texto_fraco"], font=fraca)
             valor, cor_v = direita(no)
-            c.create_text(largura - 16, yc, text=valor, anchor="e", fill=cor_v, font=tabular)
+            c.create_text(largura - ppx(16), yc, text=valor, anchor="e", fill=cor_v, font=tabular)
             y[0] += passo
             if no["truncado"]:
-                c.create_text(x + 14 + recuo, y[0], anchor="w", fill=t["ui_aviso"], font=fraca,
+                c.create_text(x + ppx(14) + recuo, y[0], anchor="w", fill=t["ui_aviso"], font=fraca,
                               text="rastreio interrompido: caminho muito longo")
-                y[0] += 24
+                y[0] += ppx(24)
             # caminho reto fica na mesma coluna; so recua quando abre em ramos
             prox = nivel if len(no["filhos"]) == 1 else nivel + 1
             for filho in no["filhos"]:
@@ -4321,18 +4393,18 @@ class DialogRastreio(DialogoBase):
 
         # pontas finais, da pior pra melhor
         pontas = sorted(pontas_finais(self.arvore), key=lambda n: -n["perda_acum"])
-        y[0] += 6
-        c.create_line(16, y[0], largura - 16, y[0], fill=t["ui_borda"])
-        y[0] += 18
-        c.create_text(16, y[0], anchor="w", fill=t["ui_texto_fraco"],
+        y[0] += ppx(6)
+        c.create_line(ppx(16), y[0], largura - ppx(16), y[0], fill=t["ui_borda"])
+        y[0] += ppx(18)
+        c.create_text(ppx(16), y[0], anchor="w", fill=t["ui_texto_fraco"],
                       font=("Segoe UI", 8, "bold"), text="PONTAS FINAIS · %d" % len(pontas))
-        y[0] += 22
+        y[0] += ppx(22)
         for ponta in pontas:
-            c.create_text(16, y[0], anchor="w", fill=t["ui_texto"], font=fonte, text=ponta["nome"])
+            c.create_text(ppx(16), y[0], anchor="w", fill=t["ui_texto"], font=fonte, text=ponta["nome"])
             valor, cor_v = direita(ponta)
-            c.create_text(largura - 16, y[0], anchor="e", fill=cor_v, font=tabular, text=valor)
-            y[0] += 24
-        c.configure(scrollregion=(0, 0, largura, y[0] + 8))
+            c.create_text(largura - ppx(16), y[0], anchor="e", fill=cor_v, font=tabular, text=valor)
+            y[0] += ppx(24)
+        c.configure(scrollregion=(0, 0, largura, y[0] + ppx(8)))
 
     def _calcular(self):
         potencia = self._potencia_informada()
@@ -4353,6 +4425,7 @@ class DialogRastreio(DialogoBase):
             self.ao_destacar(fusoes_do_rastreio(self.arvore))
 
     def buttonbox(self):
+        self._folga_do_corpo()
         caixa = ttk.Frame(self)
         ttk.Button(caixa, text="Copiar texto", command=self._copiar).pack(side="left", padx=4)
         ttk.Button(caixa, text="Fechar", command=self.ok).pack(side="left", padx=4)
@@ -4385,7 +4458,7 @@ class DialogBusca(tk.Toplevel):
         self.ao_escolher = ao_escolher
         self.achados = []
         self.title("Buscar na rede")
-        self.geometry("760x440")
+        self.geometry("%dx%d" % (ppx(760), ppx(440)))
         self.configure(bg=TEMA["ui_fundo"])
         self.transient(parent)
 
@@ -4403,7 +4476,7 @@ class DialogBusca(tk.Toplevel):
         ttk.Label(self, text="Digite parte do nome do equipamento, do módulo, do rótulo "
                              "da fusão (nome do cliente) ou o número da porta. "
                              "Clique num resultado pra ir até ele no diagrama.",
-                  style="Fraco.TLabel", wraplength=700).pack(anchor="w", padx=12)
+                  style="Fraco.TLabel", wraplength=ppx(700)).pack(anchor="w", padx=12)
 
         quadro = ttk.Frame(self, padding=8)
         quadro.pack(fill="both", expand=True)
@@ -4413,8 +4486,8 @@ class DialogBusca(tk.Toplevel):
         self.lista.heading("item", text="Item")
         self.lista.heading("detalhe", text="Detalhe")
         self.lista.column("tipo", width=70, stretch=False)
-        self.lista.column("item", width=250)
-        self.lista.column("detalhe", width=350)
+        self.lista.column("item", width=ppx(250))
+        self.lista.column("detalhe", width=ppx(350))
         self.lista.pack(side="left", fill="both", expand=True)
         barra = ttk.Scrollbar(quadro, orient="vertical", command=self.lista.yview)
         barra.pack(side="right", fill="y")
@@ -4466,7 +4539,7 @@ class DialogPendencias(tk.Toplevel):
         self.ao_exportar = ao_exportar
         self.itens = []
         self.title("Pendências e capacidade")
-        self.geometry("1000x560")
+        self.geometry("%dx%d" % (ppx(1000), ppx(560)))
         self.configure(bg=TEMA["ui_fundo"])
         self.transient(parent)
 
@@ -4816,7 +4889,7 @@ class DialogNovaCidade(DialogoBase):
         barra.pack(side="left", fill="y")
         self.lista.bind("<<ListboxSelect>>", lambda e: self._escolheu())
         self.lista.bind("<Double-Button-1>", lambda e: self.ok())
-        self.lbl_dica = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=360, justify="left")
+        self.lbl_dica = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=ppx(360), justify="left")
         self.lbl_dica.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         if self.var_uf.get():
             self._carregar_uf(manter_nome=True)
@@ -4920,7 +4993,7 @@ class PainelAcesso(tk.Frame):
         self.corpo = tk.Frame(self, bg=fundo)
         self.corpo.pack(fill="x")
         self.msg = tk.Label(self, text="", bg=fundo, fg=tema["ui_erro"], font=(fonte, 8),
-                            wraplength=300, justify="left")
+                            wraplength=ppx(300), justify="left")
         self.msg.pack(anchor="w", pady=(8, 0))
         # nasce com texto: sem texto o BotaoIcone vira botao "so icone" (tamanho fixo)
         self.botao = nix_ui.BotaoIcone(self, tema, None, texto="Entrar", variante="acento",
@@ -5202,7 +5275,7 @@ class DialogEntrar(DialogoBase):
 
     def body(self, master):
         ttk.Label(master, text="A sessão terminou. Entre de novo pra continuar (o diagrama "
-                               "aberto não se perde).", wraplength=320,
+                               "aberto não se perde).", wraplength=ppx(320),
                   justify="left").pack(anchor="w", pady=(0, 6))
         self.painel = PainelAcesso(master, TEMA, "TkDefaultFont", "TkDefaultFont",
                                    self._entrou, modo_unico=True)
@@ -5229,7 +5302,7 @@ class DialogPedidos(tk.Toplevel):
         self.title("Pedidos de acesso")
         self.configure(bg=TEMA["ui_fundo"])
         self.transient(app)
-        self.geometry("720x420")
+        self.geometry("%dx%d" % (ppx(720), ppx(420)))
         t = TEMA
         tk.Label(self, text="Pedidos de acesso", bg=t["ui_fundo"], fg=t["ui_texto"],
                  font=(app.fonte_titulo, 13)).pack(anchor="w", padx=18, pady=(16, 2))
@@ -5248,7 +5321,7 @@ class DialogPedidos(tk.Toplevel):
             pedidos = self.app.conexao.pedidos()
         except nuvem.ErroServidor as erro:
             tk.Label(self.lista.corpo, text=str(erro), bg=t["ui_fundo"], fg=t["ui_erro"],
-                     wraplength=480, justify="left").pack(anchor="w", padx=8, pady=8)
+                     wraplength=ppx(480), justify="left").pack(anchor="w", padx=8, pady=8)
             return
         if not pedidos:
             tk.Label(self.lista.corpo, text="Nenhum pedido aguardando.", bg=t["ui_fundo"],
@@ -5323,7 +5396,7 @@ class TelaInicio(tk.Frame):
         self.corpo.pack(fill="both", expand=True)
 
         # ----- coluna das cidades -----
-        esquerda = tk.Frame(self.corpo, bg=t["ui_fundo"], width=340)
+        esquerda = tk.Frame(self.corpo, bg=t["ui_fundo"], width=ppx(340))
         esquerda.pack(side="left", fill="y")
         esquerda.pack_propagate(False)
         cab = tk.Frame(esquerda, bg=t["ui_fundo"])
@@ -5358,14 +5431,14 @@ class TelaInicio(tk.Frame):
                                     font=(titulo, 9), anchor="w", justify="left")
         self.lbl_empresa.pack(anchor="w", pady=(2, 0))
         self.lbl_servidor = tk.Label(dentro, text="", bg=t["ui_painel"], fg=t["ui_texto_fraco"],
-                                     font=(fonte, 8), anchor="w", justify="left", wraplength=280)
+                                     font=(fonte, 8), anchor="w", justify="left", wraplength=ppx(280))
         self.lbl_servidor.pack(anchor="w")
         self.bt_pedidos = BotaoIcone(dentro, t, "circle-alert", texto="Pedidos de acesso",
                                      variante="normal", comando=lambda: DialogPedidos(self.app))
         self.quadro_pendentes = tk.Frame(dentro, bg=t["ui_painel"])
         self.lbl_pendentes = tk.Label(self.quadro_pendentes, text="", bg=t["ui_painel"],
                                       fg=t["ui_aviso"], font=(fonte, 8), anchor="w",
-                                      justify="left", wraplength=200)
+                                      justify="left", wraplength=ppx(200))
         self.lbl_pendentes.pack(side="left")
         BotaoIcone(self.quadro_pendentes, t, "rotate-cw", texto="Enviar",
                    comando=lambda: self.app._sincronizar(avisar=True)).pack(side="right")
@@ -5410,7 +5483,7 @@ class TelaInicio(tk.Frame):
         # B0.44: o mapa da cidade com os equipamentos, e a lista ao lado
         self.area = tk.Frame(self.direita, bg=profundo)
         self.area.pack(fill="both", expand=True, padx=(30, 18), pady=(0, 18))
-        coluna = tk.Frame(self.area, bg=profundo, width=400)
+        coluna = tk.Frame(self.area, bg=profundo, width=ppx(400))
         coluna.pack(side="right", fill="y", padx=(14, 0))
         coluna.pack_propagate(False)
         self.lista_diagramas = ListaRolavel(coluna, t, fundo=profundo)
@@ -5418,7 +5491,7 @@ class TelaInicio(tk.Frame):
         self._icones_mapa = {tipo: nix_ui.icone(nome, "branco", 14)
                              for tipo, nome in ICONE_LOCAL.items()}
         self.mapa_cidade = mapa.MapaWidget(
-            self.area, t, largura=500, altura=380, modo="ver",
+            self.area, t, largura=ppx(500), altura=ppx(380), modo="ver",
             ao_escolher=self._escolheu_no_mapa,
             ao_abrir=lambda did: self.app.abrir_diagrama(self.cidade, did),
             icones=self._icones_mapa.get, cores=COR_LOCAL,
@@ -5922,11 +5995,13 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
+        medir_escala_da_tela(self)
         nix_ui.usar_janela(self)
         self.title(APP_NOME)
-        self.geometry("1380x850")
+        tela_l, tela_a = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry("%dx%d" % (min(ppx(1380), tela_l - 40), min(ppx(850), tela_a - 90)))
         nix_ui.barra_de_titulo_em_todas(self, TEMA.get("escuro", True), TEMA["ui_fundo"])
-        self.minsize(1000, 620)
+        self.minsize(min(ppx(1000), tela_l - 80), min(ppx(620), tela_a - 120))
 
         self.rede = Rede()
         self.caminho_atual = None
@@ -6066,22 +6141,54 @@ class App(tk.Tk):
         else:
             apagar_autosave()
 
+    CLASSES_DE_CAMPO = ("Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox")
+
+    def _no_editor(self):
+        """True quando o diagrama esta na tela (nao a tela das cidades/login)."""
+        inicio = getattr(self, "tela_inicio", None)
+        return not (inicio is not None and inicio.visivel())
+
+    def _atalho(self, funcao, fora_de_campo=False):
+        """B0.55: atalhos do editor so valem com o diagrama na tela; os de
+        edicao (desfazer, refazer, duplicar) nao disparam enquanto se digita
+        num campo - la o Ctrl+Z e do campo, nao do diagrama."""
+        def tratar(evento=None):
+            if not self._no_editor():
+                return None
+            if fora_de_campo and evento is not None:
+                try:
+                    classe = evento.widget.winfo_class()
+                except (AttributeError, tk.TclError):
+                    classe = ""
+                if classe in self.CLASSES_DE_CAMPO:
+                    return None
+            funcao()
+            return "break"
+        return tratar
+
     def _montar_atalhos(self):
-        self.bind_all("<Control-s>", lambda _: self.acao_salvar())
-        self.bind_all("<Control-o>", lambda _: self.acao_abrir())
-        self.bind_all("<Control-z>", self.acao_desfazer)
-        self.bind_all("<Control-y>", self.acao_refazer)
-        self.bind_all("<Control-k>", lambda _: (self.abrir_paleta(), "break")[1])
-        self.bind_all("<Control-K>", lambda _: (self.abrir_paleta(), "break")[1])
-        self.bind_all("<Control-l>", lambda _: self.acao_buscar())
-        self.bind_all("<Control-f>", lambda _: self.acao_rastrear())
-        self.bind_all("<Control-d>", lambda _: self.acao_duplicar_equipamento())
+        # maiuscula tambem: com o Caps Lock ligado o Tk manda "Control-S"
+        pares = [
+            ("s", self._atalho(self.acao_salvar)),
+            ("o", self._atalho(self.acao_abrir)),
+            ("z", self._atalho(self.acao_desfazer, fora_de_campo=True)),
+            ("y", self._atalho(self.acao_refazer, fora_de_campo=True)),
+            ("k", lambda _: (self.abrir_paleta(), "break")[1] if self._no_editor() else None),
+            ("f", self._atalho(self.acao_buscar)),          # B0.55: Ctrl+F = buscar
+            ("l", self._atalho(self.acao_buscar)),
+            ("r", self._atalho(self.acao_rastrear)),        # B0.55: Ctrl+R = rastrear
+            ("d", self._atalho(self.acao_duplicar_equipamento, fora_de_campo=True)),
+        ]
+        for letra, funcao in pares:
+            self.bind_all("<Control-%s>" % letra, funcao)
+            self.bind_all("<Control-%s>" % letra.upper(), funcao)
         self.bind_all("<F1>", lambda _: self.acao_ajuda())
-        self.bind_all("<F5>", lambda _: self.acao_pendencias())
+        self.bind_all("<F5>", self._atalho(self.acao_pendencias))
         self.bind_all("<KeyPress-i>", self._tecla_atalho(self.acao_inverter_lado))
         self.bind_all("<KeyPress-I>", self._tecla_atalho(self.acao_inverter_lado))
         self.bind_all("<KeyPress-p>", self._tecla_atalho(self.acao_alternar_potencia))
         self.bind_all("<KeyPress-P>", self._tecla_atalho(self.acao_alternar_potencia))
+        self.bind_all("<Delete>", self._tecla_atalho(self.acao_remover_equipamento))
         self.bind_all("<Escape>", self._tecla_esc)
 
     # ---------------- janela ----------------
@@ -6139,7 +6246,7 @@ class App(tk.Tk):
              "mapa google maps navegador rota como chegar"),
             ("globe", "Abrir no Google Earth", "", self.acao_google_earth,
              "google earth satélite 3d navegador"),
-            ("route", "Rastrear caminho da fibra", "Ctrl+F", self.acao_rastrear,
+            ("route", "Rastrear caminho da fibra", "Ctrl+R", self.acao_rastrear,
              "perda potência db sinal caminho"),
             ("x", "Limpar destaque do rastreio", "", self.acao_limpar_destaque, "tirar"),
             ("triangle-alert", "Pendências e capacidade", "F5", self.acao_pendencias,
@@ -6429,7 +6536,7 @@ class App(tk.Tk):
             parte.bind("<ButtonRelease-1>", lambda _e: self.abrir_paleta())
 
         # ----- barra lateral -----
-        lateral = tk.Frame(self, bg=t["ui_fundo"], width=280)
+        lateral = tk.Frame(self, bg=t["ui_fundo"], width=ppx(280))
         lateral.pack(side="left", fill="y")
         lateral.pack_propagate(False)
         topo = tk.Frame(lateral, bg=t["ui_fundo"])
@@ -6443,9 +6550,17 @@ class App(tk.Tk):
                    comando=self.acao_criar_lote).pack(side="right")
 
         # detalhe do equipamento selecionado (some quando nao ha selecao)
-        self.painel_detalhe = tk.Frame(lateral, bg=t["ui_fundo"], height=340)
+        self.painel_detalhe = tk.Frame(lateral, bg=t["ui_fundo"], height=ppx(340))
         self.painel_detalhe.pack_propagate(False)
         self._montar_detalhe(self.painel_detalhe)
+
+        def _dividir_lateral(evento):
+            # B0.55: o detalhe ocupa no maximo ~48% da lateral, pra lista de
+            # equipamentos nao ficar espremida em telas baixas
+            altura = max(ppx(200), min(ppx(340), int(evento.height * 0.48)))
+            if int(self.painel_detalhe.cget("height")) != altura:
+                self.painel_detalhe.configure(height=altura)
+        lateral.bind("<Configure>", _dividir_lateral, add="+")
 
         # lista de cartoes com rolagem
         quadro_lista = tk.Frame(lateral, bg=t["ui_fundo"])
@@ -6537,7 +6652,7 @@ class App(tk.Tk):
                                  self.acao_inverter_lado),
                                 ("rotate-cw", "Girar (vertical / horizontal)",
                                  self.acao_girar_dio),
-                                ("route", "Rastrear a porta escolhida  (Ctrl+F)",
+                                ("route", "Rastrear a porta escolhida  (Ctrl+R)",
                                  self.acao_rastrear),
                                 ("trash-2", "Excluir equipamento",
                                  self.acao_remover_equipamento)):
@@ -6823,10 +6938,12 @@ class App(tk.Tk):
         fontes = {}
 
         def fonte_de(tam_cena, negrito):
-            tam = max(int(round(tam_cena * e)), 6)
+            # B0.55: tamanho negativo = pixels; o desenho e em pixels, entao o
+            # texto acompanha as caixas em qualquer escala do Windows
+            tam = max(int(round(tam_cena * e * 96.0 / 72.0)), 8)
             chave = (tam, bool(negrito))
             if chave not in fontes:
-                fontes[chave] = tkfont.Font(self, family=familia, size=tam,
+                fontes[chave] = tkfont.Font(self, family=familia, size=-tam,
                                             weight="bold" if negrito else "normal")
             return fontes[chave]
 
@@ -7576,7 +7693,7 @@ class App(tk.Tk):
             "caminho do sinal aparece marcado em dBm (tecla P liga/desliga).\n\n"
             "Duplo clique numa porta da lista lateral troca o conector (SC/LC), o "
             "polimento (APC verde / UPC azul) e simplex/duplex (duplex é sempre LC).\n\n"
-            "5. RASTREAR (Ctrl+F): por onde o sinal passa, perda em dB e potência "
+            "5. RASTREAR (Ctrl+R): por onde o sinal passa, perda em dB e potência "
             "em cada ponta. Esc tira o destaque.\n\n"
             "6. PENDÊNCIAS (F5): splitter sem entrada, duplex pela metade, nomes "
             "repetidos - e quantas portas ainda estão livres.\n\n"
@@ -7754,7 +7871,7 @@ class App(tk.Tk):
         if eq is None:
             return
         if messagebox.askyesno("Remover", "Remover '%s' e todas as fusões dele?\n\n"
-                               "(da pra desfazer com Ctrl+Z)" % eq.nome):
+                               "(dá pra desfazer com Ctrl+Z)" % eq.nome):
             self._snapshot()
             self.rede.remover_equipamento(eq.id)
             self.porta_selecionada = None
@@ -7898,7 +8015,7 @@ class App(tk.Tk):
         _, eq_id, mod_id, _ = item
         nome = self.rede.equipamentos[eq_id].modulos[mod_id].nome
         if messagebox.askyesno("Remover módulo", "Remover '%s' e as fusões dele?\n\n"
-                               "(da pra desfazer com Ctrl+Z)" % nome):
+                               "(dá pra desfazer com Ctrl+Z)" % nome):
             self._snapshot()
             self.rede.remover_modulo(eq_id, mod_id)
             self.porta_selecionada = None
@@ -8039,12 +8156,14 @@ class App(tk.Tk):
             classe = evento.widget.winfo_class() if hasattr(evento.widget, "winfo_class") else ""
             if classe in ("Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox"):
                 return
+            if not self._no_editor():
+                return
             funcao()
         return tratar
 
     # ---------------- busca, rastreio e pendencias ----------------
     def acao_buscar(self):
-        """Ctrl+L: a busca agora mora na paleta de comandos."""
+        """Ctrl+F (ou Ctrl+L): a busca mora na paleta de comandos."""
         if self.paleta is None:
             self.abrir_paleta()
 
@@ -8663,6 +8782,7 @@ def main():
         indice = sys.argv.index("--autoteste")
         saida = sys.argv[indice + 1] if len(sys.argv) > indice + 1 else None
         sys.exit(0 if autoteste(saida) else 1)
+    ligar_dpi_do_windows()
     App().mainloop()
 
 

@@ -171,6 +171,7 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
             }
             OutlinedTextField(
                 value = local, onValueChange = { novo ->
+                    if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = ""
                     // colou o e-mail inteiro? escolhe a empresa pelo dominio
                     if ("@" in novo && empresas != null) {
                         val dom = novo.substringAfter("@").trim().lowercase()
@@ -196,16 +197,24 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                     dominio = d[(d.indexOf(dominio) + 1) % d.size]
                 }) { Text("Trocar o final do e-mail (@$dominio)") }
             }
-            OutlinedTextField(value = senha, onValueChange = { senha = it }, singleLine = true,
+            OutlinedTextField(value = senha, onValueChange = { senha = it; if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = "" }, singleLine = true,
                               label = { Text(if (criar) "Senha (pelo menos 8 caracteres)" else "Senha") },
                               visualTransformation = PasswordVisualTransformation(),
-                              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                              // M0.17: o "Entrar" do teclado entra (na criacao, vai pra repetir a senha)
+                              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
+                                  imeAction = if (criar) androidx.compose.ui.text.input.ImeAction.Next
+                                              else androidx.compose.ui.text.input.ImeAction.Go),
+                              keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                  onGo = { if (!ocupado) enviar() }),
                               modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             if (criar) {
-                OutlinedTextField(value = senha2, onValueChange = { senha2 = it }, singleLine = true,
+                OutlinedTextField(value = senha2, onValueChange = { senha2 = it; if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = "" }, singleLine = true,
                                   label = { Text("Repita a senha") },
                                   visualTransformation = PasswordVisualTransformation(),
-                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
+                                      imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                                  keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                      onGo = { if (!ocupado) enviar() }),
                                   modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
             if (mensagem.isNotEmpty()) {

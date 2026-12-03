@@ -127,7 +127,7 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
                 }
             }
             TextButton(onClick = { mapas = null; recarregar++ }) { Text("Atualizar a lista") }
-            Text("Mapa: (c) colaboradores do OpenStreetMap (ODbL).", fontSize = 11.sp,
+            Text("Mapa: © colaboradores do OpenStreetMap (ODbL).", fontSize = 11.sp,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -205,7 +205,7 @@ fun TelaBaixarMapa(m: MapaRemoto) {
             }
         }
         Spacer(Modifier.height(20.dp))
-        Text("Mapa: (c) colaboradores do OpenStreetMap (ODbL).", fontSize = 11.sp,
+        Text("Mapa: © colaboradores do OpenStreetMap (ODbL).", fontSize = 11.sp,
              color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

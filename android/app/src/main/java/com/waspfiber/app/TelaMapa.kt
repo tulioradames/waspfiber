@@ -107,7 +107,12 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                        == PackageManager.PERMISSION_GRANTED)
     }
     val pedirPermissao = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()) { r -> permitido = r.values.any { it } }
+        ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        permitido = r.values.any { it }
+        if (!permitido) aviso = "Sem GPS: toque no mapa onde fica o local, ou use \"Local aqui\" (centro do mapa)."
+    }
+    // M0.17: explica antes de pedir o GPS (uma vez por abertura do app)
+    var explicarGps by remember { mutableStateOf(!permitido && !PerguntaGps.feita) }
 
     // ---------------- mapa (osmdroid) ----------------
     val mapa = remember {
@@ -148,9 +153,21 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         mapa.onResume()
         onDispose { ciclo.lifecycle.removeObserver(obs); eu.disableMyLocation(); mapa.onDetach() }
     }
-    LaunchedEffect(Unit) {
-        if (!permitido) pedirPermissao.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+    if (explicarGps) {
+        AlertDialog(
+            onDismissRequest = { explicarGps = false; PerguntaGps.feita = true },
+            title = { Text("Usar a sua localização?") },
+            text = { Text("O WaspFiber usa o GPS para mostrar onde você está no mapa e para " +
+                          "cadastrar o local na posição exata da caixa. Sem GPS dá para marcar " +
+                          "o ponto tocando no mapa.") },
+            confirmButton = { TextButton(onClick = {
+                explicarGps = false; PerguntaGps.feita = true
+                pedirPermissao.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
                                                       Manifest.permission.ACCESS_COARSE_LOCATION))
+            }) { Text("Permitir") } },
+            dismissButton = { TextButton(onClick = { explicarGps = false; PerguntaGps.feita = true }) {
+                Text("Agora não") } },
+        )
     }
     LaunchedEffect(permitido) {
         if (permitido) {
@@ -250,6 +267,20 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         }
     }
 
+    // M0.17: voltou do cadastro de um local novo -> mostra e abre o cartao dele
+    LaunchedEffect(itens) {
+        val id = EstadoOffline.recemCriado
+        if (id.isEmpty()) return@LaunchedEffect
+        val novo = itens?.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        EstadoOffline.recemCriado = ""
+        grupo = emptyList(); pontoNovo = null; caboEscolhido = null
+        escolhido = novo
+        if (novo.lat != null && novo.lon != null) {
+            enquadrado = true
+            mapa.post { mapa.controller.animateTo(GeoPoint(novo.lat, novo.lon), maxOf(mapa.zoomLevelDouble, 17.0), 600L) }
+        }
+    }
+
     // M0.13: caiu ou voltou a rede -> troca entre o mapa online e o baixado
     LaunchedEffect(MapaOffline.comRede) { MapaOffline.aplicar(mapa, ctx, fonte) }
 
@@ -272,7 +303,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     Column {
                         Text(cidade.titulo, fontSize = 19.sp)
                         val n = itens?.size ?: 0
-                        Text(quantos(n, "equipamento"), fontSize = 12.sp,
+                        Text(quantos(n, "local", "locais"), fontSize = 12.sp,
                              color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
@@ -301,14 +332,13 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 SmallFloatingActionButton(onClick = {
                     val p = minhaPosicao()
                     if (p != null) mapa.controller.animateTo(p, maxOf(mapa.zoomLevelDouble, 17.0), 600L)
-                    else if (!permitido) pedirPermissao.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
-                                                                       Manifest.permission.ACCESS_COARSE_LOCATION))
+                    else if (!permitido) explicarGps = true
                     else aviso = "Procurando o GPS... (ligue a localização do celular)"
                 }) { Icon(Icons.Default.MyLocation, "Minha posição") }
                 ExtendedFloatingActionButton(
                     onClick = { aoEquipamento(null, minhaPosicao() ?: mapa.mapCenter as GeoPoint) },
                     icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text("Equipamento aqui") })
+                    text = { Text("Local aqui") })
             }
         },
     ) { pad ->
@@ -388,7 +418,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
                      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Novo equipamento neste ponto?", fontSize = 17.sp)
+                        Text("Novo local neste ponto?", fontSize = 17.sp)
                         Text("%.6f, %.6f".format(p.latitude, p.longitude), fontSize = 13.sp,
                              color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
@@ -515,3 +545,6 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
         }
     }
 }
+
+/** M0.17: a explicacao do GPS aparece uma vez por abertura do app */
+private object PerguntaGps { var feita = false }

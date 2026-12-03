@@ -139,7 +139,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(cidade.titulo, fontSize = 17.sp)
-                                    Text(quantos(cidade.diagramas, "equipamento"),
+                                    Text(quantos(cidade.diagramas, "local", "locais"),
                                          color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                                 }
                                 Icon(Icons.Default.ChevronRight, null,
