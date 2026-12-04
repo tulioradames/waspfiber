@@ -31,7 +31,7 @@ import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.59"
+VERSAO = "B0.83"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -1598,8 +1598,8 @@ def rastreio_em_texto(no, nivel=0, linhas=None, mostrar_potencia=True):
 TEMA_GRAFITE = {
     "nome": "Grafite",
     "escuro": True,
-    "fundo": "#090b0e",
-    "caixa_fundo": "#13171d", "caixa_borda": "#232a34", "caixa_lw": 1.0,
+    "fundo": "#171b1b",
+    "caixa_fundo": "#202626", "caixa_borda": "#35413c", "caixa_lw": 1.0,
     "titulo_cor": "#eef1f4", "titulo_tam": 10.5, "titulo_regua": "#232a34",
     "tipo_cor": "#76838f", "tipo_tam": 6.8,
     "modulo_fundo": "#181d24", "modulo_cor": "#8b98a4", "modulo_regua": "#232a34",
@@ -1610,18 +1610,18 @@ TEMA_GRAFITE = {
     "destaque": "#4dd0e1", "halo": "#1d4f59", "selecao": "#4dd0e1",
     "cabecalho_cor": "#eef1f4",
     # equipamentos "de verdade" (B0.25)
-    "chassi": "#161b22", "chassi_borda": "#2c3440", "chassi_titulo": "#13171d",
-    "bandeja": "#101318", "adaptador": "#2a3138", "adaptador_borda": "#4a545e",
+    "chassi": "#202626", "chassi_borda": "#52655b", "chassi_titulo": "#282f2e",
+    "bandeja": "#1c2221", "adaptador": "#2a3138", "adaptador_borda": "#4a545e",
     "slot": "#090b0e", "vazio": "#3a424a", "led_off": "#2f363d", "numero": "#7fb3ff",
     "sfp": "#4dd0e1", "fusao_ok": "#d7dde2", "cordao": "#e0b300", "ferrolho": "#8a949c",
     # polimento do conector, nas cores de mercado: APC verde, UPC azul
     "apc": "#3fbf6a", "upc": "#4a8fe7",
     # cores da janela (tkinter)
-    "ui_fundo": "#101318", "ui_painel": "#161b22", "ui_borda": "#232a34",
-    "ui_texto": "#f1f5f9", "ui_texto_fraco": "#8b95a1", "ui_acento": "#f1f5f9",
-    "ui_acento_texto": "#090b0e", "ui_campo": "#0c0f14", "ui_hover": "#1d232c",
-    "ui_profundo": "#090b0e", "ui_acento_hover": "#d8dee6",
-    "ui_trilho": "#3a4350",
+    "ui_fundo": "#1c2221", "ui_painel": "#202626", "ui_borda": "#35413c",
+    "ui_texto": "#e5ece8", "ui_texto_fraco": "#a4b2ac", "ui_acento": "#66c4ac",
+    "ui_acento_texto": "#133b32", "ui_campo": "#171b1b", "ui_hover": "#282f2e",
+    "ui_profundo": "#171b1b", "ui_acento_hover": "#88d7c3",
+    "ui_trilho": "#52655b",
     "ui_erro": "#e5736a", "ui_aviso": "#d9a441", "ui_ok": "#53c08d",
 }
 
@@ -1651,33 +1651,31 @@ TEMA_LINHO = {
     "ui_erro": "#b4453c", "ui_aviso": "#b98b2e", "ui_ok": "#2f6f5e",
 }
 
-# B0.59: "Prancheta" - papel tecnico mineral com grade fina, chassis em traco
-# de nanquim e as fibras ABNT como tinta de projeto. Cantos secos. E o tema
-# principal; o Grafite (escuro) continua como opcao.
+# Tema claro: superfícies neutras e verde-petróleo reservado para navegação e ações.
 TEMA_PRANCHETA = {
     "nome": "Prancheta",
     "escuro": False,
-    "fundo": "#efece6",
-    "grade": "#e3dfd7", "grade_forte": "#d8d3c9",
-    "caixa_fundo": "#f6f4ef", "caixa_borda": "#141414", "caixa_lw": 1.1,
-    "titulo_cor": "#141414", "titulo_tam": 10.5, "titulo_regua": "#141414",
-    "tipo_cor": "#6b675f", "tipo_tam": 6.8,
-    "modulo_fundo": None, "modulo_cor": "#4f4b44", "modulo_regua": "#d3cec4",
-    "porta_cor": "#2a2824", "porta_tam": 7.8, "zebra": None,
-    "livre": "#c9c4ba", "uso": "#1f7a4d", "parcial": "#b7791f",
-    "fibra": "#8a857b", "duplex1": "#b4541f", "duplex2": "#2e5e8c",
-    "rotulo_cor": "#3a3833",
+    "fundo": "#f3f5f5",
+    "grade": "#e8edeb", "grade_forte": "#dfe6e3",
+    "caixa_fundo": "#ffffff", "caixa_borda": "#202b2a", "caixa_lw": 1.1,
+    "titulo_cor": "#202b2a", "titulo_tam": 10.5, "titulo_regua": "#202b2a",
+    "tipo_cor": "#526562", "tipo_tam": 6.8,
+    "modulo_fundo": None, "modulo_cor": "#415753", "modulo_regua": "#dfe6e3",
+    "porta_cor": "#354a46", "porta_tam": 7.8, "zebra": None,
+    "livre": "#b8c8c2", "uso": "#1f7a4d", "parcial": "#b7791f",
+    "fibra": "#677a75", "duplex1": "#b4541f", "duplex2": "#2e5e8c",
+    "rotulo_cor": "#354a46",
     "destaque": "#e8590c", "halo": "#f6d3bd", "selecao": "#e8590c",
-    "cabecalho_cor": "#141414",
-    "chassi": "#f6f4ef", "chassi_borda": "#141414", "chassi_titulo": "#e8e4dc",
-    "bandeja": "#fbfaf7", "adaptador": "#e6e2da", "adaptador_borda": "#55524b",
-    "slot": "#d6d1c7", "vazio": "#c9c4ba", "led_off": "#d6d1c7", "numero": "#1d4e89",
-    "sfp": "#1d4e89", "fusao_ok": "#2a2824", "cordao": "#c99700", "ferrolho": "#6b675f",
+    "cabecalho_cor": "#202b2a",
+    "chassi": "#ffffff", "chassi_borda": "#202b2a", "chassi_titulo": "#edf1f0",
+    "bandeja": "#f8faf9", "adaptador": "#e6f2ef", "adaptador_borda": "#536963",
+    "slot": "#d7e2de", "vazio": "#b8c8c2", "led_off": "#d7e2de", "numero": "#1d4e89",
+    "sfp": "#1d4e89", "fusao_ok": "#354a46", "cordao": "#c99700", "ferrolho": "#526562",
     "apc": "#1f8a4c", "upc": "#1d5fbf",
-    "ui_fundo": "#efece6", "ui_painel": "#f6f4ef", "ui_borda": "#d3cec4",
-    "ui_texto": "#141414", "ui_texto_fraco": "#6b675f", "ui_acento": "#141414",
-    "ui_acento_texto": "#f6f4ef", "ui_campo": "#fbfaf7", "ui_hover": "#e6e2da",
-    "ui_profundo": "#efece6", "ui_acento_hover": "#2f2d29", "ui_trilho": "#a9a397",
+    "ui_fundo": "#f8faf9", "ui_painel": "#ffffff", "ui_borda": "#dfe6e3",
+    "ui_texto": "#202b2a", "ui_texto_fraco": "#526562", "ui_acento": mapa.VERDE_PETROLEO,
+    "ui_acento_texto": "#ffffff", "ui_campo": "#f8faf9", "ui_hover": "#e6f2ef",
+    "ui_profundo": "#f3f5f5", "ui_acento_hover": "#07665e", "ui_trilho": "#9baca6",
     "ui_erro": "#b42318", "ui_aviso": "#b7791f", "ui_ok": "#1f7a4d",
 }
 
@@ -2155,16 +2153,16 @@ def _adaptador(cena, rede, chave, cx, cy, larg, alt, tags):
     cor = cor_polimento(t, polimento)
     duplex = rede.tipo_gbic_porta(*chave) == DUPLEX
     usadas = len(rede.fusoes_na_porta(*chave))
-    cena.ret(cx - larg / 2.0, cy - alt / 2.0, larg, alt, fill=t["adaptador"], outline=cor,
-             largura=1.1, tags=tags)
+    cena.ret(cx - larg / 2.0, cy - alt / 2.0, larg, alt, fill=t["caixa_fundo"], outline=cor,
+             largura=1.0, tags=tags)
     furos = 2 if duplex else 1
     fw = (larg - 6.0 - 2.0 * (furos - 1)) / furos
     fh = alt - 6.0 if conector != "LC" or duplex else alt - 7.0
     for k in range(furos):
         fx = cx - larg / 2.0 + 3.0 + k * (fw + 2.0)
         ocupado = usadas > k
-        cena.ret(fx, cy - fh / 2.0, fw, fh, fill=cor if ocupado else t["slot"], outline=None,
-                 tags=tags)
+        cena.ret(fx, cy - fh / 2.0, fw, fh, fill=cor if ocupado else None,
+                 outline=None if ocupado else t["adaptador_borda"], largura=0.65, tags=tags)
     return conector, polimento, duplex
 
 
@@ -3443,7 +3441,7 @@ class DialogRotaCabo(DialogoBase):
                                "Arrastar move o mapa; a roda do mouse dá zoom."
                                % (self.origem["titulo"], self.destino["titulo"]),
                   wraplength=ppx(760)).pack(anchor="w", pady=(0, 6))
-        self._icones = {tipo: nix_ui.icone(nome, "branco", 14) for tipo, nome in ICONE_LOCAL.items()}
+        self._icones = icones_do_mapa()
         self.mapa = mapa.MapaWidget(master, TEMA, largura=ppx(780), altura=ppx(480), modo="rota",
                                     ao_marcar=self._ponto, icones=self._icones.get, cores=COR_LOCAL,
                                     centro=(self.origem["lat"], self.origem["lon"]))
@@ -4728,7 +4726,8 @@ class DialogBusca(tk.Toplevel):
     numero de porta - e leva o diagrama ate o achado (v2.2).
     Fica aberta enquanto voce navega pelos resultados."""
 
-    ICONES = {"equipamento": "[EQ]", "modulo": "[MOD]", "fusao": "[FUS]", "porta": "[PORTA]"}
+    TIPOS = {"equipamento": ("Equipamento", "box"), "modulo": ("Módulo", "layers"),
+             "fusao": ("Fusão", "cable"), "porta": ("Porta", "locate-fixed")}
 
     def __init__(self, parent, rede, ao_escolher):
         super().__init__(parent)
@@ -4758,12 +4757,12 @@ class DialogBusca(tk.Toplevel):
 
         quadro = ttk.Frame(self, padding=8)
         quadro.pack(fill="both", expand=True)
-        self.lista = ttk.Treeview(quadro, columns=("tipo", "item", "detalhe"),
-                                  show="headings", height=14)
-        self.lista.heading("tipo", text="Tipo")
+        self.lista = ttk.Treeview(quadro, columns=("item", "detalhe"),
+                                  show=("tree", "headings"), height=14)
+        self.lista.heading("#0", text="Tipo")
         self.lista.heading("item", text="Item")
         self.lista.heading("detalhe", text="Detalhe")
-        self.lista.column("tipo", width=70, stretch=False)
+        self.lista.column("#0", width=ppx(122), stretch=False)
         self.lista.column("item", width=ppx(250))
         self.lista.column("detalhe", width=ppx(350))
         self.lista.pack(side="left", fill="both", expand=True)
@@ -4786,9 +4785,10 @@ class DialogBusca(tk.Toplevel):
         self.achados = buscar(self.rede, termo)
         self.lista.delete(*self.lista.get_children())
         for i, achado in enumerate(self.achados):
+            tipo, glifo = self.TIPOS[achado["tipo"]]
             self.lista.insert("", "end", iid=str(i),
-                              values=(self.ICONES.get(achado["tipo"], ""),
-                                      achado["titulo"], achado["detalhe"]))
+                              image=nix_ui.icone(glifo, "fraco", 14), text=tipo,
+                              values=(achado["titulo"], achado["detalhe"]))
         if not termo.strip():
             aviso_de_vazio(self.lista, "Digite acima o que procura: nome do equipamento, "
                                        "do cliente ou o número da porta.")
@@ -4918,9 +4918,8 @@ class DialogPendencias(tk.Toplevel):
 #  TELA INICIAL: CIDADES E DIAGRAMAS (B0.36)
 # ============================================================================
 
-# icone de cada tipo de local (desenho proprio, B0.44) e a variante na cor do tipo
+# Símbolos de cada tipo de local, compartilhados com o Android.
 ICONE_LOCAL = {"POP": "local-pop", "CEO": "local-ceo", "CTO": "local-cto"}
-COR_ICONE_LOCAL = {"POP": "pop", "CEO": "ceo", "CTO": "cto"}
 
 
 def nome_local_sugerido(tipo, existentes):
@@ -4990,8 +4989,17 @@ def misturar(cor_a, cor_b, fracao):
     return "#%02x%02x%02x" % tuple(round(x + (y - x) * fracao) for x, y in zip(a, b))
 
 
-# cor de cada tipo de local (selo na lista e, depois, o pino no mapa)
-COR_LOCAL = {"POP": "#b39dfa", "CEO": "#f2b84b", "CTO": "#5ad18a"}
+# As cores identificam o tipo no mapa e nas etiquetas.
+COR_LOCAL = {"POP": "#406695", "CEO": "#925a23", "CTO": "#236e62"}
+COR_LOCAL_ESCURO = {"POP": "#a3bde4", "CEO": "#e0b17d", "CTO": "#8ccab8"}
+
+
+def icones_do_mapa():
+    return {tipo: nix_ui.icone(glifo, "branco", 32) for tipo, glifo in ICONE_LOCAL.items()}
+
+
+def cor_do_local(tipo):
+    return (COR_LOCAL_ESCURO if TEMA["escuro"] else COR_LOCAL).get(tipo)
 
 
 class Selo(tk.Label):
@@ -5145,18 +5153,14 @@ def _quando(segundos):
 def marca_wordmark(pai, tema, fonte_titulo, fonte, tamanho_logo=48, subtitulo=True):
     """Marca + 'WaspFiber' (Fiber na cor de destaque) + subtitulo."""
     caixa = tk.Frame(pai, bg=pai.cget("bg"))
-    tk.Label(caixa, image=nix_ui.logo(tamanho_logo), bg=pai.cget("bg")).pack(side="left")
+    tk.Label(caixa, image=nix_ui.logo_cabecalho(tamanho_logo), bg=pai.cget("bg")).pack(side="left")
     textos = tk.Frame(caixa, bg=pai.cget("bg"))
     textos.pack(side="left", padx=(12, 0))
     nome = tk.Frame(textos, bg=pai.cget("bg"))
     nome.pack(anchor="w")
-    tk.Label(nome, text="Wasp", bg=pai.cget("bg"), fg=tema["ui_texto"],
-             font=(fonte_titulo, 17), bd=0, padx=0).pack(side="left")
-    tk.Label(nome, text="Fiber", bg=pai.cget("bg"), fg=tema["ui_acento"],
-             font=(fonte_titulo, 17), bd=0, padx=0).pack(side="left")
-    tk.Label(nome, text=VERSAO, bg=misturar(pai.cget("bg"), tema["ui_acento"], 0.14),
-             fg=tema["ui_acento"], font=(fonte, 7, "bold"), padx=6).pack(side="left",
-                                                                      padx=(10, 0), pady=(4, 0))
+    tk.Label(nome, text="WaspFiber", bg=pai.cget("bg"), fg=tema["ui_texto"],
+             font=(fonte_titulo, 16), bd=0, padx=0).pack(side="left")
+    nix_ui.Tooltip(nome, "%s %s" % (APP_NOME, VERSAO), tema)
     if subtitulo:
         tk.Label(textos, text="Documentação de redes de fibra óptica (FTTH)",
                  bg=pai.cget("bg"), fg=tema["ui_texto_fraco"], font=(fonte, 8)).pack(anchor="w")
@@ -5701,18 +5705,20 @@ class TelaInicio(tk.Frame):
         profundo = t["ui_profundo"]
 
         # ----- cabecalho -----
-        topo = tk.Frame(self, bg=t["ui_fundo"])
-        topo.pack(fill="x", padx=26, pady=(16, 14))
-        marca_wordmark(topo, t, titulo, fonte).pack(side="left")
+        topo = tk.Frame(self, bg=t["ui_painel"])
+        topo.pack(fill="x", ipadx=18, ipady=10)
+        marca_wordmark(topo, t, titulo, fonte, subtitulo=False).pack(side="left", padx=18)
         BotaoIcone(topo, t, "circle-help", texto="Como usar",
-                   comando=app.acao_ajuda).pack(side="right")
+                   comando=app.acao_ajuda).pack(side="right", padx=(0, 18))
+        BotaoIcone(topo, t, "settings-2", texto="Configurações",
+                   comando=app.acao_configuracoes).pack(side="right", padx=(0, 6))
         tk.Frame(self, bg=t["ui_borda"], height=1).pack(fill="x")
 
         self.corpo = tk.Frame(self, bg=t["ui_fundo"])
         self.corpo.pack(fill="both", expand=True)
 
         # ----- coluna das cidades -----
-        esquerda = tk.Frame(self.corpo, bg=t["ui_fundo"], width=ppx(340))
+        esquerda = tk.Frame(self.corpo, bg=t["ui_fundo"], width=ppx(260))
         esquerda.pack(side="left", fill="y")
         esquerda.pack_propagate(False)
         cab = tk.Frame(esquerda, bg=t["ui_fundo"])
@@ -5732,14 +5738,14 @@ class TelaInicio(tk.Frame):
         self.lista_cidades.pack(fill="both", expand=True, padx=(14, 8))
 
         # quadro do servidor: onde esta conectado, quem e, envios pendentes
-        rodape = tk.Frame(esquerda, bg=t["ui_painel"])
+        rodape = tk.Frame(esquerda, bg=t["ui_painel"], highlightthickness=1, highlightbackground=t["ui_borda"])
         rodape.pack(fill="x", padx=16, pady=16)
         dentro = tk.Frame(rodape, bg=t["ui_painel"])
         dentro.pack(fill="x", padx=12, pady=10)
         linha = tk.Frame(dentro, bg=t["ui_painel"])
         linha.pack(fill="x")
         self.lbl_servidor_titulo = tk.Label(linha, text="CONECTADO", bg=t["ui_painel"],
-                                            fg=t["ui_texto_fraco"], font=(fonte, 7, "bold"))
+                                            fg=t["ui_texto_fraco"], font=(fonte, 8, "bold"))
         self.lbl_servidor_titulo.pack(side="left")
         self.bt_sair = BotaoIcone(linha, t, "x", texto="Sair", comando=self.sair)
         self.bt_sair.pack(side="right")
@@ -5769,7 +5775,7 @@ class TelaInicio(tk.Frame):
         linha_nome = tk.Frame(self.cab_cidade, bg=profundo)
         linha_nome.pack(anchor="w", fill="x")
         self.lbl_cidade = tk.Label(linha_nome, text="", bg=profundo, fg=t["ui_texto"],
-                                   font=(titulo, 20), anchor="w")
+                                   font=(titulo, 18), anchor="w")
         self.lbl_cidade.pack(side="left")
         self.bt_editar_cidade = BotaoIcone(linha_nome, t, "pencil", dica="Editar o nome da cidade",
                                            comando=self.editar_cidade)
@@ -5799,13 +5805,14 @@ class TelaInicio(tk.Frame):
         # B0.44: o mapa da cidade com os equipamentos, e a lista ao lado
         self.area = tk.Frame(self.direita, bg=profundo)
         self.area.pack(fill="both", expand=True, padx=(30, 18), pady=(0, 18))
-        coluna = tk.Frame(self.area, bg=profundo, width=ppx(400))
+        coluna = tk.Frame(self.area, bg=profundo, width=ppx(320))
         coluna.pack(side="right", fill="y", padx=(14, 0))
         coluna.pack_propagate(False)
+        tk.Label(coluna, text="Diagramas", bg=profundo, fg=t["ui_texto"],
+                 font=(titulo, 11), anchor="w").pack(fill="x", pady=(0, 8))
         self.lista_diagramas = ListaRolavel(coluna, t, fundo=profundo)
         self.lista_diagramas.pack(fill="both", expand=True)
-        self._icones_mapa = {tipo: nix_ui.icone(nome, "branco", 14)
-                             for tipo, nome in ICONE_LOCAL.items()}
+        self._icones_mapa = icones_do_mapa()
         self.mapa_cidade = mapa.MapaWidget(
             self.area, t, largura=ppx(500), altura=ppx(380), modo="ver",
             ao_escolher=self._escolheu_no_mapa,
@@ -5817,8 +5824,6 @@ class TelaInicio(tk.Frame):
 
         # mensagem no lugar da lista (sem cidades / sem conexao)
         self.aviso = tk.Frame(self.direita, bg=profundo)
-        self.aviso_img = tk.Label(self.aviso, image=nix_ui.logo_emblema(), bg=profundo)
-        self.aviso_img.pack(pady=(0, 18))
         self.aviso_titulo = tk.Label(self.aviso, text="", bg=profundo, fg=t["ui_texto"],
                                      font=(titulo, 15))
         self.aviso_titulo.pack()
@@ -6017,7 +6022,7 @@ class TelaInicio(tk.Frame):
         for tipo in ("POP", "CEO", "CTO"):
             qtd = len([i for i in itens if i["tipo"] == tipo])
             if qtd:
-                Selo(self.resumo, tipo, COR_LOCAL[tipo], profundo,
+                Selo(self.resumo, tipo, cor_do_local(tipo), profundo,
                      self.app.fonte_ui).pack(side="left")
                 tk.Label(self.resumo, text=str(qtd), bg=profundo, fg=t["ui_texto"],
                          font=(self.app.fonte_ui, 9)).pack(side="left", padx=(5, 14))
@@ -6070,7 +6075,8 @@ class TelaInicio(tk.Frame):
             quando = "alterado em %s" % _quando(item["modificado"])
             if item.get("alterado_por"):
                 quando += " por %s" % item["alterado_por"]
-            selo = (item["tipo"], COR_LOCAL[item["tipo"]]) if item["tipo"] in COR_LOCAL else None
+            cor_tipo = cor_do_local(item["tipo"])
+            selo = (item["tipo"], cor_tipo) if cor_tipo else None
             linha = LinhaLista(self.lista_diagramas.corpo, t,
                                ICONE_LOCAL.get(item["tipo"], "file-text"), item["titulo"],
                                "  ·  ".join(partes) + "\n" + quando, "",
@@ -6078,7 +6084,7 @@ class TelaInicio(tk.Frame):
                                ao_duplo=lambda i=item: self.app.abrir_diagrama(self.cidade, i["id"]),
                                fonte=self.app.fonte_ui, fonte_titulo=self.app.fonte_titulo,
                                estilo="cartao", selo=selo,
-                               cor_icone=COR_ICONE_LOCAL.get(item["tipo"]),
+                               cor_icone=cor_tipo,
                                acoes=self._acoes_diagrama(item))
             linha.pack(fill="x", pady=4)
             self.linhas_diagrama[item["id"]] = linha
@@ -6304,15 +6310,104 @@ class TelaInicio(tk.Frame):
             self.app.importar_diagrama(self.cidade)
 
 
+def reabrir_programa():
+    """Abre uma copia nova do programa (pra trocar o tema). True se abriu.
+    B0.83: no .exe (PyInstaller onefile) a copia nova herdava as variaveis do
+    processo atual e usava a pasta temporaria _MEI dele, que e apagada quando
+    o atual fecha: o programa reaberto quebrava. PYINSTALLER_RESET_ENVIRONMENT
+    faz a copia nova se desempacotar sozinha."""
+    import subprocess
+    congelado = getattr(sys, "frozen", False)
+    args = [sys.executable] if congelado else [sys.executable, os.path.abspath(__file__)]
+    env = dict(os.environ)
+    if congelado:
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        for chave in list(env):
+            if chave.startswith("_PYI_") or chave == "_MEIPASS2":
+                env.pop(chave, None)
+    try:
+        subprocess.Popen(args, close_fds=True, env=env,
+                         cwd=os.path.dirname(os.path.abspath(sys.executable)) if congelado else None)
+    except OSError:
+        return False
+    return True
+
+
+class DialogConfiguracoes(DialogoBase):
+    """B0.83: Configuracoes do programa. resultado = {"tema", "fonte"}."""
+
+    def __init__(self, parent):
+        self.resultado = None
+        super().__init__(parent, "Configurações")
+
+    def body(self, master):
+        config = mapa.ler_config()
+        self.var_tema = tk.StringVar(value=tema_preferido())
+        fonte = config.get("fonte")
+        self.var_fonte = tk.StringVar(value=fonte if fonte in mapa.FONTES_DISPONIVEIS else "auto")
+
+        ttk.Label(master, text="Configurações", font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(master, text="%s %s" % (APP_NOME, VERSAO),
+                  style="Fraco.TLabel").pack(anchor="w", pady=(0, 10))
+
+        aparencia = ttk.LabelFrame(master, text="Aparência", padding=(12, 8))
+        aparencia.pack(fill="x", pady=(0, 10))
+        primeiro = None
+        for chave, texto in (("prancheta", "Claro (Prancheta) - padrão"),
+                             ("grafite", "Escuro (Grafite)")):
+            rb = ttk.Radiobutton(aparencia, text=texto, value=chave, variable=self.var_tema)
+            rb.pack(anchor="w", pady=2)
+            primeiro = primeiro or rb
+        ttk.Label(aparencia, text="Tema atual: %s. A troca vale ao reabrir o programa "
+                                  "(ele oferece reabrir na hora)." % TEMA["nome"],
+                  style="Fraco.TLabel", wraplength=ppx(380)).pack(anchor="w", pady=(4, 0))
+
+        quadro_mapa = ttk.LabelFrame(master, text="Mapa", padding=(12, 8))
+        quadro_mapa.pack(fill="x", pady=(0, 10))
+        ttk.Label(quadro_mapa, text="Mapa que aparece ao abrir:").pack(anchor="w", pady=(0, 2))
+        opcoes = [("auto", "Automático (segue o tema)")] + [
+            (chave, mapa.FONTES[chave]["rotulo"]) for chave in mapa.FONTES_DISPONIVEIS]
+        for chave, texto in opcoes:
+            ttk.Radiobutton(quadro_mapa, text=texto, value=chave,
+                            variable=self.var_fonte).pack(anchor="w", pady=2)
+
+        pasta = ttk.LabelFrame(master, text="Arquivos do programa", padding=(12, 8))
+        pasta.pack(fill="x")
+        ttk.Label(pasta, text=mapa.pasta_cache(), style="Fraco.TLabel",
+                  wraplength=ppx(380)).pack(anchor="w")
+        ttk.Button(pasta, text="Abrir pasta", command=self._abrir_pasta).pack(anchor="w", pady=(6, 0))
+        return primeiro
+
+    def _abrir_pasta(self):
+        caminho = mapa.pasta_cache()
+        try:
+            os.makedirs(caminho, exist_ok=True)
+            os.startfile(caminho)
+        except (OSError, AttributeError) as erro:
+            messagebox.showerror("Configurações", "Não consegui abrir a pasta:\n%s" % erro,
+                                 parent=self)
+
+    def apply(self):
+        self.resultado = {"tema": self.var_tema.get(), "fonte": self.var_fonte.get()}
+
+
 class App(tk.Tk):
     DICA = ("Clique numa porta do diagrama e depois em outra para criar a fusão. "
             "Arraste o equipamento (por qualquer parte) para movê-lo. "
             "Roda do mouse = zoom, arrastar no vazio = mover a vista.")
 
     def __init__(self):
+        windows = sys.platform == "win32"
+        if windows:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("WaspFiber.Desktop.Editor")
         super().__init__()
-        medir_escala_da_tela(self)
+        if windows:
+            # O Explorer pode consultar o ícone assim que a janela fica visível.
+            self.withdraw()
         nix_ui.usar_janela(self)
+        self._definir_icone()
+        medir_escala_da_tela(self)
         nix_ui.tingir_icones(TEMA)
         self.title(APP_NOME)
         ax, ay, tela_l, tela_a = area_de_trabalho(self)
@@ -6355,6 +6450,8 @@ class App(tk.Tk):
         # B0.36: o programa abre na tela das cidades, nao direto no diagrama
         self.tela_inicio = TelaInicio(self)
         self.tela_inicio.mostrar()
+        if windows:
+            self.deiconify()
         self.after(1500, self._sincronizar_periodico)   # envia o que ficou sem conexao
         self.after(400, self._oferecer_recuperacao)
 
@@ -6502,6 +6599,7 @@ class App(tk.Tk):
         for letra, funcao in pares:
             self.bind_all("<Control-%s>" % letra, funcao)
             self.bind_all("<Control-%s>" % letra.upper(), funcao)
+        self.bind_all("<Control-comma>", lambda _: (self.acao_configuracoes(), "break")[1])
         self.bind_all("<F1>", lambda _: self.acao_ajuda())
         self.bind_all("<F5>", self._atalho(self.acao_pendencias))
         self.bind_all("<KeyPress-i>", self._tecla_atalho(self.acao_inverter_lado))
@@ -6512,14 +6610,25 @@ class App(tk.Tk):
         self.bind_all("<Escape>", self._tecla_esc)
 
     # ---------------- janela ----------------
+    def _definir_icone(self):
+        if sys.platform == "win32":
+            caminho = os.path.join(os.path.dirname(__file__), "waspfiber.ico")
+            try:
+                self.iconbitmap(default=caminho)
+                self.iconbitmap(caminho)
+                nix_ui.icones_nativos(self, caminho)
+                return
+            except tk.TclError:
+                pass
+        try:
+            self.iconphoto(True, nix_ui.logo_icone())
+        except tk.TclError:
+            pass
+
     def _montar_menu(self):
         """Sem barra de menu nativa (no Windows ela e branca e ignora o tema).
         Tudo fica no menu '...' do canto e na paleta de comandos (Ctrl+K)."""
         self.config(menu="")
-        try:
-            self.iconphoto(True, nix_ui.logo_icone())      # icone desta e das outras janelas
-        except tk.TclError:
-            pass
         # barra de titulo escura nas janelas de dialogo tambem
         self._janelas_escurecidas = set()
         self.bind_class("Toplevel", "<Map>", self._escurecer_dialogo, add="+")
@@ -6594,6 +6703,8 @@ class App(tk.Tk):
              "exportar csv excel tabela"),
             ("circle-help", "Como usar", "F1", self.acao_ajuda, "ajuda manual"),
             ("activity", "Autoteste", "", self.acao_autoteste, "verificar diagnóstico"),
+            ("settings-2", "Configurações", "Ctrl+,", self.acao_configuracoes,
+             "configuração preferências opções ajustes tema mapa pasta"),
             ("layers", self._nome_troca_tema(), "", self.acao_trocar_tema,
              "tema aparência cor escuro claro prancheta grafite papel"),
             ("x", "Sair do WaspFiber", "", self.acao_sair, "fechar"),
@@ -6606,8 +6717,18 @@ class App(tk.Tk):
     def acao_trocar_tema(self):
         """B0.59: Prancheta (claro, padrao) <-> Grafite (escuro). As janelas sao
         montadas com as cores do tema, entao a troca vale ao reabrir."""
-        novo = "grafite" if TEMA is TEMA_PRANCHETA else "prancheta"
-        mapa.gravar_config({"tema": novo})
+        self._mudar_tema("grafite" if TEMA is TEMA_PRANCHETA else "prancheta")
+
+    def _mudar_tema(self, novo):
+        """Grava o tema escolhido e oferece reabrir o programa ja com ele."""
+        if novo not in ("prancheta", "grafite"):
+            return
+        if not mapa.gravar_config({"tema": novo}):
+            messagebox.showerror("Tema", "Não consegui gravar a configuração em:\n%s"
+                                 % mapa.pasta_cache(), parent=self)
+            return
+        if TEMAS[novo] is TEMA:
+            return
         if not messagebox.askyesno(
                 "Tema", "O tema %s vale a partir da próxima vez que o programa abrir.\n\n"
                         "Reabrir agora?" % TEMAS[novo]["nome"], parent=self):
@@ -6615,14 +6736,29 @@ class App(tk.Tk):
         if not self._confirmar_descarte("Reabrir"):
             return
         apagar_autosave()
-        import subprocess
-        args = ([sys.executable] if getattr(sys, "frozen", False)
-                else [sys.executable, os.path.abspath(__file__)])
-        try:
-            subprocess.Popen(args, close_fds=True)
-        except OSError:
+        if not reabrir_programa():
+            messagebox.showerror("Tema", "Não consegui reabrir o programa sozinho. "
+                                 "Feche e abra de novo para ver o tema %s."
+                                 % TEMAS[novo]["nome"], parent=self)
             return
         self.destroy()
+
+    def acao_configuracoes(self):
+        """B0.83: tela de Configuracoes (tema, mapa, pasta de configuracao)."""
+        dialogo = DialogConfiguracoes(self)
+        if not dialogo.resultado:
+            return
+        fonte = dialogo.resultado["fonte"]
+        mapa.gravar_config({"fonte": None if fonte == "auto" else fonte})
+        tela = getattr(self, "tela_inicio", None)
+        mapa_cidade = getattr(tela, "mapa_cidade", None)
+        if mapa_cidade is not None:
+            try:
+                mapa_cidade.trocar_fonte(mapa.fonte_inicial(bool(TEMA.get("escuro"))))
+                tela._mostrar_fonte_mapa()
+            except (tk.TclError, AttributeError):
+                pass
+        self._mudar_tema(dialogo.resultado["tema"])
 
     # comandos mostrados quando a paleta abre sem nada digitado
     PALETA_INICIAL = ("Novo equipamento", "Rastrear caminho da fibra",
@@ -6640,7 +6776,7 @@ class App(tk.Tk):
                 + grupo("Localização do diagrama (mapa)", "Abrir no Google Maps",
                         "Abrir no Google Earth") + [None]
                 + grupo("Criar vários equipamentos", "Pendências e capacidade") + [None]
-                + grupo(self._nome_troca_tema()) + [None]
+                + grupo("Configurações") + [None]
                 + grupo("Como usar", "Autoteste", "Sair do WaspFiber"))
 
     # ---------------- aparencia ----------------
@@ -6828,9 +6964,10 @@ class App(tk.Tk):
         # ----- rodape -----
         rodape = tk.Frame(self, bg=t["ui_painel"])
         rodape.pack(fill="x", side="bottom")
-        self.status = ttk.Label(rodape, text="Pronto.", style="Status.TLabel")
+        tk.Frame(rodape, bg=t["ui_borda"], height=1).pack(fill="x")
+        self.status = ttk.Label(rodape, text="Pronto", style="Status.TLabel")
         self.status.pack(side="left", padx=14, pady=6)
-        self.status_direita = ttk.Label(rodape, text="Ctrl K  comandos     F1  ajuda",
+        self.status_direita = ttk.Label(rodape, text="Ctrl+K  Comandos     F1  Ajuda",
                                         style="Status.TLabel")
         self.status_direita.pack(side="right", padx=14, pady=6)
 
@@ -6840,7 +6977,7 @@ class App(tk.Tk):
         tk.Frame(self, bg=t["ui_borda"], height=1).pack(fill="x")
         BotaoIcone(barra, t, "house", dica="Início: cidades e diagramas",
                    comando=self.mostrar_inicio).pack(side="left", padx=(0, 8))
-        marca = tk.Label(barra, image=nix_ui.logo(32), bg=t["ui_fundo"])
+        marca = tk.Label(barra, image=nix_ui.logo_cabecalho(40), bg=t["ui_fundo"])
         marca.pack(side="left")
         nix_ui.Tooltip(marca, "%s %s" % (APP_NOME, VERSAO), t)
         self.lbl_arquivo = tk.Label(barra, text="", bg=t["ui_fundo"], fg=t["ui_texto"],
@@ -6869,13 +7006,13 @@ class App(tk.Tk):
         # campo de comando no meio: clicar (ou Ctrl+K) abre a paleta
         self.campo_comando = tk.Frame(barra, bg=t["ui_painel"], cursor="xterm",
                                       highlightthickness=1, highlightbackground=t["ui_borda"])
-        self.campo_comando.pack(side="left", expand=True, padx=40)
+        self.campo_comando.pack(side="left", expand=True, padx=16)
         partes = (tk.Label(self.campo_comando, image=nix_ui.icone("search", "fraco"),
                            bg=t["ui_painel"]),
-                  tk.Label(self.campo_comando, text="Buscar ou executar um comando...",
-                           bg=t["ui_painel"], fg=t["ui_texto_fraco"], width=46, anchor="w",
+                  tk.Label(self.campo_comando, text="Buscar comandos",
+                           bg=t["ui_painel"], fg=t["ui_texto_fraco"], width=24, anchor="w",
                            font=(self.fonte_ui, 9)),
-                  tk.Label(self.campo_comando, text="Ctrl K", bg=t["ui_borda"],
+                  tk.Label(self.campo_comando, text="Ctrl+K", bg=t["ui_borda"],
                            fg=t["ui_texto_fraco"], font=(self.fonte_ui, 8), padx=6))
         partes[0].pack(side="left", padx=(10, 6), pady=6)
         partes[1].pack(side="left")
@@ -6889,7 +7026,7 @@ class App(tk.Tk):
         lateral.pack_propagate(False)
         topo = tk.Frame(lateral, bg=t["ui_fundo"])
         topo.pack(fill="x", padx=(16, 8), pady=(6, 6))
-        self.lbl_qtd_eq = tk.Label(topo, text=espacado("EQUIPAMENTOS"), bg=t["ui_fundo"],
+        self.lbl_qtd_eq = tk.Label(topo, text="Equipamentos", bg=t["ui_fundo"],
                                    fg=t["ui_texto_fraco"], font=(self.fonte_ui, 8))
         self.lbl_qtd_eq.pack(side="left")
         BotaoIcone(topo, t, "plus", dica="Novo equipamento",
@@ -7442,7 +7579,7 @@ class App(tk.Tk):
             c.tag_bind(tag, "<Leave>", lambda ev: self._cursor_canvas())
 
     def _desenhar_vazio(self):
-        """Rede vazia: no lugar do diagrama, o logo e o caminho pra comecar."""
+        """Orienta a criação do primeiro equipamento no diagrama."""
         c, t = self.canvas, TEMA
         self.update_idletasks()
         cx = max(c.winfo_width(), 400) / 2.0
@@ -7450,13 +7587,11 @@ class App(tk.Tk):
         c.configure(scrollregion=(0, 0, c.winfo_width(), c.winfo_height()))
         c.xview_moveto(0)
         c.yview_moveto(0)
-        c.create_image(cx, cy - 50, image=nix_ui.logo_emblema())
         familia = getattr(self, "fonte_ui", "TkDefaultFont")
-        c.create_text(cx, cy + 40, text="Rede vazia", fill=t["ui_texto"],
+        c.create_text(cx, cy, text="Nenhum equipamento no diagrama", fill=t["ui_texto"],
                       font=(familia, 12))
-        c.create_text(cx, cy + 66, fill=t["ui_texto_fraco"], font=(familia, 9),
-                      text="Cadastre um equipamento no + da barra lateral, "
-                           "ou aperte Ctrl K e digite o que quer fazer.")
+        c.create_text(cx, cy + 26, fill=t["ui_texto_fraco"], font=(familia, 9),
+                      text="Use Novo equipamento na barra lateral para começar.")
         if hasattr(self, "lbl_zoom"):
             self.lbl_zoom.configure(text="%d%%" % round(self.escala * 100))
 
@@ -7571,8 +7706,8 @@ class App(tk.Tk):
             self.vazio.pack_forget()
         else:
             self.vazio.pack(fill="x", padx=16)
-        self.lbl_qtd_eq.configure(text=espacado("EQUIPAMENTOS") + "   %d" % len(ids)
-                                  if ids else espacado("EQUIPAMENTOS"))
+        self.lbl_qtd_eq.configure(text="Equipamentos" + "   %d" % len(ids)
+                                  if ids else "Equipamentos")
         self._atualizar_arvore()
 
         ocup = [self.rede.ocupacao(e) for e in self.rede.equipamentos.values()

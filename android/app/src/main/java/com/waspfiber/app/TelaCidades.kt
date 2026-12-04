@@ -1,5 +1,7 @@
 package com.waspfiber.app
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,17 +16,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.LocationCity
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.LocationCity
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -70,30 +75,39 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
         topBar = { Column {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("Cidades", fontSize = 20.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(26.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                        Text("WaspFiber", style = MaterialTheme.typography.titleMedium,
+                             fontWeight = FontWeight.SemiBold)
                         Text("${sessao?.empresaNome ?: ""}  ·  ${sessao?.nome ?: ""}",
                              fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 },
                 actions = {
                     IconButton(onClick = aoMapas) {
-                        Icon(Icons.Default.Map, "Mapa sem internet")
+                        Icon(Icons.Outlined.Map, "Mapa sem internet")
                     }
                     IconButton(onClick = { cidades = null; recarregar++ }) {
-                        Icon(Icons.Default.Refresh, "Atualizar")
+                        Icon(Icons.Outlined.Refresh, "Atualizar")
                     }
                     IconButton(onClick = { confirmarSair = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, "Sair")
+                        Icon(Icons.AutoMirrored.Outlined.Logout, "Sair")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             FaixaOffline()
         } },
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { novaCidade = true },
-                                         icon = { Icon(Icons.Default.Add, null) },
+                                         containerColor = MaterialTheme.colorScheme.primary,
+                                         contentColor = MaterialTheme.colorScheme.onPrimary,
+                                         shape = MaterialTheme.shapes.medium,
+                                         icon = { Icon(Icons.Outlined.Add, null) },
                                          text = { Text("Nova cidade") })
         },
     ) { pad ->
@@ -112,14 +126,27 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> { val lista = cidades.orEmpty(); LazyColumn(Modifier.fillMaxSize(), contentPadding =
-                    androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 96.dp)) {
+                    androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Cidades", style = MaterialTheme.typography.headlineSmall,
+                                 fontWeight = FontWeight.SemiBold)
+                            Text(quantos(lista.size, "cidade", "cidades"),
+                                 style = MaterialTheme.typography.labelMedium,
+                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (MapaOffline.instalados.isEmpty()) item {
                         // empurrao pro tecnico: sem o mapa baixado, sem internet nao tem ruas
                         Card(onClick = aoMapas, colors = CardDefaults.cardColors(containerColor = Color(0xFFF2B84B).copy(alpha = 0.14f),
                                                                                   contentColor = MaterialTheme.colorScheme.onSurface),
                              modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Map, null, tint = Color(0xFFF2B84B))
+                                Icon(Icons.Outlined.Map, null, tint = Color(0xFFF2B84B))
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text("Baixe o mapa para usar sem internet", fontSize = 15.sp)
@@ -131,18 +158,21 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                     }
                     items(lista, key = { it.id }) { cidade ->
                         Card(onClick = { aoAbrir(cidade) },
-                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
                                                               contentColor = MaterialTheme.colorScheme.onSurface),
-                             modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.LocationCity, null, tint = MaterialTheme.colorScheme.primary)
+                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                             modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.LocationCity, null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(cidade.titulo, fontSize = 17.sp)
+                                    Text(cidade.titulo, style = MaterialTheme.typography.titleMedium,
+                                         fontWeight = FontWeight.Medium)
                                     Text(quantos(cidade.diagramas, "local", "locais"),
                                          color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                                 }
-                                Icon(Icons.Default.ChevronRight, null,
+                                Icon(Icons.Outlined.ChevronRight, null,
                                      tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

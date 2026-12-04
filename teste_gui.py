@@ -849,8 +849,9 @@ _xs = [tela.mapa_cidade.tela_do_ponto(m["lat"], m["lon"]) for m in _ms]
 checar(all(0 < x < _w and 0 < y < _h for x, y in _xs), "o mapa se enquadra nos equipamentos", _xs)
 _pop = next(m for m in _ms if m["tipo"] == "POP")
 _x, _y = tela.mapa_cidade.tela_do_ponto(_pop["lat"], _pop["lon"])
-checar(tela.mapa_cidade.marcador_em(_x, _y - 22)["id"] == _pop["id"], "achar o pino debaixo do mouse")
-_ev = __import__("types").SimpleNamespace(x=_x, y=_y - 22, delta=0)
+checar(tela.mapa_cidade.marcador_em(_x, _y)["id"] == _pop["id"],
+       "achar o ícone do equipamento na coordenada do mapa")
+_ev = __import__("types").SimpleNamespace(x=_x, y=_y, delta=0)
 tela.mapa_cidade._press(_ev)
 tela.mapa_cidade._release(_ev)
 app.update()
@@ -859,7 +860,8 @@ checar(tela.diagrama_escolhido == _pop["id"] and tela.linhas_diagrama[_pop["id"]
 _ceo = next(i for i in tela.itens if i["tipo"] == "CEO")
 tela._escolher_diagrama(_ceo, no_mapa=True)
 checar(tela.mapa_cidade.escolhido == _ceo["id"], "clicar na lista destaca o pino no mapa")
-checar(tela.linhas_diagrama[_ceo["id"]].cor_icone == "ceo", "icone do tipo na cor do tipo (CEO)")
+checar(tela.linhas_diagrama[_ceo["id"]].cor_icone == fttx.cor_do_local("CEO"),
+       "icone do CEO usa a cor do tipo no tema ativo")
 abriu = []
 _orig_abrir = app.abrir_diagrama
 app.abrir_diagrama = lambda c, d: abriu.append(d)

@@ -34,6 +34,7 @@ import zlib
 import tkinter as tk
 
 AGENTE = "WaspFiber/B0.35 (diagramas FTTX; desktop)"
+VERDE_PETROLEO = "#087f75"
 
 # tipos de local que um diagrama pode ser
 TIPOS_LOCAL = (("POP", "POP"), ("CEO", "CEO"), ("CTO", "CTO"))
@@ -265,7 +266,7 @@ def link_google_maps(lat, lon):
     return "https://www.google.com/maps/search/?api=1&query=%.7f,%.7f" % (lat, lon)
 
 
-def link_google_earth(lat, lon, altitude_m=600):
+def link_google_earth(lat, lon, altitude_m=300):
     # @lat,lon,altitude do terreno(a),distancia da camera(d),fov(y),rumo(h),inclinacao(t)
     return ("https://earth.google.com/web/@%.7f,%.7f,0a,%dd,35y,0h,0t,0r"
             % (lat, lon, altitude_m))
@@ -563,8 +564,8 @@ class MapaWidget(tk.Canvas):
         # clique escolhe, duplo clique abre. modo "marcar": clique marca o ponto.
         self.modo = modo
         self.ao_escolher, self.ao_abrir = ao_escolher, ao_abrir
-        self.icones = icones or (lambda tipo: None)     # tipo -> PhotoImage branca
-        self.cores = cores or {}                        # tipo -> cor do pino
+        self.icones = icones or (lambda tipo: None)     # tipo -> PhotoImage do equipamento
+        self.cores = cores or {}                        # tipo -> cor do marcador
         self.marcadores = []                  # [{id, lat, lon, tipo, titulo}]
         # B0.48: cabos entre locais [{id, pontos: [(lat, lon)...], cor, largura, vertices}]
         # e modo "rota": cada clique e um ponto da rota (ao_marcar), sem pino
@@ -862,11 +863,11 @@ class MapaWidget(tk.Canvas):
             self.ao_escolher(marcador_id)
 
     def marcador_em(self, x, y):
-        """O equipamento cujo pino esta debaixo do mouse (ou None)."""
-        melhor, dist = None, 15.0 ** 2
+        """O equipamento cujo ícone está debaixo do mouse (ou None)."""
+        melhor, dist = None, 25.0 ** 2
         for m in self.marcadores:
             mx, my = self.tela_do_ponto(m["lat"], m["lon"])
-            d = (mx - x) ** 2 + (my - 22 - y) ** 2       # cabeca do pino
+            d = (mx - x) ** 2 + (my - y) ** 2
             if d <= dist:
                 melhor, dist = m, d
         return melhor
@@ -891,28 +892,33 @@ class MapaWidget(tk.Canvas):
         x, y = self.tela_do_ponto(m["lat"], m["lon"])
         if x < -60 or x > w + 60 or y < -20 or y > h + 60:
             return
-        t = self.tema
         destaque = m["id"] == self.escolhido
-        cor = self.cores.get(m.get("tipo"), t.get("ui_texto_fraco", "#8b98a4"))
-        r = 14 if destaque else 12
-        cy = y - 22
-        self.create_oval(x - 6, y - 2, x + 6, y + 3, fill="#000000", outline="", stipple="gray50")
-        if destaque:
-            self.create_oval(x - r - 5, cy - r - 5, x + r + 5, cy + r + 5,
-                             outline=t.get("ui_acento", "#4dd0e1"), width=3)
-        self.create_polygon(x, y, x - 8, cy + 6, x + 8, cy + 6, fill=cor, outline="#ffffff",
-                            width=1.5)
-        self.create_oval(x - r, cy - r, x + r, cy + r, fill=cor, outline="#ffffff", width=2)
+        cor = self.cores.get(m.get("tipo"), "#526560")
         imagem = self.icones(m.get("tipo"))
-        if imagem is not None:
-            self.create_image(x, cy, image=imagem)
-        if destaque or m["id"] == self._sobre or self.zoom >= 16:
-            texto = self.create_text(x + r + 8, cy, text=m.get("titulo", ""), anchor="w",
-                                     fill="#ffffff", font=("TkDefaultFont", 8, "bold"))
+        if imagem is None:
+            self._desenhar_alvo(x, y, cor)
+        else:
+            metade = imagem.width() / 2 + 2
+            raio = 7
+            e, d = x - metade, x + metade
+            t, b = y - metade, y + metade
+            self.create_polygon(
+                e + raio, t, e + raio, t, d - raio, t, d - raio, t,
+                d, t, d, t + raio, d, t + raio, d, b - raio, d, b - raio,
+                d, b, d - raio, b, d - raio, b, e + raio, b, e + raio, b,
+                e, b, e, b - raio, e, b - raio, e, t + raio, e, t + raio, e, t,
+                smooth=True, fill=cor, outline="#f8fbfa",
+                width=2 if destaque else 1,
+            )
+            self.create_image(x, y, image=imagem)
+        if destaque or m["id"] == self._sobre:
+            texto = self.create_text(x + 26, y, text=m.get("titulo", ""), anchor="w",
+                                     fill="#eef4f1", font=("TkDefaultFont", 8))
             caixa = self.bbox(texto)
             if caixa:
                 fundo = self.create_rectangle(caixa[0] - 5, caixa[1] - 2, caixa[2] + 5,
-                                              caixa[3] + 2, fill="#0b0f14", outline=cor)
+                                              caixa[3] + 2, fill=cor if destaque else "#202b2a",
+                                              outline="")
                 self.tag_raise(texto, fundo)
 
     def ponto_da_tela(self, x, y):
@@ -980,15 +986,15 @@ class MapaWidget(tk.Canvas):
                              width=l.get("largura", 4), capstyle="round", joinstyle="round")
             if l.get("vertices"):
                 for px, py in pts[1:-1]:
-                    self.create_oval(px - 5, py - 5, px + 5, py + 5, fill="#0e1115",
-                                     outline=l.get("cor", "#4dd0e1"), width=2)
+                    self.create_oval(px - 4, py - 4, px + 4, py + 4, fill="#f8fbfa",
+                                     outline="#243530", width=1)
         if self.modo in ("ver", "rota"):
             # os equipamentos da cidade; o escolhido por cima de todos
             for m in sorted(self.marcadores, key=lambda m: (m["id"] == self.escolhido,
                                                              m["id"] == self._sobre)):
                 self._desenhar_marcador(m, w, h)
         if self.marcador:
-            self._desenhar_pino(*self.tela_do_ponto(*self.marcador))
+            self._desenhar_alvo(*self.tela_do_ponto(*self.marcador))
         if self.modo == "marcar":
             # mira no centro, discreta
             self.create_line(w / 2 - 6, h / 2, w / 2 + 6, h / 2, fill="#ffffff", width=1)
@@ -1016,13 +1022,6 @@ class MapaWidget(tk.Canvas):
             self.create_text(10, 13, anchor="w", fill=t.get("ui_aviso", "#d7a143"),
                              font=("TkDefaultFont", 8), text=texto_aviso, width=w - 20)
 
-    def _desenhar_pino(self, x, y):
-        cor = self.tema.get("ui_acento", "#4ad0e4")
-        # gota: circulo + ponta embaixo, com contorno escuro pra ler no satelite
-        self.create_oval(x - 5, y - 2, x + 5, y + 2, fill="#000000", outline="", stipple="gray50")
-        self.create_polygon(x, y, x - 9, y - 16, x + 9, y - 16, fill=cor, outline="#0b0b0b",
-                            width=1.5, tags=("pino",))
-        self.create_oval(x - 11, y - 33, x + 11, y - 11, fill=cor, outline="#0b0b0b",
-                         width=1.5, tags=("pino",))
-        self.create_oval(x - 4, y - 26, x + 4, y - 18, fill="#0b0b0b", outline="",
-                         tags=("pino",))
+    def _desenhar_alvo(self, x, y, cor="#236e62"):
+        self.create_oval(x - 5, y - 5, x + 5, y + 5, outline="#f8fbfa", width=4)
+        self.create_oval(x - 5, y - 5, x + 5, y + 5, outline=cor, width=2)

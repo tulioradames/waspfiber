@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -45,13 +45,13 @@ fun FaixaOffline() {
     Column(Modifier.fillMaxWidth().background(if (sol) SOL_FUNDO else Color(0xFF2A2416)).padding(horizontal = 14.dp, vertical = 6.dp),
            verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (sem) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CloudOff, null, tint = destaque, modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.CloudOff, null, tint = destaque, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text("Sem internet" + Repo.textoBaixado().let { if (it.isEmpty()) "" else " — mostrando o que foi baixado ($it)" },
                  color = destaque, fontSize = 12.sp)
         }
         if (aguardando > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CloudUpload, null, tint = destaque, modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.CloudUpload, null, tint = destaque, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text("${quantos(aguardando, "alteração salva", "alterações salvas")} no celular, aguardando envio",
                  color = texto, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -60,7 +60,7 @@ fun FaixaOffline() {
         }
         for (p in conflitos) Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Warning, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (p.conflito.isNotEmpty()) "${p.titulo}: ${p.conflito} salvou antes de você enviar."
                      else "${p.titulo}: o servidor recusou (${p.erro}).",

@@ -23,18 +23,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Directions
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Satellite
-import androidx.compose.material.icons.filled.WrongLocation
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Satellite
+import androidx.compose.material.icons.outlined.WrongLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -145,7 +145,14 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             }))
         }
     }
-    val eu = remember { MyLocationNewOverlay(GpsMyLocationProvider(ctx), mapa) }
+    val eu = remember {
+        MyLocationNewOverlay(GpsMyLocationProvider(ctx), mapa).apply {
+            setPersonIcon(Tipos.posicao(ctx, comRumo = false))
+            setDirectionIcon(Tipos.posicao(ctx, comRumo = true))
+            setPersonAnchor(0.5f, 0.5f)
+            setDirectionAnchor(0.5f, 0.5f)
+        }
+    }
     var enquadrado by remember { mutableStateOf(false) }
     val ciclo = LocalLifecycleOwner.current
     DisposableEffect(ciclo) {
@@ -199,10 +206,10 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     }
 
     // pinos: refaz quando muda a lista ou o escolhido
-    /** os pinos que ficam (quase) em cima do tocado, na tela: ate ~36 dp */
+    /** Os ícones que ficam perto do marcador tocado na tela. */
     fun vizinhos(item: ItemDiagrama): List<ItemDiagrama> {
         val proj = mapa.projection
-        val raio = 36 * ctx.resources.displayMetrics.density
+        val raio = 42 * ctx.resources.displayMetrics.density
         val a = proj.toPixels(GeoPoint(item.lat!!, item.lon!!), null)
         return itens.orEmpty().filter { it.lat != null && it.lon != null }.filter {
             val b = proj.toPixels(GeoPoint(it.lat!!, it.lon!!), null)
@@ -240,8 +247,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 pontos += ponto
                 mapa.overlays.add(Marker(mapa).apply {
                     position = ponto
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                    icon = BitmapDrawable(ctx.resources, Tipos.pino(ctx, item.tipo, item.id == escolhido?.id))
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo, item.id == escolhido?.id))
                     title = item.titulo
                     setOnMarkerClickListener { _, _ ->
                         pontoNovo = null; caboEscolhido = null
@@ -255,8 +262,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         pontoNovo?.let { p ->
             mapa.overlays.add(Marker(mapa).apply {
                 position = p
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                icon = BitmapDrawable(ctx.resources, Tipos.pino(ctx, "", true))
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, "", true))
                 setOnMarkerClickListener { _, _ -> true }
             })
         }
@@ -305,7 +312,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
+                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
                 title = {
                     Column {
                         Text(cidade.titulo, fontSize = 19.sp, maxLines = 1,
@@ -317,20 +324,20 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 },
                 actions = {
                     IconButton(onClick = { buscando = !buscando; termo = "" }) {
-                        Icon(Icons.Default.Search, "Buscar local")
+                        Icon(Icons.Outlined.Search, "Buscar local")
                     }
                     // Modo Sol: tema claro pra ler na rua, no sol forte
                     val ctxTema = LocalContext.current
                     IconButton(onClick = { Tema.alternar(ctxTema) }) {
-                        Icon(if (Tema.sol) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        Icon(if (Tema.sol) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
                              if (Tema.sol) "Tema escuro" else "Tema Prancheta (claro)")
                     }
                     IconButton(onClick = { trocarFonte() }) {
-                        Icon(if (fonte == "mapa") Icons.Default.Satellite else Icons.Default.Map,
+                        Icon(if (fonte == "mapa") Icons.Outlined.Satellite else Icons.Outlined.Map,
                              if (fonte == "mapa") "Satélite" else "Mapa")
                     }
                     IconButton(onClick = { enquadrado = false; recarregar++ }) {
-                        Icon(Icons.Default.Refresh, "Atualizar")
+                        Icon(Icons.Outlined.Refresh, "Atualizar")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -341,7 +348,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 LaunchedEffect(Unit) { foco.requestFocus() }
                 androidx.compose.material3.OutlinedTextField(termo, { termo = it }, singleLine = true,
                     placeholder = { Text("Nome ou endereço do local") },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     modifier = Modifier.fillMaxWidth().focusRequester(foco))
                 val achados = buscarLocais(itens.orEmpty(), termo)
                 if (termo.isNotBlank() && achados.isEmpty())
@@ -377,10 +384,10 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     if (p != null) mapa.controller.animateTo(p, maxOf(mapa.zoomLevelDouble, 17.0), 600L)
                     else if (!permitido) explicarGps = true
                     else aviso = "Procurando o GPS... (ligue a localização do celular)"
-                }) { Icon(Icons.Default.MyLocation, "Minha posição") }
+                }) { Icon(Icons.Outlined.MyLocation, "Minha posição") }
                 ExtendedFloatingActionButton(
                     onClick = { aoEquipamento(null, minhaPosicao() ?: mapa.mapCenter as GeoPoint) },
-                    icon = { Icon(Icons.Default.Add, null) },
+                    icon = { Icon(Icons.Outlined.Add, null) },
                     text = { Text("Local aqui") })
             }
         },
@@ -394,7 +401,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                colors = AssistChipDefaults.assistChipColors(
                                    containerColor = MaterialTheme.colorScheme.surface,
                                    labelColor = MaterialTheme.colorScheme.onSurface),
-                               leadingIcon = { Icon(Icons.Default.WrongLocation, null,
+                               leadingIcon = { Icon(Icons.Outlined.WrongLocation, null,
                                                     tint = Color(0xFFD9A441)) })
                 }
                 if (erro.isNotEmpty()) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -540,9 +547,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
 @Composable
 fun IconeTipo(tipo: String, tamanho: Int = 22) {
     val id = Tipos.icones[tipo]
-    val cor = Color(Tipos.cores[tipo] ?: Tipos.COR_SEM_TIPO)
+    val cor = Color(Tipos.corDoTipo(tipo, Tema.sol))
     if (id != null) Icon(painterResource(id), tipo, tint = cor, modifier = Modifier.size(tamanho.dp))
-    else Icon(Icons.Default.Edit, null, tint = cor, modifier = Modifier.size(tamanho.dp))
+    else Icon(Icons.Outlined.Edit, null, tint = cor, modifier = Modifier.size(tamanho.dp))
 }
 
 @Composable
@@ -592,7 +599,7 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                         }
                     } else aoCorrigir()
                 }, modifier = Modifier.weight(1f)) {
-                    Icon(if (item.lat != null) Icons.Default.Directions else Icons.Default.MyLocation, null, Modifier.size(18.dp))
+                    Icon(if (item.lat != null) Icons.Outlined.Directions else Icons.Outlined.MyLocation, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp)); Text(if (item.lat != null) "Como chegar" else "Marcar posição")
                 }
                 OutlinedButton(onClick = aoDetalhes, modifier = Modifier.weight(1f)) { Text("Detalhes") }

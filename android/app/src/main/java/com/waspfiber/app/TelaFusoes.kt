@@ -31,13 +31,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Cable
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.BottomAppBar
@@ -90,18 +96,24 @@ private fun corNivel(dbm: Double?) = when (classificarPotencia(dbm)) {
     "ok" -> VERDE; "alerta" -> AMBAR; "critico" -> VERMELHO; else -> Color.Gray
 }
 
-/** M0.16: etiqueta so com texto e contorno fino (as cores fortes sairam) */
 @Composable
 private fun SeloEq(tipo: String, larguraFixa: Boolean = false) {
-    // M0.19: na lista, todas as etiquetas com a mesma largura (68dp), texto centralizado
-    Surface(color = Color.Transparent, shape = RoundedCornerShape(4.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = if (larguraFixa) Modifier.width(68.dp) else Modifier) {
-        Text(if (tipo == Modelo.ACOMODADOR) "ACOMOD." else tipo,
-             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, letterSpacing = 0.6.sp,
-             fontWeight = FontWeight.SemiBold, maxLines = 1,
-             textAlign = if (larguraFixa) androidx.compose.ui.text.style.TextAlign.Center else null,
-             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+    val glifo = when (tipo) {
+        Modelo.CABO -> Icons.Outlined.Cable
+        Modelo.DIO -> Icons.Outlined.ViewAgenda
+        Modelo.ACOMODADOR -> Icons.Outlined.AccountTree
+        "OLT" -> Icons.Outlined.Dns
+        "SWITCH" -> Icons.Outlined.Hub
+        "RB" -> Icons.Outlined.Router
+        else -> Icons.Outlined.Dns
+    }
+    val tinta = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier = if (larguraFixa) Modifier.width(74.dp) else Modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(glifo, null, tint = tinta, modifier = Modifier.size(16.dp))
+        Text(if (tipo == Modelo.ACOMODADOR) "ACOMOD." else tipo, color = tinta,
+             style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
 
@@ -117,8 +129,13 @@ private fun BarraOcupacao(usadas: Int, total: Int, modifier: Modifier = Modifier
 
 @Composable
 private fun Bolinha(cor: Int?, tamanho: Int = 14) {
-    Box(Modifier.size(tamanho.dp).background(if (cor != null) Color(cor) else Color(0xFF3A444F), CircleShape)
-            .border(1.dp, Color(0x55FFFFFF), CircleShape))
+    Box(Modifier.size(tamanho.dp), contentAlignment = Alignment.Center) {
+        val contorno = MaterialTheme.colorScheme.outline
+        val forma = if (cor == null) RoundedCornerShape(2.dp) else CircleShape
+        Box(Modifier.size((tamanho - 2).dp)
+                .background(cor?.let { Color(it) } ?: Color.Transparent, forma)
+                .border(1.dp, contorno.copy(alpha = if (cor == null) 1f else 0.6f), forma))
+    }
 }
 
 /** O diagrama de fusao de um POP / CEO / CTO pelo celular: os equipamentos
@@ -328,7 +345,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             alterado -> perguntarSair = true
                             else -> aoVoltar()
                         }
-                    }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
+                    }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") }
                 },
                 title = {
                     Column {
@@ -345,28 +362,28 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 actions = {
                     if (origem == null && eqAberto != null) {
                         if (eqAberto.tipo !in listOf(Modelo.DIO, Modelo.CABO))
-                            IconButton(onClick = { novoModulo = true }) { Icon(Icons.Default.Add, "Adicionar") }
+                            IconButton(onClick = { novoModulo = true }) { Icon(Icons.Outlined.Add, "Adicionar") }
                         // M0.17: renomear/excluir no menu "mais" (a lixeira longe do Salvar)
                         var menu by remember { mutableStateOf(false) }
                         Box {
                             IconButton(onClick = { menu = true }) {
-                                Icon(Icons.Default.MoreVert, "Mais opções")
+                                Icon(Icons.Outlined.MoreVert, "Mais opções")
                             }
                             androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Renomear") },
-                                    leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                    leadingIcon = { Icon(Icons.Outlined.Edit, null) },
                                     onClick = { menu = false; renomear = true })
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Excluir equipamento", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = { menu = false; excluir = true })
                             }
                         }
                     }
                     IconButton(onClick = { salvar() }, enabled = alterado && !salvando) {
                         if (salvando) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.Save, "Salvar",
+                        else Icon(Icons.Outlined.Save, "Salvar",
                                   tint = if (alterado) MaterialTheme.colorScheme.primary
                                          else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -395,7 +412,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         floatingActionButton = {
             if (m != null && origem == null && eqAberto == null) ExtendedFloatingActionButton(
                 onClick = { novoEquipamento = true },
-                icon = { Icon(Icons.Default.Add, null) }, text = { Text("Equipamento") })
+                icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Equipamento") })
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
@@ -639,7 +656,7 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (mostrarDica) IconButton(onClick = { dicaFechada = true; Preferencias.fecharDicaPortas(ctxDica) }) {
-                        Icon(Icons.Default.Close, "Fechar dica",
+                        Icon(Icons.Outlined.Close, "Fechar dica",
                              tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else Spacer(Modifier.width(14.dp))
                 }

@@ -99,72 +99,101 @@ fun fonteDeTiles(nome: String) = if (nome == "satelite") SateliteEsri else TileS
 
 /** Cor e icone de cada tipo (os mesmos do programa de PC). */
 object Tipos {
-    val cores = mapOf("POP" to 0xFFB39DFA.toInt(), "CEO" to 0xFFF2B84B.toInt(),
-                      "CTO" to 0xFF5AD18A.toInt())
+    private val cores = mapOf("POP" to 0xFF406695.toInt(), "CEO" to 0xFF925A23.toInt(),
+                              "CTO" to 0xFF236E62.toInt())
+    private val coresEscuras = mapOf("POP" to 0xFFA3BDE4.toInt(), "CEO" to 0xFFE0B17D.toInt(),
+                                     "CTO" to 0xFF8CCAB8.toInt())
     val icones = mapOf("POP" to R.drawable.ic_local_pop, "CEO" to R.drawable.ic_local_ceo,
                        "CTO" to R.drawable.ic_local_cto)
-    const val COR_SEM_TIPO = 0xFF8B98A4.toInt()
-    // M0.18: anel do escolhido no branco-gelo do app (antes ciano), com borda escura
-    const val COR_DESTAQUE = 0xFFF1F5F9.toInt()
-    const val COR_DESTAQUE_BORDA = 0xFF0B0E12.toInt()
+    private const val CONTORNO_CLARO = 0xFFF8FBFA.toInt()
+    private const val VERDE_MAPA = 0xFF236E62.toInt()
+    private const val CONTORNO_MAPA = 0xFF243530.toInt()
 
-    /** Pino: gota na cor do tipo, contorno branco e o icone do tipo dentro. */
-    fun pino(ctx: Context, tipo: String, escolhido: Boolean): Bitmap {
+    fun corDoTipo(tipo: String, claro: Boolean) =
+        (if (claro) cores else coresEscuras)[tipo]
+            ?: if (claro) 0xFF526560.toInt() else 0xFFA4B2AC.toInt()
+
+    /** O próprio ícone do equipamento fica centralizado na coordenada. */
+    fun marcador(ctx: Context, tipo: String, escolhido: Boolean): Bitmap {
         val d = ctx.resources.displayMetrics.density
-        val r = (if (escolhido) 17f else 14f) * d
-        val margem = 6f * d
-        val largura = (2 * r + 2 * margem).toInt()
-        val altura = (2 * r + 16 * d + 2 * margem).toInt()
-        val bmp = Bitmap.createBitmap(largura, altura, Bitmap.Config.ARGB_8888)
+        val lado = (52 * d).toInt()
+        val bmp = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val cx = largura / 2f
-        val cy = margem + r
-        val cor = cores[tipo] ?: COR_SEM_TIPO
-        val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
-        if (escolhido) {
-            tinta.style = Paint.Style.STROKE
-            tinta.strokeWidth = 6f * d
-            tinta.color = COR_DESTAQUE_BORDA
-            c.drawCircle(cx, cy, r + 3.5f * d, tinta)
-            tinta.strokeWidth = 3.5f * d
-            tinta.color = COR_DESTAQUE
-            c.drawCircle(cx, cy, r + 3.5f * d, tinta)
-        }
-        val gota = Path().apply {
-            moveTo(cx, altura - margem)
-            lineTo(cx - r * 0.62f, cy + r * 0.55f)
-            lineTo(cx + r * 0.62f, cy + r * 0.55f)
-            close()
-        }
-        tinta.style = Paint.Style.FILL
-        tinta.color = cor
-        c.drawPath(gota, tinta)
-        c.drawCircle(cx, cy, r, tinta)
-        tinta.style = Paint.Style.STROKE
-        tinta.strokeWidth = 2f * d
-        tinta.color = 0xFFFFFFFF.toInt()
-        c.drawCircle(cx, cy, r, tinta)
-        icones[tipo]?.let { id ->
-            ContextCompat.getDrawable(ctx, id)?.let { icone ->
-                val lado = (r * 1.15f).toInt()
-                icone.setBounds((cx - lado / 2).toInt(), (cy - lado / 2).toInt(),
-                                (cx + lado / 2).toInt(), (cy + lado / 2).toInt())
-                icone.draw(c)
+        val centro = lado / 2f
+        val cor = cores[tipo] ?: VERDE_MAPA
+        val icone = icones[tipo]?.let { ContextCompat.getDrawable(ctx, it)?.mutate() }
+        if (icone == null) {
+            val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = CONTORNO_CLARO
+                strokeWidth = 4f * d
             }
+            c.drawCircle(centro, centro, 5f * d, tinta)
+            tinta.color = cor
+            tinta.strokeWidth = 2f * d
+            c.drawCircle(centro, centro, 5f * d, tinta)
+        } else {
+            val margemFundo = centro - (if (escolhido) 22f else 20f) * d
+            val limiteFundo = lado - margemFundo
+            val canto = 8f * d
+            val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cor }
+            c.drawRoundRect(margemFundo, margemFundo, limiteFundo, limiteFundo, canto, canto, tinta)
+            tinta.style = Paint.Style.STROKE
+            tinta.color = CONTORNO_CLARO
+            tinta.strokeWidth = (if (escolhido) 2f else 1f) * d
+            c.drawRoundRect(margemFundo, margemFundo, limiteFundo, limiteFundo, canto, canto, tinta)
+
+            val raio = (if (escolhido) 21f else 18f) * d
+            val margem = (centro - raio).toInt()
+            icone.setBounds(margem, margem, lado - margem, lado - margem)
+            icone.setTint(CONTORNO_CLARO)
+            icone.draw(c)
         }
         return bmp
     }
 
-    /** ponto da rota do cabo (poste / esquina) */
+    /** Poste ou esquina na rota do cabo. */
     fun ponto(ctx: Context): Bitmap {
         val d = ctx.resources.displayMetrics.density
-        val lado = (16 * d).toInt()
+        val lado = (12 * d).toInt()
         val bmp = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
-        tinta.color = 0xFF0E1115.toInt(); c.drawCircle(lado / 2f, lado / 2f, lado / 2f - d, tinta)
-        tinta.style = Paint.Style.STROKE; tinta.strokeWidth = 3f * d; tinta.color = COR_DESTAQUE
-        c.drawCircle(lado / 2f, lado / 2f, lado / 2f - 2.5f * d, tinta)
+        val centro = lado / 2f
+        val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CONTORNO_MAPA }
+        c.drawCircle(centro, centro, 4.5f * d, tinta)
+        tinta.color = CONTORNO_CLARO
+        c.drawCircle(centro, centro, 3.25f * d, tinta)
+        return bmp
+    }
+
+    /** Posição do técnico e rumo, com a mesma borda clara dos pinos. */
+    fun posicao(ctx: Context, comRumo: Boolean): Bitmap {
+        val d = ctx.resources.displayMetrics.density
+        val lado = (28 * d).toInt()
+        val bmp = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val centro = lado / 2f
+        val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CONTORNO_CLARO }
+        if (comRumo) {
+            val rumo = Path().apply {
+                moveTo(centro, centro - 10f * d)
+                lineTo(centro + 8f * d, centro + 8f * d)
+                lineTo(centro, centro + 5f * d)
+                lineTo(centro - 8f * d, centro + 8f * d)
+                close()
+            }
+            tinta.style = Paint.Style.STROKE
+            tinta.strokeWidth = 3f * d
+            tinta.strokeJoin = Paint.Join.ROUND
+            c.drawPath(rumo, tinta)
+            tinta.style = Paint.Style.FILL
+            tinta.color = VERDE_MAPA
+            c.drawPath(rumo, tinta)
+        } else {
+            c.drawCircle(centro, centro, 8f * d, tinta)
+            tinta.color = VERDE_MAPA
+            c.drawCircle(centro, centro, 5.75f * d, tinta)
+        }
         return bmp
     }
 }

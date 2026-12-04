@@ -96,8 +96,8 @@ fun TelaRota(origem: Pair<Double, Double>, tipoOrigem: String, nomeOrigem: Strin
         for ((p, t) in listOf(origem to tipoOrigem, destino to tipoDestino)) {
             mapa.overlays.add(Marker(mapa).apply {
                 position = GeoPoint(p.first, p.second)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                icon = BitmapDrawable(ctx.resources, Tipos.pino(ctx, t, false))
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, t, false))
                 setOnMarkerClickListener { _, _ -> true }
             })
         }

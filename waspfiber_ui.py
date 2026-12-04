@@ -9,6 +9,7 @@ pelo proprio programa, no tema."""
 import base64
 import sys
 import tkinter as tk
+from functools import lru_cache
 
 import waspfiber_icones as nix_icones
 
@@ -17,6 +18,51 @@ _MESTRE = [None]
 
 
 _CACHES = {}
+
+
+@lru_cache(maxsize=None)
+def _carregar_icone_windows(caminho, tamanho):
+    """Mantém os HICON em memória enquanto houver janelas que possam usá-los."""
+    import ctypes
+    from ctypes import wintypes
+
+    carregar = ctypes.windll.user32.LoadImageW
+    carregar.argtypes = (wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                        ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    carregar.restype = wintypes.HANDLE
+    return carregar(None, caminho, 1, tamanho, tamanho, 0x0010)
+
+
+def icones_nativos(janela, caminho):
+    """Fornece ao shell o tamanho do ícone de acordo com o DPI."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    hwnd = int(janela.tk.call("wm", "frame", janela._w), 0)
+    if hwnd == janela.winfo_id():
+        janela.update_idletasks()
+        hwnd = int(janela.tk.call("wm", "frame", janela._w), 0)
+    dpi = user32.GetDpiForWindow(hwnd) if hasattr(user32, "GetDpiForWindow") else 96
+    enviar = user32.SendMessageW
+    enviar.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    enviar.restype = ctypes.c_ssize_t
+    definir_classe = (getattr(user32, "SetClassLongPtrW", None) or user32.SetClassLongW)
+    definir_classe.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+    definir_classe.restype = ctypes.c_size_t
+    windows_11 = sys.getwindowsversion().build >= 22000
+    for tipo, metrica, campo_classe in ((0, 49, -34), (1, 11, -14)):
+        tamanho = (user32.GetSystemMetricsForDpi(metrica, dpi)
+                   if dpi and hasattr(user32, "GetSystemMetricsForDpi")
+                   else user32.GetSystemMetrics(metrica))
+        if windows_11:
+            # O Explorer pode usar tanto o ícone pequeno quanto o grande.
+            # Use 24 px a 100% em ambos para evitar reamostragem na barra.
+            tamanho = round(24 * (dpi or 96) / 96)
+        icone = _carregar_icone_windows(caminho, tamanho)
+        if icone:
+            enviar(hwnd, 0x0080, tipo, icone)  # WM_SETICON
+            definir_classe(hwnd, campo_classe, icone)  # GCLP_HICONSM / GCLP_HICON
 
 
 def usar_janela(raiz):
@@ -68,51 +114,34 @@ def barra_de_titulo_em_todas(raiz, escura=True, cor=None):
     barra_de_titulo(raiz, escura, cor)
 
 
-# B0.59: os icones vem gravados nas cores do Grafite. Num tema claro cada
-# variante e repintada na cor do tema, mantendo a transparencia das bordas.
+# Cada variante acompanha a paleta do tema ativo.
 _TINTAS = {}
 _VARIANTE_PARA_COR = {"fraco": "ui_texto_fraco", "texto": "ui_texto", "acento": "ui_acento",
                       "escuro": "ui_acento_texto", "aviso": "ui_aviso", "erro": "ui_erro",
                       "ok": "ui_ok"}
+_CORES_PADRAO = {"fraco": "#687b76", "texto": "#202b2a", "acento": "#087f75",
+                "escuro": "#ffffff", "branco": "#ffffff", "aviso": "#966614",
+                "erro": "#ba415a", "ok": "#178261"}
 
 
 def tingir_icones(tema):
     """Define as cores dos icones pelo tema ativo (chamar ao abrir a janela)."""
     _TINTAS.clear()
     _CACHE_ICONES.clear()
-    if tema.get("escuro", True):
-        return
     for variante, chave in _VARIANTE_PARA_COR.items():
         if tema.get(chave):
             _TINTAS[variante] = tema[chave]
 
 
-def _repintar(imagem, cor):
-    nome = str(imagem)
-    chamar = imagem.tk.call
-    for y in range(imagem.height()):
-        for x in range(imagem.width()):
-            v = chamar(nome, "get", x, y, "-withalpha")
-            a = int(v[3] if isinstance(v, tuple) else str(v).split()[3])
-            if a:
-                chamar(nome, "put", "%s@%.3f" % (cor, a / 255.0), "-to", x, y)
-
-
 def icone(nome, cor="fraco", tamanho=18):
-    """PhotoImage de um icone Lucide na cor do tema (guardado em cache: o
-    tkinter apaga a imagem se ninguem segurar a referencia)."""
-    chave = (nome, cor, tamanho)
+    """Ícone de traço na cor do tema ou em uma cor hexadecimal explícita."""
+    tinta = cor if cor.startswith("#") else _TINTAS.get(cor, _CORES_PADRAO.get(cor, "#687b76"))
+    chave = (nome, tinta, tamanho)
     if chave not in _CACHE_ICONES:
-        dados = nix_icones.ICONES.get(chave) or nix_icones.ICONES.get((nome, cor, 18))
+        dados = nix_icones.png_icone(nome, tinta, tamanho) or nix_icones.png_icone(nome, tinta, 18)
         if dados is None:
             return None
-        imagem = tk.PhotoImage(data=dados, master=_MESTRE[0])
-        if cor in _TINTAS:
-            try:
-                _repintar(imagem, _TINTAS[cor])
-            except tk.TclError:
-                pass
-        _CACHE_ICONES[chave] = imagem
+        _CACHE_ICONES[chave] = tk.PhotoImage(data=dados, format="png", master=_MESTRE[0])
     return _CACHE_ICONES[chave]
 
 
@@ -123,6 +152,15 @@ def logo(tamanho=32):
     if chave not in _CACHE_ICONES:
         dados = getattr(nix_icones, "LOGO_%d" % tamanho, None) or (
             nix_icones.LOGO_64 if tamanho > 32 else nix_icones.LOGO_32)
+        _CACHE_ICONES[chave] = tk.PhotoImage(data=dados, master=_MESTRE[0])
+    return _CACHE_ICONES[chave]
+
+
+def logo_cabecalho(tamanho=48):
+    """Marca horizontal para aproveitar a altura disponível da barra."""
+    chave = ("__logo_cabecalho", tamanho)
+    if chave not in _CACHE_ICONES:
+        dados = getattr(nix_icones, "LOGO_CABECALHO_%d" % tamanho)
         _CACHE_ICONES[chave] = tk.PhotoImage(data=dados, master=_MESTRE[0])
     return _CACHE_ICONES[chave]
 

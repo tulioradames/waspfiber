@@ -54,32 +54,27 @@ val Cores = darkColorScheme(
     outline = Color(0xFF232A34), outlineVariant = Color(0xFF3A4350), error = Color(0xFFE5736A),
 )
 
-/** Modo Sol (M0.16): tema claro "papel mineral" pra ler no sol forte. */
-// M0.21: "Prancheta" - papel tecnico mineral (#EFECE6), tinta nanquim (#141414),
-// cantos secos. E o tema principal do app (igual ao PC B0.59); o escuro e opcao.
 val CoresSol = lightColorScheme(
-    primary = Color(0xFF141414), onPrimary = Color(0xFFF6F4EF),
-    primaryContainer = Color(0xFF141414), onPrimaryContainer = Color(0xFFF6F4EF),
-    secondaryContainer = Color(0xFFE6E2DA), onSecondaryContainer = Color(0xFF141414),
-    tertiaryContainer = Color(0xFFE6E2DA), onTertiaryContainer = Color(0xFF141414),
-    secondary = Color(0xFF1F7A4D), onSecondary = Color(0xFFFFFFFF),
-    background = Color(0xFFEFECE6), onBackground = Color(0xFF141414),
-    surface = Color(0xFFF6F4EF), onSurface = Color(0xFF141414),
-    surfaceVariant = Color(0xFFE8E4DC), onSurfaceVariant = Color(0xFF6B675F),
-    surfaceContainer = Color(0xFFE8E4DC), surfaceContainerHigh = Color(0xFFE6E2DA),
-    surfaceContainerHighest = Color(0xFFD8D3C9), surfaceContainerLow = Color(0xFFF6F4EF),
-    outline = Color(0xFFD3CEC4), outlineVariant = Color(0xFFA9A397), error = Color(0xFFB42318),
+    primary = Color(0xFF087F75), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD7EEE8), onPrimaryContainer = Color(0xFF134D45),
+    secondary = Color(0xFF1F7A4D), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE6F2EF), onSecondaryContainer = Color(0xFF202B2A),
+    tertiaryContainer = Color(0xFFE6F2EF), onTertiaryContainer = Color(0xFF202B2A),
+    background = Color(0xFFF3F5F5), onBackground = Color(0xFF202B2A),
+    surface = Color.White, onSurface = Color(0xFF202B2A),
+    surfaceVariant = Color(0xFFEDF1F0), onSurfaceVariant = Color(0xFF526562),
+    surfaceContainerLow = Color(0xFFF8FAF9), surfaceContainer = Color(0xFFF3F5F5),
+    surfaceContainerHigh = Color(0xFFE6F2EF), surfaceContainerHighest = Color(0xFFDFE6E3),
+    outline = Color(0xFF718780), outlineVariant = Color(0xFFDFE6E3), error = Color(0xFFB42318),
 )
 
-/** cantos secos da Prancheta (o tema escuro continua com os cantos de antes) */
-val FormasPrancheta = androidx.compose.material3.Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(2.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+val FormasWaspFiber = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
 )
-
 /** Liga/desliga o Modo Sol; fica guardado pro proximo uso. */
 object Tema {
     var sol by mutableStateOf(false)
@@ -122,11 +117,16 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.SideEffect {
                 @Suppress("DEPRECATION")
                 window.statusBarColor = esquema.surface.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = esquema.surface.toArgb()
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                    .isAppearanceLightStatusBars = Tema.sol
+                    .apply {
+                        isAppearanceLightStatusBars = Tema.sol
+                        isAppearanceLightNavigationBars = Tema.sol
+                    }
             }
             MaterialTheme(colorScheme = esquema,
-                          shapes = if (Tema.sol) FormasPrancheta else androidx.compose.material3.Shapes()) { App() }
+                          shapes = FormasWaspFiber) { App() }
         }
     }
 }
