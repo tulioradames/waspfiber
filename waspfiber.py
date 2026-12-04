@@ -29,9 +29,10 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import waspfiber_ui as nix_ui   # icones, botoes, menus e cartoes da interface
 import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
+import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.83"
+VERSAO = "B0.84"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -6319,18 +6320,120 @@ def reabrir_programa():
     import subprocess
     congelado = getattr(sys, "frozen", False)
     args = [sys.executable] if congelado else [sys.executable, os.path.abspath(__file__)]
-    env = dict(os.environ)
-    if congelado:
-        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-        for chave in list(env):
-            if chave.startswith("_PYI_") or chave == "_MEIPASS2":
-                env.pop(chave, None)
     try:
-        subprocess.Popen(args, close_fds=True, env=env,
+        subprocess.Popen(args, close_fds=True, env=atualizar.ambiente_limpo(),
                          cwd=os.path.dirname(os.path.abspath(sys.executable)) if congelado else None)
     except OSError:
         return False
     return True
+
+
+class DialogAtualizacao(tk.Toplevel):
+    """B0.84: avisa que saiu versao nova, baixa com barra de progresso e troca o
+    .exe. resultado: "atualizar" (baixado, pode trocar), "pular" ou None."""
+
+    def __init__(self, app, info, url):
+        super().__init__(app)
+        self.app, self.info, self.url = app, info, url
+        self.resultado, self.arquivo = None, None
+        self._cancelar = False
+        self._baixando = False
+        t = TEMA
+        self.title("Atualização do WaspFiber")
+        self.configure(bg=t["ui_fundo"])
+        self.resizable(False, False)
+        self.transient(app)
+        corpo = ttk.Frame(self, padding=(20, 18, 20, 8))
+        corpo.pack(fill="both", expand=True)
+        ttk.Label(corpo, text="Versão nova: %s" % info["versao"],
+                  font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(corpo, text="Você usa a %s. Tamanho do download: %.1f MB."
+                  % (VERSAO, (info.get("tamanho") or 0) / 1048576.0),
+                  style="Fraco.TLabel").pack(anchor="w", pady=(2, 10))
+        notas = [l.strip(" -*\t") for l in (info.get("notas") or "").splitlines() if l.strip(" -*\t")]
+        if notas:
+            ttk.Label(corpo, text="Novidades:").pack(anchor="w")
+            for linha in notas[:8]:
+                ttk.Label(corpo, text="•  " + linha, wraplength=ppx(400),
+                          justify="left").pack(anchor="w", padx=(6, 0))
+        self.barra = ttk.Progressbar(corpo, length=ppx(400), mode="determinate", maximum=1000)
+        self.lbl = ttk.Label(corpo, text="", style="Fraco.TLabel", wraplength=ppx(400))
+        self.lbl.pack(anchor="w", pady=(12, 0))
+        if not atualizar.pode_se_trocar():
+            self.lbl.configure(text="Este programa está rodando pelo código-fonte (.py): "
+                                    "ele baixa a versão nova, mas não troca sozinho.")
+        caixa = ttk.Frame(self, padding=(20, 4, 16, 16))
+        caixa.pack(fill="x")
+        self.bt_ok = ttk.Button(caixa, text="Atualizar agora", style="Acento.TButton",
+                                command=self._atualizar)
+        self.bt_ok.pack(side="right", padx=4)
+        self.bt_depois = ttk.Button(caixa, text="Agora não", command=self._fechar)
+        self.bt_depois.pack(side="right", padx=4)
+        self.bt_pular = ttk.Button(caixa, text="Pular esta versão", command=self._pular)
+        self.bt_pular.pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self._fechar)
+        self.bind("<Escape>", lambda _e: self._fechar())
+        self.update_idletasks()
+        x = app.winfo_rootx() + (app.winfo_width() - self.winfo_width()) // 2
+        y = app.winfo_rooty() + (app.winfo_height() - self.winfo_height()) // 3
+        self.geometry("+%d+%d" % (max(0, x), max(0, y)))
+        self.grab_set()
+        self.bt_ok.focus_set()
+        self.wait_window()
+
+    def _fechar(self):
+        if self._baixando:
+            self._cancelar = True
+            return
+        self.destroy()
+
+    def _pular(self):
+        self.resultado = "pular"
+        self.destroy()
+
+    def _atualizar(self):
+        if self._baixando:
+            return
+        self._baixando, self._cancelar = True, False
+        self.bt_ok.configure(state="disabled")
+        self.bt_pular.configure(state="disabled")
+        self.bt_depois.configure(text="Cancelar")
+        self.barra.pack(anchor="w", pady=(12, 0), before=self.lbl)
+        self.lbl.configure(text="Baixando...")
+        andamento = {"feito": 0, "total": int(self.info.get("tamanho") or 0)}
+
+        def progresso(feito, total):
+            andamento["feito"], andamento["total"] = feito, total or andamento["total"]
+
+        def mostrar():
+            if not self._baixando:
+                return
+            try:
+                total = andamento["total"] or 1
+                self.barra["value"] = min(1000, andamento["feito"] * 1000 // total)
+                self.lbl.configure(text="Baixando... %.1f de %.1f MB"
+                                   % (andamento["feito"] / 1048576.0, total / 1048576.0))
+                self.after(150, mostrar)
+            except tk.TclError:
+                pass
+
+        def pronto(caminho, erro):
+            self._baixando = False
+            if erro is not None:
+                if self._cancelar:
+                    self.destroy()
+                    return
+                self.lbl.configure(text=str(erro))
+                self.bt_ok.configure(state="normal", text="Tentar de novo")
+                self.bt_pular.configure(state="normal")
+                self.bt_depois.configure(text="Agora não")
+                return
+            self.arquivo, self.resultado = caminho, "atualizar"
+            self.destroy()
+
+        mostrar()
+        em_segundo_plano(self, lambda: atualizar.baixar(self.url, self.info, progresso,
+                                                        lambda: self._cancelar), pronto)
 
 
 class DialogConfiguracoes(DialogoBase):
@@ -6371,6 +6474,18 @@ class DialogConfiguracoes(DialogoBase):
             ttk.Radiobutton(quadro_mapa, text=texto, value=chave,
                             variable=self.var_fonte).pack(anchor="w", pady=2)
 
+        self._procurar = False
+        self.var_auto = tk.BooleanVar(value=config.get("atualizar_sozinho", True) is not False)
+        quadro_at = ttk.LabelFrame(master, text="Atualizações", padding=(12, 8))
+        quadro_at.pack(fill="x", pady=(0, 10))
+        ttk.Checkbutton(quadro_at, text="Avisar quando sair uma versão nova",
+                        variable=self.var_auto).pack(anchor="w", pady=2)
+        linha_at = ttk.Frame(quadro_at)
+        linha_at.pack(fill="x", pady=(4, 0))
+        ttk.Button(linha_at, text="Procurar agora", command=self._procurar_agora).pack(side="left")
+        ttk.Label(linha_at, text="  Versão instalada: %s" % VERSAO,
+                  style="Fraco.TLabel").pack(side="left")
+
         pasta = ttk.LabelFrame(master, text="Arquivos do programa", padding=(12, 8))
         pasta.pack(fill="x")
         ttk.Label(pasta, text=mapa.pasta_cache(), style="Fraco.TLabel",
@@ -6387,8 +6502,14 @@ class DialogConfiguracoes(DialogoBase):
             messagebox.showerror("Configurações", "Não consegui abrir a pasta:\n%s" % erro,
                                  parent=self)
 
+    def _procurar_agora(self):
+        self._procurar = True
+        self.ok()
+
     def apply(self):
-        self.resultado = {"tema": self.var_tema.get(), "fonte": self.var_fonte.get()}
+        self.resultado = {"tema": self.var_tema.get(), "fonte": self.var_fonte.get(),
+                          "atualizar_sozinho": bool(self.var_auto.get()),
+                          "procurar": self._procurar}
 
 
 class App(tk.Tk):
@@ -6454,6 +6575,7 @@ class App(tk.Tk):
             self.deiconify()
         self.after(1500, self._sincronizar_periodico)   # envia o que ficou sem conexao
         self.after(400, self._oferecer_recuperacao)
+        self.after(3000, self._checagem_ao_abrir)       # B0.84: versao nova no servidor
 
     # ---------------- protecao do trabalho ----------------
     def _snapshot(self):
@@ -6705,6 +6827,8 @@ class App(tk.Tk):
             ("activity", "Autoteste", "", self.acao_autoteste, "verificar diagnóstico"),
             ("settings-2", "Configurações", "Ctrl+,", self.acao_configuracoes,
              "configuração preferências opções ajustes tema mapa pasta"),
+            ("download", "Procurar atualização", "", self.acao_procurar_atualizacao,
+             "versão nova atualizar update baixar"),
             ("layers", self._nome_troca_tema(), "", self.acao_trocar_tema,
              "tema aparência cor escuro claro prancheta grafite papel"),
             ("x", "Sair do WaspFiber", "", self.acao_sair, "fechar"),
@@ -6749,7 +6873,10 @@ class App(tk.Tk):
         if not dialogo.resultado:
             return
         fonte = dialogo.resultado["fonte"]
-        mapa.gravar_config({"fonte": None if fonte == "auto" else fonte})
+        mapa.gravar_config({"fonte": None if fonte == "auto" else fonte,
+                            "atualizar_sozinho": dialogo.resultado["atualizar_sozinho"]})
+        if dialogo.resultado.get("procurar"):
+            self.after(50, lambda: self.verificar_atualizacao(manual=True))
         tela = getattr(self, "tela_inicio", None)
         mapa_cidade = getattr(tela, "mapa_cidade", None)
         if mapa_cidade is not None:
@@ -6759,6 +6886,86 @@ class App(tk.Tk):
             except (tk.TclError, AttributeError):
                 pass
         self._mudar_tema(dialogo.resultado["tema"])
+
+    # ---------------- B0.84: atualizacao automatica ----------------
+    def _url_atualizacao(self):
+        return os.environ.get("WASPFIBER_ATUALIZACAO") or (
+            self.conexao.url if self.conexao else nuvem.SERVIDOR_PADRAO)
+
+    def _checagem_ao_abrir(self):
+        """Ao abrir: confere em silencio (sem internet, nao fala nada)."""
+        config = mapa.ler_config()
+        if config.get("atualizado_de") and config["atualizado_de"] != VERSAO:
+            mapa.gravar_config({"atualizado_de": None})
+            messagebox.showinfo("Atualização", "WaspFiber atualizado: %s → %s."
+                                % (config["atualizado_de"], VERSAO), parent=self)
+        if config.get("atualizar_sozinho", True) is False:
+            return
+        if not (atualizar.pode_se_trocar() or os.environ.get("WASPFIBER_ATUALIZACAO")):
+            return                     # rodando pelo .py: so quando pedir
+        self.verificar_atualizacao(manual=False)
+
+    def verificar_atualizacao(self, manual=True):
+        if getattr(self, "_procurando_versao", False):
+            return
+        self._procurando_versao = True
+        url = self._url_atualizacao()
+        if manual:
+            self.status.config(text="Procurando versão nova...")
+
+        def pronto(info, erro):
+            self._procurando_versao = False
+            if erro is not None:
+                if manual:
+                    self.status.config(text="")
+                    messagebox.showwarning("Atualização", str(erro), parent=self)
+                return
+            if not info:
+                if manual:
+                    self.status.config(text="")
+                    messagebox.showinfo("Atualização", "Você já está na versão mais nova (%s)."
+                                        % VERSAO, parent=self)
+                return
+            if not manual and mapa.ler_config().get("pular_versao") == info.get("versao"):
+                return
+            if self.grab_current() is not None and not manual:
+                # tem dialogo aberto: tenta de novo daqui a pouco
+                self.after(20000, lambda: self.verificar_atualizacao(manual=False))
+                return
+            self.status.config(text="")
+            self._oferecer_atualizacao(info, url)
+
+        em_segundo_plano(self, lambda: atualizar.consultar(url, VERSAO), pronto)
+
+    def acao_procurar_atualizacao(self):
+        self.verificar_atualizacao(manual=True)
+
+    def _oferecer_atualizacao(self, info, url):
+        dialogo = DialogAtualizacao(self, info, url)
+        if dialogo.resultado == "pular":
+            mapa.gravar_config({"pular_versao": info.get("versao")})
+            return
+        if dialogo.resultado != "atualizar" or not dialogo.arquivo:
+            return
+        if not atualizar.pode_se_trocar():
+            messagebox.showinfo("Atualização", "Versão nova baixada em:\n%s\n\nComo este programa "
+                                "roda pelo código-fonte, troque o arquivo à mão." % dialogo.arquivo,
+                                parent=self)
+            return
+        if not self._confirmar_descarte("Atualizar"):
+            return
+        try:
+            destino = atualizar.trocar_e_reabrir(dialogo.arquivo)
+        except OSError as erro:
+            messagebox.showerror("Atualização", "Não consegui trocar o programa:\n%s" % erro,
+                                 parent=self)
+            return
+        mapa.gravar_config({"pular_versao": None, "atualizado_de": VERSAO})
+        apagar_autosave()
+        self.status.config(text="Atualizando para %s: o programa vai reabrir sozinho..."
+                           % os.path.basename(destino))
+        self.update_idletasks()
+        self.after(300, self.destroy)
 
     # comandos mostrados quando a paleta abre sem nada digitado
     PALETA_INICIAL = ("Novo equipamento", "Rastrear caminho da fibra",

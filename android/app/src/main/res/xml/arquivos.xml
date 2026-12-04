@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M0.33: so a pasta do APK baixado (atualizacao) e entregue ao instalador -->
+<paths>
+    <cache-path name="atualizacao" path="atualizacao/" />
+</paths>

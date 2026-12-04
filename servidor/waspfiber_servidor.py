@@ -46,6 +46,13 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     DELETE /api/cidades/<c>                  (admin; vai pra lixeira)
     POST /api/cidades/<c>/diagramas/<d>/renomear   {nome}
     DELETE /api/cidades/<c>/diagramas/<d>    (admin; vai pra lixeira)
+
+Site e atualizacao automatica (B0.84, publicos):
+    GET  /  ou  /baixar                      pagina de download (PC e celular)
+    GET  /baixar/<arquivo>                   o .exe / .apk (aceita Range)
+    GET  /api/versao                         {"desktop": {...}, "android": {...}}
+    python3 waspfiber_servidor.py publicar-versao desktop B0.84 WaspFiber.exe --notas "..."
+    python3 waspfiber_servidor.py publicar-versao android M0.33 app.apk --codigo 33
 """
 
 import argparse
@@ -64,7 +71,10 @@ import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSAO_SERVIDOR = "B0.52"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import waspfiber_site as site      # B0.84: site de download e versoes publicadas
+
+VERSAO_SERVIDOR = "B0.84"
 EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
@@ -888,7 +898,8 @@ class Manipulador(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(corpo)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(corpo)
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
 
     def _corpo(self):
         tamanho = int(self.headers.get("Content-Length") or 0)
@@ -901,7 +912,43 @@ class Manipulador(BaseHTTPRequestHandler):
         except ValueError:
             raise ErroApi(400, "JSON invalido.")
 
-    def _enviar_arquivo(self, caminho, versao):
+    def _enviar_pagina(self, corpo, tipo="text/html; charset=utf-8", cache="no-cache"):
+        self.send_response(200)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
+
+    def _tratar_site(self, partes):
+        """B0.84: site de download. True se a rota era do site."""
+        if partes in ([], ["baixar"]):
+            self._enviar_pagina(site.pagina(self.versoes))
+            return True
+        if len(partes) == 2 and partes[0] == "site":
+            caminho = site.arquivo_do_site(partes[1])
+            if caminho:
+                with open(caminho, "rb") as arq:
+                    self._enviar_pagina(arq.read(), "image/png", "public, max-age=86400")
+                return True
+        if len(partes) == 2 and partes[0] == "baixar":
+            caminho = self.versoes.caminho(partes[1])
+            if not caminho:
+                raise ErroApi(404, "Arquivo nao encontrado.")
+            ext = os.path.splitext(caminho)[1].lower()
+            self._enviar_arquivo(caminho, partes[1], site.TIPOS.get(ext), partes[1])
+            return True
+        if partes == ["favicon.ico"]:
+            caminho = site.arquivo_do_site("icone.png")
+            if caminho:
+                with open(caminho, "rb") as arq:
+                    self._enviar_pagina(arq.read(), "image/png", "public, max-age=86400")
+                return True
+        return False
+
+    def _enviar_arquivo(self, caminho, versao, tipo=None, nome=None):
         """Manda o arquivo em pedacos; com "Range: bytes=N-" continua de onde parou."""
         total = os.path.getsize(caminho)
         inicio = 0
@@ -916,13 +963,17 @@ class Manipulador(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
         self.send_response(206 if inicio else 200)
-        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Type", tipo or "application/octet-stream")
         self.send_header("Content-Length", str(total - inicio))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("ETag", '"%s"' % versao)
+        if nome:
+            self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
         if inicio:
             self.send_header("Content-Range", "bytes %d-%d/%d" % (inicio, total - 1, total))
         self.end_headers()
+        if self.command == "HEAD":
+            return
         with open(caminho, "rb") as arq:
             arq.seek(inicio)
             while True:
@@ -940,12 +991,17 @@ class Manipulador(BaseHTTPRequestHandler):
         try:
             partes = [p for p in self.path.split("?")[0].split("/") if p]
             if partes[:1] != ["api"]:
+                if metodo in ("GET", "HEAD") and self._tratar_site(partes):
+                    return
                 raise ErroApi(404, "Nada aqui.")
             rota = partes[1:]
             a = self.armazem
             if rota == ["saude"] and metodo == "GET":
                 return self._responder(200, {"ok": True, "servidor": "WaspFiber",
                                              "versao": VERSAO_SERVIDOR})
+            if rota == ["versao"] and metodo == "GET":
+                # B0.84: publico - o programa e o app conferem se ha versao nova
+                return self._responder(200, self.versoes.para_api())
             if rota == ["entrar"] and metodo == "POST":
                 d = self._corpo()
                 if d.get("email"):
@@ -1068,6 +1124,9 @@ class Manipulador(BaseHTTPRequestHandler):
     def do_GET(self):
         self._tratar("GET")
 
+    def do_HEAD(self):
+        self._tratar("HEAD")
+
     def do_POST(self):
         self._tratar("POST")
 
@@ -1079,15 +1138,16 @@ class Manipulador(BaseHTTPRequestHandler):
 
 
 def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None,
-                   gerar_mapa=None):
+                   gerar_mapa=None, pasta_versoes=None):
     """gerar_mapa(bbox, saida): troca o recorte de verdade (Java) - so nos testes."""
     armazem = Armazem(pasta_dados, pasta_mapas)
+    versoes = site.Versoes(pasta_versoes)
     # B0.51: o celular voltou a baixar o mapa do Nordeste inteiro, entao o
     # recorte por cidade fica desligado (liga com WASPFIBER_RECORTAR_MAPAS=1)
     if gerar_mapa is not None or os.environ.get("WASPFIBER_RECORTAR_MAPAS") == "1":
         armazem.gerador = GeradorMapas(armazem.pasta_mapas, gerar_mapa)
         armazem.pedir_mapas_faltando()
-    classe = type("ManipuladorWasp", (Manipulador,), {"armazem": armazem})
+    classe = type("ManipuladorWasp", (Manipulador,), {"armazem": armazem, "versoes": versoes})
     return ThreadingHTTPServer((endereco, porta), classe)
 
 
@@ -1122,7 +1182,24 @@ def main(argv=None):
             p.add_argument("empresa")
             p.add_argument("antigo")
             p.add_argument("novo")
+    p = sub.add_parser("publicar-versao", help="anuncia uma versao nova pro site e pros apps")
+    p.add_argument("plataforma", choices=site.PLATAFORMAS)
+    p.add_argument("versao")
+    p.add_argument("arquivo")
+    p.add_argument("--notas", default="", help="novidades (uma por linha)")
+    p.add_argument("--codigo", type=int, help="versionCode do Android")
+    p.add_argument("--versoes", default=None, help="pasta (padrao ~/waspfiber-versoes)")
     args = ap.parse_args(argv)
+    if args.comando == "publicar-versao":
+        try:
+            info = site.Versoes(args.versoes).publicar(args.plataforma, args.versao,
+                                                       os.path.expanduser(args.arquivo),
+                                                       args.notas, args.codigo)
+        except ValueError as erro:
+            sys.exit(str(erro))
+        print("Publicado: %s %s (%s bytes, sha256 %s)" % (args.plataforma, info["versao"],
+                                                         info["tamanho"], info["sha256"]))
+        return
     armazem = Armazem(args.dados)
     if args.comando == "servir":
         srv = criar_servidor(args.dados, args.endereco, args.porta)

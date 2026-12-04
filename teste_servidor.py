@@ -384,6 +384,75 @@ checar(erro_de(lambda: c.cidades()) is not None and "token" not in nuvem.ler_ses
        "sair encerra a sessao")
 srv.shutdown()
 
+print("== B0.84: site de download e atualizacao automatica ==")
+import hashlib
+import urllib.error
+import urllib.request as _ur2
+import waspfiber_atualizar as atu
+import waspfiber_site as wsite
+pasta_v = tempfile.mkdtemp(prefix="waspfiber_versoes_")
+srv4 = ws.criar_servidor(tempfile.mkdtemp(prefix="waspfiber_dados4_"), "127.0.0.1", 0,
+                         pasta_versoes=pasta_v)
+threading.Thread(target=srv4.serve_forever, daemon=True).start()
+url4 = "http://127.0.0.1:%d" % srv4.server_address[1]
+vers = srv4.RequestHandlerClass.versoes
+checar(atu.consultar(url4, "B0.84") is None, "sem nada publicado: nao ha versao nova")
+pagina_html = _ur2.urlopen(url4 + "/").read().decode("utf-8")
+checar("Em breve" in pagina_html and "<title>WaspFiber" in pagina_html, "site abre mesmo sem versao publicada")
+origem = os.path.join(tempfile.mkdtemp(), "WaspFiber.exe")
+conteudo_exe = os.urandom(700 * 1024)
+open(origem, "wb").write(conteudo_exe)
+info = vers.publicar("desktop", "B0.90", origem, "Novidade 1\nNovidade <2>")
+checar(info["sha256"] == hashlib.sha256(conteudo_exe).hexdigest() and info["arquivo"] == "WaspFiber-B0.90.exe",
+       "publicar guarda o arquivo com o SHA-256", info["arquivo"])
+apk = os.path.join(tempfile.mkdtemp(), "app.apk")
+open(apk, "wb").write(b"PK" + os.urandom(1000))
+try:
+    vers.publicar("android", "M0.40", apk)
+    sem_codigo = False
+except ValueError:
+    sem_codigo = True
+checar(sem_codigo, "android sem versionCode e recusado")
+vers.publicar("android", "M0.40", apk, "App novo", codigo=40)
+api = __import__("json").loads(_ur2.urlopen(url4 + "/api/versao").read().decode("utf-8"))
+checar(api["android"]["version_code"] == 40 and api["desktop"]["url"] == "/baixar/WaspFiber-B0.90.exe",
+       "GET /api/versao e publico e traz as duas plataformas", api.get("android"))
+pagina_html = _ur2.urlopen(url4 + "/baixar").read().decode("utf-8")
+checar("B0.90" in pagina_html and "M0.40" in pagina_html and "Novidade &lt;2&gt;" in pagina_html,
+       "site mostra as versoes e escapa as notas")
+checar(_ur2.urlopen(url4 + "/site/logo.png").headers["Content-Type"] == "image/png", "logo do site")
+try:
+    _ur2.urlopen(url4 + "/baixar/..%2Fversoes.json")
+    travessia = False
+except urllib.error.HTTPError as e:
+    travessia = e.code == 404
+checar(travessia, "nao entrega arquivo fora da lista")
+checar(atu.consultar(url4, "B0.84")["versao"] == "B0.90", "PC na B0.84 ve a B0.90")
+checar(atu.consultar(url4, "B0.90") is None and atu.consultar(url4, "B0.91") is None,
+       "PC na mesma versao (ou mais nova) nao ve atualizacao")
+pasta_baixa = tempfile.mkdtemp(prefix="waspfiber_baixa_")
+nova = atu.consultar(url4, "B0.84")
+# simula download que caiu no meio: retoma do ponto
+open(os.path.join(pasta_baixa, nova["arquivo"] + ".parcial"), "wb").write(conteudo_exe[:300 * 1024])
+vistos = []
+caminho = atu.baixar(url4, nova, lambda f, t: vistos.append(f), pasta=pasta_baixa)
+checar(open(caminho, "rb").read() == conteudo_exe and vistos[0] > 300 * 1024,
+       "download retoma de onde parou e confere o SHA-256")
+ruim = dict(nova, sha256="0" * 64, arquivo="outro.exe")
+try:
+    atu.baixar(url4, ruim, pasta=pasta_baixa)
+    pegou = False
+except atu.ErroAtualizacao:
+    pegou = True
+checar(pegou and not os.path.exists(os.path.join(pasta_baixa, "outro.exe")),
+       "arquivo que nao confere e descartado")
+for n in (91, 92, 93):
+    vers.publicar("desktop", "B0.%d" % n, origem)
+sobrou = sorted(f for f in os.listdir(pasta_v) if f.endswith(".exe"))
+checar(sobrou == ["WaspFiber-B0.91.exe", "WaspFiber-B0.92.exe", "WaspFiber-B0.93.exe"],
+       "guarda so as 2 versoes anteriores", sobrou)
+srv4.shutdown()
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

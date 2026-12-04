@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 import org.osmdroid.util.GeoPoint
 import java.io.File
@@ -104,7 +105,13 @@ class MainActivity : ComponentActivity() {
         // modo offline: quando a internet volta, manda o que ficou guardado no celular
         (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager)
             .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) { Repo.aoVoltarRede() }
+                override fun onAvailable(network: Network) {
+                    Repo.aoVoltarRede()
+                    // M0.33: abriu sem internet? confere a versao quando a rede voltar
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                        Atualizacao.verificar(this@MainActivity)
+                    }
+                }
             })
         // M0.13: com rede o mapa e online; sem rede, o mapa baixado
         MapaOffline.vigiarRede(this)
@@ -160,6 +167,9 @@ fun App() {
     }
 
     BackHandler(enabled = pilha.size > 1) { voltar() }
+    // M0.33: versao nova no servidor? (uma vez por abertura; sem internet, fica quieto)
+    LaunchedEffect(Unit) { Atualizacao.verificar(ctx) }
+    AvisoAtualizacao()
     // o mapa de ruas sem internet que ja esta no celular
     remember { MapaOffline.carregar(ctx) }
 

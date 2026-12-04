@@ -623,6 +623,22 @@ checar(_pts[0][2] == 0.0 and _pts[-1][2] > 10.0, "a perda cresce ao longo do tra
 checar(_wf.ponto_do_trajeto(_pts, 0.0)[:2] == _pts[0][:2] and _wf.ponto_do_trajeto(_pts, 1.0)[:2] == _pts[-1][:2],
        "o ponto do pulso vai do inicio ao fim do trajeto")
 
+print("== B0.84: atualizacao do PC ==")
+import waspfiber_atualizar as _atu
+checar(_atu.e_mais_nova("B0.84", "B0.83") and _atu.e_mais_nova("B1.0", "B0.99")
+       and not _atu.e_mais_nova("B0.83", "B0.83") and not _atu.e_mais_nova("B0.9", "B0.84"),
+       "compara versoes pelo numero (B0.9 < B0.84)")
+checar(_atu.destino_da_troca(r"C:\WF\WaspFiber-B0.84.exe", "WaspFiber-B0.85.exe")
+       == r"C:\WF\WaspFiber-B0.85.exe", "exe com versao no nome ganha o nome novo")
+checar(_atu.destino_da_troca(r"C:\WF\WaspFiber.exe", "WaspFiber-B0.85.exe") == r"C:\WF\WaspFiber.exe",
+       "exe sem versao no nome e trocado no mesmo lugar (atalhos continuam)")
+_bat = _atu.script_de_troca(r"C:\tmp\novo.exe", r"C:\WF\WaspFiber.exe", r"C:\WF\WaspFiber.exe")
+checar('(>>"C:\\WF\\WaspFiber.exe" (call ))' in _bat and _bat.index(":fechou") < _bat.index(":troca")
+       and 'start "" "C:\\WF\\WaspFiber.exe"' in _bat and "timeout" not in _bat and "find" not in _bat,
+       "o .bat espera o .exe ser liberado antes de trocar")
+_amb = _atu.ambiente_limpo()
+checar("PYINSTALLER_RESET_ENVIRONMENT" not in _amb, "fora do .exe o ambiente fica igual")
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

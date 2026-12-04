@@ -24,8 +24,9 @@ android {
         applicationId = "com.waspfiber.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 32
-        versionName = "M0.32"
+        // -PcodigoTeste=N gera um APK "mais novo" so pra testar a atualizacao automatica
+        versionCode = (project.findProperty("codigoTeste") as String?)?.toInt() ?: 33
+        versionName = if (project.hasProperty("codigoTeste")) "M0.${project.property("codigoTeste")}" else "M0.33"
     }
 
     signingConfigs {
@@ -52,8 +53,10 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            buildConfigField("String", "SERVIDOR", "\"https://servidor.taild43fdd.ts.net\"")
-            manifestPlaceholders["textoAberto"] = "false"
+            // -PservidorTeste=http://10.0.2.2:PORTA: release falando com um servidor de teste
+            val servidorTeste = project.findProperty("servidorTeste") as String?
+            buildConfigField("String", "SERVIDOR", "\"${servidorTeste ?: "https://servidor.taild43fdd.ts.net"}\"")
+            manifestPlaceholders["textoAberto"] = if (servidorTeste != null) "true" else "false"
         }
     }
 

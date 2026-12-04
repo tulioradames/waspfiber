@@ -94,6 +94,9 @@ object Api {
     private fun q(valor: String) = URLEncoder.encode(valor, "UTF-8")
 
     // ---------------- contas ----------------
+    /** M0.33: versoes publicadas no servidor (publico) - atualizacao automatica */
+    suspend fun versao(): JSONObject = pedir("GET", "/api/versao", tempo = 10000)
+
     suspend fun empresas(): List<Empresa> {
         val lista = pedir("GET", "/api/empresas").getJSONArray("empresas")
         return (0 until lista.length()).map { i ->
