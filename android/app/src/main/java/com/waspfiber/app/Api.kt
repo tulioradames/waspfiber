@@ -244,7 +244,44 @@ object Api {
                        versaoBase: String, forcar: Boolean = false): String =
         pedir("PUT", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}",
               JSONObject().put("conteudo", conteudo).put("versao_base", versaoBase)
-                  .put("forcar", forcar)).getString("versao")
+                  .put("forcar", forcar)
+                  .put("com_imagens", true)).getString("versao")   // M0.35: conheco "imagens"
+
+    // ---------------- imagens dos equipamentos (M0.35) ----------------
+    private suspend fun bruto(metodo: String, caminho: String, corpo: ByteArray?, tipo: String = ""): ByteArray =
+        withContext(Dispatchers.IO) {
+            val c = try { URL(servidor + caminho).openConnection() as HttpURLConnection }
+                    catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true) }
+            try {
+                c.requestMethod = metodo
+                c.connectTimeout = 20000
+                c.readTimeout = 60000
+                token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+                if (corpo != null) {
+                    c.doOutput = true
+                    c.setFixedLengthStreamingMode(corpo.size)
+                    c.setRequestProperty("Content-Type", tipo)
+                    c.outputStream.use { it.write(corpo) }
+                }
+                val status = c.responseCode
+                val dados = (if (status in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+                if (status !in 200..299) {
+                    val json = try { JSONObject(dados.toString(Charsets.UTF_8)) } catch (e: Exception) { JSONObject() }
+                    throw ErroServidor(json.optString("erro").ifBlank { "O servidor respondeu $status." }, status, extra = json)
+                }
+                dados
+            } catch (e: ErroServidor) { throw e
+            } catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true)
+            } finally { c.disconnect() }
+        }
+
+    /** sobe a imagem (JPG/PNG); devolve o id (sha256.ext, o mesmo que Imagens.idDe) */
+    suspend fun enviarImagem(bytes: ByteArray): String =
+        JSONObject(bruto("POST", "/api/imagens", bytes,
+                         if (Imagens.tipo(bytes) == "png") "image/png" else "image/jpeg").toString(Charsets.UTF_8))
+            .getString("id")
+
+    suspend fun baixarImagem(id: String): ByteArray = bruto("GET", "/api/imagens/${q(id)}", null)
 }
 
 /** O "local" dentro do diagrama (o mesmo do programa de PC). */

@@ -25,8 +25,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // -PcodigoTeste=N gera um APK "mais novo" so pra testar a atualizacao automatica
-        versionCode = (project.findProperty("codigoTeste") as String?)?.toInt() ?: 34
-        versionName = if (project.hasProperty("codigoTeste")) "M0.${project.property("codigoTeste")}" else "M0.34"
+        versionCode = (project.findProperty("codigoTeste") as String?)?.toInt() ?: 35
+        versionName = if (project.hasProperty("codigoTeste")) "M0.${project.property("codigoTeste")}" else "M0.35"
     }
 
     signingConfigs {

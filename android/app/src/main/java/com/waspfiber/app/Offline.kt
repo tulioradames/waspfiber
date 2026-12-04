@@ -246,6 +246,54 @@ object Repo {
         atualizarEstado()
     }
 
+    // ---------------- imagens dos equipamentos (M0.35) ----------------
+    private fun pastaImagens() = pasta("imagens")
+    private fun pastaImagensEnviar() = pasta("imagens_enviar")
+
+    /** guarda no celular e sobe; sem internet fica na fila (o id ja vale). Devolve o id. */
+    suspend fun guardarImagem(bytes: ByteArray): String {
+        val id = Imagens.idDe(bytes) ?: throw ErroServidor("Só imagens JPG ou PNG.", 400)
+        withContext(Dispatchers.IO) {
+            val f = File(pastaImagens(), id)
+            if (!f.exists()) File(pastaImagens(), "$id.tmp").also { it.writeBytes(bytes) }.renameTo(f)
+        }
+        try {
+            Api.enviarImagem(bytes)
+            online()
+        } catch (e: ErroServidor) {
+            if (!(e.semConexao || e.status == 401)) throw e
+            withContext(Dispatchers.IO) { File(pastaImagensEnviar(), id).writeBytes(ByteArray(0)) }
+            if (e.semConexao) offline(0)
+        }
+        return id
+    }
+
+    /** bytes da imagem: a copia do celular ou baixada (e guardada - a imagem nunca muda) */
+    suspend fun imagem(id: String): ByteArray {
+        if (!Imagens.idValido(id)) throw ErroServidor("Imagem inválida.", 404)
+        val f = File(pastaImagens(), id)
+        if (f.exists()) return withContext(Dispatchers.IO) { f.readBytes() }
+        val b = Api.baixarImagem(id)
+        if (Imagens.idDe(b) == id) withContext(Dispatchers.IO) {
+            File(pastaImagens(), "$id.tmp").also { it.writeBytes(b) }.renameTo(f)
+        }
+        return b
+    }
+
+    fun imagensPendentes() = if (base == null) 0 else pastaImagensEnviar().listFiles().orEmpty().size
+
+    /** sobe as fotos tiradas sem internet. false se ainda faltou alguma */
+    private suspend fun enviarImagensPendentes(): Boolean {
+        for (marca in pastaImagensEnviar().listFiles().orEmpty()) {
+            val arq = File(pastaImagens(), marca.name)
+            if (arq.exists()) try { Api.enviarImagem(arq.readBytes()) } catch (e: ErroServidor) {
+                if (e.semConexao || e.status == 401) return false
+            }
+            marca.delete()
+        }
+        return true
+    }
+
     // ---------------- fila ----------------
     fun pendentesDa(cid: String) = EstadoOffline.pendentes.filter { it.cidade == cid }
 
@@ -290,6 +338,8 @@ object Repo {
         var enviados = 0
         withContext(Dispatchers.Main) { EstadoOffline.enviando = true }
         try {
+            // M0.35: as fotos sobem antes dos diagramas que apontam pra elas
+            if (!enviarImagensPendentes()) return@withLock enviados
             var parar = false
             for (f in pastaCidadesNovas().listFiles().orEmpty().sortedBy { it.name }) {
                 val c = ler(f) ?: continue

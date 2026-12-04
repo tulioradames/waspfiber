@@ -32,7 +32,7 @@ import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.85"
+VERSAO = "B0.86"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -222,6 +222,9 @@ class Equipamento:
         # B0.48: cabo que continua em outro local (outro diagrama da cidade):
         # {"diagrama", "cabo", "titulo", "saida", "saida_outro", "rota": [[lat, lon]...], "metros"}
         self.enlace = None
+        # B0.86: fotos anexadas: [{"id": "<sha256>.jpg", "mini": "<sha256>.png" ou "",
+        # "nome", "quando", "por"}] - os arquivos ficam no servidor (por empresa)
+        self.imagens = []
         self.modulos = {}
         self._contador_modulo = 0
         self.ordem = ordem
@@ -322,6 +325,8 @@ class Equipamento:
         d = {"id": self.id, "nome": self.nome, "tipo": self.tipo, "ordem": self.ordem,
              "lado": self.lado, "pos_x": self.pos_x, "pos_y": self.pos_y,
              "orientacao": self.orientacao}
+        if self.imagens:
+            d["imagens"] = [dict(i) for i in self.imagens]
         if self.tem_lados():
             d["num_portas"] = self.num_portas
             if self.is_cabo():
@@ -355,6 +360,8 @@ class Equipamento:
         enl = d.get("enlace")
         eq.enlace = dict(enl) if isinstance(enl, dict) and enl.get("diagrama") and eq.is_cabo() else None
         eq.orientacao = d.get("orientacao") or orientacao_padrao(eq.tipo)
+        eq.imagens = [dict(i) for i in d.get("imagens") or []
+                      if isinstance(i, dict) and isinstance(i.get("id"), str) and i["id"]]
         for md in ([] if eq.tem_lados() else d.get("modulos", [])):
             m = Modulo.from_dict(md)
             m.completar_conectores(eq.tipo)        # redes antigas: padrao de FTTH
@@ -4818,6 +4825,432 @@ class DialogBusca(tk.Toplevel):
             self.ao_escolher(self.achados[0])
 
 
+# ============================================================================
+#  IMAGENS DOS EQUIPAMENTOS (B0.86)
+# ============================================================================
+
+LADO_MINIATURA = 320               # px do lado maior da miniatura (PNG)
+TAMANHO_MAX_IMAGEM = 15 * 1024 * 1024
+
+# O Tk nao le JPG: a miniatura da foto e feita pelo System.Drawing do Windows
+# (ja vem com o Windows). Gira conforme o EXIF, como a foto aparece no celular.
+_PS_MINIATURA = r"""
+param([string]$Entrada, [string]$Saida, [int]$Lado)
+Add-Type -AssemblyName System.Drawing
+$img = [System.Drawing.Image]::FromFile($Entrada)
+try {
+  if ($img.PropertyIdList -contains 274) {
+    switch ($img.GetPropertyItem(274).Value[0]) {
+      3 { $img.RotateFlip('Rotate180FlipNone') }
+      6 { $img.RotateFlip('Rotate90FlipNone') }
+      8 { $img.RotateFlip('Rotate270FlipNone') }
+    }
+  }
+  $f = [Math]::Min(1.0, $Lado / [Math]::Max($img.Width, $img.Height))
+  $w = [Math]::Max(1, [int]($img.Width * $f))
+  $h = [Math]::Max(1, [int]($img.Height * $f))
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.InterpolationMode = 'HighQualityBicubic'
+  $g.DrawImage($img, 0, 0, $w, $h)
+  $bmp.Save($Saida, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+} finally { $img.Dispose() }
+"""
+
+
+def miniatura_jpg(bruto, lado=LADO_MINIATURA):
+    """PNG pequeno de uma foto JPG, ou None (fora do Windows / foto com defeito).
+    Roda fora da thread da interface (leva ~1 s)."""
+    if os.name != "nt":
+        return None
+    import shutil
+    import subprocess
+    import tempfile
+    pasta = tempfile.mkdtemp(prefix="waspfiber_mini_")
+    try:
+        entrada, saida, script = (os.path.join(pasta, n) for n in ("foto.jpg", "mini.png", "mini.ps1"))
+        with open(entrada, "wb") as fp:
+            fp.write(bruto)
+        with open(script, "w", encoding="utf-8-sig") as fp:
+            fp.write(_PS_MINIATURA)
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-File", script, "-Entrada", entrada, "-Saida", saida, "-Lado", str(lado)],
+                       timeout=60, capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+        if os.path.isfile(saida):
+            with open(saida, "rb") as fp:
+                mini = fp.read()
+            return mini if nuvem.tipo_da_imagem(mini) == "png" else None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
+    return None
+
+
+def miniatura_png(bruto, mestre, lado=LADO_MINIATURA):
+    """PNG pequeno de um PNG (pelo proprio Tk; thread da interface)."""
+    import base64
+    foto = tk.PhotoImage(data=bruto, format="png", master=mestre)
+    fator = max(1, -(-max(foto.width(), foto.height()) // lado))
+    if fator > 1:
+        foto = foto.subsample(fator)
+    dados = foto.data(format="png")
+    return dados if isinstance(dados, bytes) else base64.b64decode(dados)
+
+
+def foto_que_cabe(bruto, mestre, largura, altura):
+    """PhotoImage do PNG reduzido pra caber em largura x altura."""
+    foto = tk.PhotoImage(data=bruto, format="png", master=mestre)
+    fator = max(1, -(-foto.width() // largura), -(-foto.height() // altura))
+    return foto.subsample(fator) if fator > 1 else foto
+
+
+def bytes_da_imagem(conexao, iid):
+    """Copia do computador ou baixa do servidor (fora da thread da interface)."""
+    caminho = nuvem.caminho_local_imagem(iid)
+    if caminho and os.path.isfile(caminho):
+        with open(caminho, "rb") as fp:
+            return fp.read()
+    if conexao is None:
+        raise nuvem.ErroServidor("Sem conexão com o servidor.", sem_conexao=True)
+    return conexao.baixar_imagem(iid)
+
+
+class DialogImagens(tk.Toplevel):
+    """Fotos anexadas a um equipamento (B0.86): miniaturas, anexar, abrir no
+    visualizador do Windows, salvar uma copia e remover."""
+
+    COLUNAS = 3
+
+    def __init__(self, app, eq):
+        super().__init__(app)
+        self.app, self.eq_id = app, eq.id
+        self.doc = app.chave_do_documento()
+        self._fotos = {}          # id da miniatura -> PhotoImage (o Tk precisa da referencia)
+        self._quadros = {}
+        self._ids_mostrados = None
+        self._sel = None
+        t = TEMA
+        self.title("Imagens - %s" % eq.nome)
+        self.configure(bg=t["ui_fundo"])
+        self.transient(app)
+        nix_ui.barra_de_titulo_escura(self)
+        self.geometry("%dx%d" % (ppx(660), ppx(540)))
+        self.minsize(ppx(460), ppx(360))
+
+        topo = tk.Frame(self, bg=t["ui_fundo"])
+        topo.pack(fill="x", padx=16, pady=(14, 8))
+        textos = tk.Frame(topo, bg=t["ui_fundo"])
+        textos.pack(side="left", fill="x", expand=True)
+        self.lbl_nome = tk.Label(textos, text=eq.nome, bg=t["ui_fundo"], fg=t["ui_texto"],
+                                 anchor="w", font=(app.fonte_ui, 12))
+        self.lbl_nome.pack(fill="x")
+        self.lbl_info = tk.Label(textos, text="", bg=t["ui_fundo"], fg=t["ui_texto_fraco"],
+                                 anchor="w", font=(app.fonte_ui, 8))
+        self.lbl_info.pack(fill="x")
+        nix_ui.BotaoIcone(topo, t, "image-plus", texto="Anexar imagem", variante="acento",
+                          comando=self.anexar).pack(side="right")
+
+        quadro = tk.Frame(self, bg=t["ui_fundo"])
+        quadro.pack(fill="both", expand=True, padx=(10, 4))
+        barra = ttk.Scrollbar(quadro, orient="vertical")
+        self.tela = tk.Canvas(quadro, bg=t["ui_fundo"], highlightthickness=0, bd=0,
+                              yscrollcommand=nix_ui.rolagem_automatica(barra))
+        barra.configure(command=self.tela.yview)
+        self.tela.pack(side="left", fill="both", expand=True)
+        self.grade = tk.Frame(self.tela, bg=t["ui_fundo"])
+        janela = self.tela.create_window(0, 0, window=self.grade, anchor="nw")
+        self.grade.bind("<Configure>", lambda _e: self.tela.configure(
+            scrollregion=self.tela.bbox("all")))
+        self.tela.bind("<Configure>", lambda e: self.tela.itemconfigure(janela, width=e.width))
+        self.tela.bind("<MouseWheel>", self._rolar)
+
+        rodape = ttk.Frame(self, padding=(14, 8, 14, 14))
+        rodape.pack(fill="x")
+        self.lbl_status = ttk.Label(rodape, text="", style="Fraco.TLabel")
+        self.lbl_status.pack(side="left", fill="x", expand=True)
+        ttk.Button(rodape, text="Fechar", command=self.destroy).pack(side="right")
+        self.bt_remover = ttk.Button(rodape, text="Remover", command=self.remover)
+        self.bt_remover.pack(side="right", padx=(0, 6))
+        self.bt_salvar = ttk.Button(rodape, text="Salvar uma cópia...", command=self.salvar_copia)
+        self.bt_salvar.pack(side="right", padx=(0, 6))
+        self.bt_abrir = ttk.Button(rodape, text="Abrir", style="Acento.TButton", command=self.abrir)
+        self.bt_abrir.pack(side="right", padx=(0, 6))
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Delete>", lambda _e: self.remover())
+        self.bind("<Return>", lambda _e: self.abrir())
+        # desfazer (Ctrl+Z) na janela principal muda a lista: confere ao voltar pra ca
+        self.bind("<FocusIn>", lambda _e: self.atualizar())
+        self.atualizar()
+
+    # ---------------- lista ----------------
+    def _eq(self):
+        if self.app.chave_do_documento() != self.doc:
+            return None
+        return self.app.rede.equipamentos.get(self.eq_id)
+
+    def _rolar(self, evento):
+        if self.tela.yview() != (0.0, 1.0):
+            self.tela.yview_scroll(-1 if evento.delta > 0 else 1, "units")
+
+    def atualizar(self, forcar=False):
+        eq = self._eq()
+        if eq is None:
+            self.destroy()
+            return
+        ids = tuple(i["id"] for i in eq.imagens)
+        self.lbl_nome.configure(text=eq.nome)
+        self.lbl_info.configure(text=(quantos(len(ids), "imagem", "imagens")
+                                      + "   ·   duplo clique abre a imagem") if ids else
+                                "Fotos da caixa, da etiqueta ou do local (JPG ou PNG)")
+        if ids == self._ids_mostrados and not forcar:
+            self._marcar()
+            return
+        self._ids_mostrados = ids
+        t = TEMA
+        for filho in self.grade.winfo_children():
+            filho.destroy()
+        self._quadros = {}
+        if not ids:
+            vazio = tk.Frame(self.grade, bg=t["ui_fundo"])
+            vazio.grid(row=0, column=0, columnspan=self.COLUNAS, pady=ppx(60))
+            tk.Label(vazio, image=nix_ui.icone("image", "fraco"), bg=t["ui_fundo"]).pack()
+            tk.Label(vazio, text="Nenhuma imagem neste equipamento.", bg=t["ui_fundo"],
+                     fg=t["ui_texto"], font=(self.app.fonte_ui, 10)).pack(pady=(8, 2))
+            tk.Label(vazio, text="Clique em Anexar imagem para escolher fotos do computador.",
+                     bg=t["ui_fundo"], fg=t["ui_texto_fraco"],
+                     font=(self.app.fonte_ui, 8)).pack()
+        for i, info in enumerate(eq.imagens):
+            self._montar_quadro(i, info)
+        for coluna in range(self.COLUNAS):
+            self.grade.columnconfigure(coluna, weight=1, uniform="col")
+        if self._sel not in ids:
+            self._sel = None
+        self._marcar()
+
+    def _montar_quadro(self, i, info):
+        t = TEMA
+        quadro = tk.Frame(self.grade, bg=t["ui_painel"], highlightthickness=2,
+                          highlightbackground=t["ui_painel"], cursor="hand2")
+        quadro.grid(row=i // self.COLUNAS, column=i % self.COLUNAS, padx=6, pady=6, sticky="nsew")
+        caixa = tk.Frame(quadro, bg=t["ui_profundo"] if "ui_profundo" in t else t["ui_fundo"],
+                         width=ppx(180), height=ppx(135))
+        caixa.pack_propagate(False)
+        caixa.pack(padx=6, pady=(6, 4))
+        foto = tk.Label(caixa, bg=caixa.cget("bg"), fg=t["ui_texto_fraco"], compound="top",
+                        image=nix_ui.icone("image", "fraco"), text="carregando...",
+                        font=(self.app.fonte_ui, 8))
+        foto.pack(expand=True)
+        nome = info.get("nome") or "imagem"
+        tk.Label(quadro, text=nome if len(nome) <= 26 else nome[:24] + "...", bg=t["ui_painel"],
+                 fg=t["ui_texto"], anchor="w", font=(self.app.fonte_ui, 9)).pack(fill="x", padx=8)
+        detalhe = "   ·   ".join(x for x in (str(info.get("quando") or "")[:16],
+                                             str(info.get("por") or "")) if x)
+        tk.Label(quadro, text=detalhe, bg=t["ui_painel"], fg=t["ui_texto_fraco"], anchor="w",
+                 font=(self.app.fonte_ui, 8)).pack(fill="x", padx=8, pady=(0, 6))
+        iid = info["id"]
+        for parte in [quadro, caixa, foto] + list(quadro.pack_slaves()):
+            parte.bind("<Button-1>", lambda _e, x=iid: self._escolher(x))
+            parte.bind("<Double-Button-1>", lambda _e, x=iid: (self._escolher(x), self.abrir()))
+            parte.bind("<MouseWheel>", self._rolar)
+        self._quadros[iid] = quadro
+        self._carregar_miniatura(info, foto)
+
+    def _carregar_miniatura(self, info, rotulo):
+        alvo = info.get("mini") or ""
+        if not alvo:
+            rotulo.configure(text="sem prévia\n(duplo clique abre)")
+            return
+
+        def mostrar(foto):
+            try:
+                rotulo.configure(image=foto, text="")
+            except tk.TclError:
+                pass                       # a lista foi refeita nesse meio tempo
+
+        if alvo in self._fotos:
+            mostrar(self._fotos[alvo])
+            return
+
+        def pronto(bruto, erro):
+            if erro is not None or not bruto:
+                try:
+                    rotulo.configure(text="sem prévia (sem internet)" if getattr(
+                        erro, "sem_conexao", False) else "sem prévia")
+                except tk.TclError:
+                    pass
+                return
+            try:
+                self._fotos[alvo] = foto_que_cabe(bruto, self, ppx(180), ppx(135))
+            except tk.TclError:
+                return
+            mostrar(self._fotos[alvo])
+
+        conexao = self.app.conexao
+        em_segundo_plano(self, lambda: bytes_da_imagem(conexao, alvo), pronto)
+
+    def _escolher(self, iid):
+        self._sel = iid
+        self._marcar()
+
+    def _marcar(self):
+        t = TEMA
+        for iid, quadro in self._quadros.items():
+            try:
+                quadro.configure(highlightbackground=t["ui_acento"] if iid == self._sel
+                                 else t["ui_painel"])
+            except tk.TclError:
+                pass
+        estado = "normal" if self._sel else "disabled"
+        for botao in (self.bt_abrir, self.bt_salvar, self.bt_remover):
+            botao.configure(state=estado)
+
+    def _info(self):
+        eq = self._eq()
+        return next((i for i in (eq.imagens if eq else []) if i["id"] == self._sel), None)
+
+    # ---------------- acoes ----------------
+    def anexar(self):
+        caminhos = filedialog.askopenfilenames(
+            parent=self, title="Anexar imagem ao equipamento",
+            filetypes=[("Imagens (JPG, PNG)", "*.jpg *.jpeg *.png"), ("Todos os arquivos", "*.*")])
+        lidos = []
+        for caminho in caminhos or ():
+            nome = os.path.basename(caminho)
+            try:
+                with open(caminho, "rb") as fp:
+                    bruto = fp.read()
+            except OSError as erro:
+                messagebox.showerror("Anexar imagem", "Não deu para ler %s:\n%s" % (nome, erro),
+                                     parent=self)
+                continue
+            tipo = nuvem.tipo_da_imagem(bruto)
+            if tipo is None:
+                messagebox.showwarning("Anexar imagem", "%s não é uma imagem JPG ou PNG." % nome,
+                                       parent=self)
+                continue
+            if len(bruto) > TAMANHO_MAX_IMAGEM:
+                messagebox.showwarning("Anexar imagem", "%s é grande demais (máximo %d MB)."
+                                       % (nome, TAMANHO_MAX_IMAGEM // (1024 * 1024)), parent=self)
+                continue
+            try:
+                mini = miniatura_png(bruto, self) if tipo == "png" else None
+            except tk.TclError:
+                mini = None
+            lidos.append((nome, bruto, tipo, mini))
+        if not lidos:
+            return
+        self.lbl_status.configure(text="Preparando %s..." % quantos(len(lidos), "imagem", "imagens"))
+        conexao = self.app.conexao
+
+        def trabalho():
+            prontos, sem_rede = [], conexao is None
+            for nome, bruto, tipo, mini in lidos:
+                if mini is None and tipo == "jpg":
+                    mini = miniatura_jpg(bruto)
+                arquivos = [bruto] + ([mini] if mini else [])
+                for dados in arquivos:
+                    if not sem_rede:
+                        try:
+                            conexao.enviar_imagem(dados)
+                            nuvem.guardar_imagem_local(dados)
+                            continue
+                        except nuvem.ErroServidor as erro:
+                            if not (erro.sem_conexao or erro.status == 401):
+                                raise
+                            sem_rede = True
+                    nuvem.guardar_imagem_local(dados, enviar_depois=True)
+                prontos.append({"id": nuvem.id_da_imagem(bruto),
+                                "mini": nuvem.id_da_imagem(mini) if mini else "",
+                                "nome": nome, "quando": time.strftime("%Y-%m-%d %H:%M"),
+                                "por": (conexao.info.get("nome") if conexao else "") or ""})
+            return prontos, sem_rede
+
+        def pronto(resultado, erro):
+            if erro is not None:
+                self.lbl_status.configure(text="")
+                messagebox.showerror("Anexar imagem", str(erro), parent=self)
+                return
+            prontos, sem_rede = resultado
+            if not self.app.anexar_imagens(self.eq_id, prontos, self.doc):
+                return
+            self._sel = prontos[-1]["id"]
+            self.lbl_status.configure(
+                text="Sem internet: as imagens sobem quando a conexão voltar. Salve o diagrama (Ctrl+S)."
+                if sem_rede else "Anexada. Salve o diagrama (Ctrl+S) para guardar.")
+            self.atualizar()
+
+        em_segundo_plano(self, trabalho, pronto)
+
+    def _com_bytes(self, ao_ter):
+        """Pega os bytes da imagem escolhida (fora da interface) e chama ao_ter(info, bytes)."""
+        info = self._info()
+        if info is None:
+            return
+        self.lbl_status.configure(text="Baixando a imagem...")
+        conexao = self.app.conexao
+
+        def pronto(bruto, erro):
+            self.lbl_status.configure(text="")
+            if erro is not None:
+                messagebox.showerror("Imagem", "Não deu para pegar a imagem:\n%s" % erro, parent=self)
+                return
+            ao_ter(info, bruto)
+
+        em_segundo_plano(self, lambda: bytes_da_imagem(conexao, info["id"]), pronto)
+
+    def abrir(self):
+        def abrir_no_windows(info, _bruto):
+            caminho = nuvem.caminho_local_imagem(info["id"])
+            if not (caminho and os.path.isfile(caminho)):
+                nuvem.guardar_imagem_local(_bruto)
+            try:
+                if hasattr(os, "startfile"):
+                    os.startfile(caminho)
+                else:
+                    import webbrowser
+                    webbrowser.open("file://" + caminho)
+            except OSError as erro:
+                messagebox.showerror("Imagem", "Não deu para abrir a imagem:\n%s" % erro, parent=self)
+        self._com_bytes(abrir_no_windows)
+
+    def salvar_copia(self):
+        info = self._info()
+        if info is None:
+            return
+        ext = "." + info["id"].rsplit(".", 1)[-1]
+        nome = info.get("nome") or ("imagem" + ext)
+        destino = filedialog.asksaveasfilename(
+            parent=self, title="Salvar uma cópia da imagem", initialfile=nome,
+            defaultextension=ext, filetypes=[("Imagem", "*" + ext), ("Todos os arquivos", "*.*")])
+        if not destino:
+            return
+
+        def gravar(_info, bruto):
+            try:
+                with open(destino, "wb") as fp:
+                    fp.write(bruto)
+                self.lbl_status.configure(text="Cópia salva em %s" % destino)
+            except OSError as erro:
+                messagebox.showerror("Imagem", "Não deu para salvar:\n%s" % erro, parent=self)
+        self._com_bytes(gravar)
+
+    def remover(self):
+        info = self._info()
+        if info is None:
+            return
+        if not messagebox.askyesno("Remover imagem", "Remover \"%s\" deste equipamento?\n"
+                                   "(Ctrl+Z na janela do diagrama desfaz.)"
+                                   % (info.get("nome") or "imagem"), parent=self):
+            return
+        if self.app.remover_imagem(self.eq_id, info["id"], self.doc):
+            self._sel = None
+            self.lbl_status.configure(text="Removida. Salve o diagrama (Ctrl+S) para guardar.")
+            self.atualizar()
+
+
 class DialogPendencias(tk.Toplevel):
     """O que merece atencao na rede + quanto ainda cabe de cliente (v2.2)."""
 
@@ -6893,6 +7326,8 @@ class App(tk.Tk):
              "sinal dbm nível atenuação camada"),
             ("activity", "Potência de saída da porta da OLT", "", self.acao_potencia_porta,
              "dbm sinal transmissão tx laser"),
+            ("image", "Imagens do equipamento", "", self.acao_imagens,
+             "foto fotografia anexar anexo imagem câmera etiqueta"),
             ("rotate-cw", "Girar (vertical / horizontal)", "", self.acao_girar_dio,
              "virar deitar em pé orientação"),
             ("trash-2", "Excluir equipamento", "", self.acao_remover_equipamento,
@@ -7477,9 +7912,14 @@ class App(tk.Tk):
         self.det_nome = tk.Label(cab, text="", bg=t["ui_fundo"], fg=t["ui_texto"],
                                  anchor="w", font=(self.fonte_ui, 10))
         self.det_nome.pack(side="left", padx=(8, 0), fill="x", expand=True)
+        # B0.86: quantas imagens o equipamento tem (clique abre)
+        self.det_imagens = tk.Label(cab, text="", bg=t["ui_fundo"], fg=t["ui_texto_fraco"],
+                                    compound="left", cursor="hand2", font=(self.fonte_ui, 8))
+        self.det_imagens.bind("<ButtonRelease-1>", lambda _e: self.acao_imagens())
         acoes = tk.Frame(pai, bg=t["ui_fundo"])
         acoes.pack(fill="x", padx=(8, 8), pady=(0, 4))
         for nome, dica, cmd in (("pencil", "Editar equipamento", self.acao_editar_equipamento),
+                                ("image", "Imagens do equipamento", self.acao_imagens),
                                 ("copy", "Duplicar  (Ctrl+D)", self.acao_duplicar_equipamento),
                                 ("arrow-left-right", "Inverter lado das portas",
                                  self.acao_inverter_lado),
@@ -8082,6 +8522,12 @@ class App(tk.Tk):
         self.det_icone.configure(image=nix_ui.icone(
             nix_ui.ICONE_POR_TIPO.get(eq.tipo, "box"), "texto"))
         self.det_nome.configure(text=eq.nome)
+        if eq.imagens:
+            self.det_imagens.configure(text=" %d" % len(eq.imagens),
+                                       image=nix_ui.icone("image", "fraco", 14))
+            self.det_imagens.pack(side="right", padx=(4, 4))
+        else:
+            self.det_imagens.pack_forget()
         if eq.tem_lados():
             self.det_titulo_portas.configure(
                 text=espacado("FIBRAS" if eq.is_cabo() else "PORTAS"))
@@ -8384,7 +8830,7 @@ class App(tk.Tk):
         a cada minuto (em segundo plano: nao trava a tela)."""
         if getattr(self, "_sincronizando", False):
             return
-        if not self.conexao or not nuvem.pendentes():
+        if not self.conexao or not (nuvem.pendentes() or nuvem.imagens_pendentes()):
             if avisar:
                 self.status.config(text="Nada aguardando envio." if self.conexao else
                                    "Entre no servidor pra enviar.")
@@ -8812,6 +9258,50 @@ class App(tk.Tk):
         self.ir_para({"eq_id": eq.id, "chave": None})
         self.status.config(text="%s agora está na %s. Se encostou em outra caixa, use "
                                 "Organizar." % (eq.nome, nova))
+
+    # ---------------- imagens (B0.86) ----------------
+    def chave_do_documento(self):
+        """Identifica o diagrama aberto (a janela de imagens fecha se trocar)."""
+        doc = getattr(self, "documento", None) or {}
+        return ((doc.get("cidade") or {}).get("id"), doc.get("id"), self.caminho_atual)
+
+    def acao_imagens(self):
+        eq = self._eq_selecionado()
+        if eq is None:
+            messagebox.showinfo("Imagens", "Escolha o equipamento na barra lateral.")
+            return
+        janela = getattr(self, "_janela_imagens", None)
+        try:
+            if janela is not None and janela.winfo_exists():
+                if janela.eq_id == eq.id and janela.doc == self.chave_do_documento():
+                    janela.lift()
+                    janela.focus_set()
+                    return
+                janela.destroy()
+        except tk.TclError:
+            pass
+        self._janela_imagens = DialogImagens(self, eq)
+
+    def anexar_imagens(self, eq_id, novas, doc=None):
+        eq = self.rede.equipamentos.get(eq_id)
+        if eq is None or (doc is not None and doc != self.chave_do_documento()):
+            return False
+        self._snapshot()
+        existentes = {i["id"] for i in eq.imagens}
+        eq.imagens.extend(i for i in novas if i["id"] not in existentes)
+        self._marcar_alterado()
+        self.atualizar_tudo()
+        return True
+
+    def remover_imagem(self, eq_id, iid, doc=None):
+        eq = self.rede.equipamentos.get(eq_id)
+        if eq is None or (doc is not None and doc != self.chave_do_documento()):
+            return False
+        self._snapshot()
+        eq.imagens = [i for i in eq.imagens if i["id"] != iid]
+        self._marcar_alterado()
+        self.atualizar_tudo()
+        return True
 
     def acao_inverter_lado(self):
         eq = self._eq_selecionado()

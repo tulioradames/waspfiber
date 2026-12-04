@@ -1,0 +1,46 @@
+package com.waspfiber.app
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** M0.35: imagens nos equipamentos (o mesmo campo do PC B0.86) */
+class ImagensTest {
+    private val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10, 1, 2, 3)
+    private val jpg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 5, 6)
+
+    @Test fun idEOsha256ComAExtensao() {
+        val id = Imagens.idDe(png)!!
+        assertTrue(id.endsWith(".png") && Imagens.idValido(id))
+        assertTrue(Imagens.idDe(jpg)!!.endsWith(".jpg"))
+        assertNull(Imagens.idDe("MZ exe".toByteArray()))
+        assertEquals(64, id.substringBefore(".").length)
+    }
+
+    @Test fun idNaoSaiDaPasta() {
+        assertTrue(!Imagens.idValido("../../segredo.jpg"))
+        assertTrue(!Imagens.idValido("abc.jpg"))
+    }
+
+    @Test fun anexarERemoverNoMesmoJsonDoPc() {
+        val m = Modelo(JSONObject("""{"versao":"B0.86","equipamentos":[{"id":"EQ1","nome":"CTO","tipo":"ACOMODADOR","modulos":[]}],"fusoes":[]}"""))
+        val a = InfoImagem("a".repeat(64) + ".jpg", "b".repeat(64) + ".png", "foto.jpg", "2026-12-04 10:00", "Ana")
+        val b = InfoImagem("c".repeat(64) + ".jpg", "", "outra.jpg", "", "")
+        m.anexarImagem("EQ1", a)
+        m.anexarImagem("EQ1", b)
+        m.anexarImagem("EQ1", a)                       // repetida nao entra de novo
+        assertEquals(listOf(a, b), m.imagens("EQ1"))
+        val json = m.json.getJSONArray("equipamentos").getJSONObject(0).getJSONArray("imagens").getJSONObject(0)
+        assertEquals("foto.jpg", json.getString("nome"))
+        assertEquals(a.mini, json.getString("mini"))
+        val pos = m.removerImagem("EQ1", a.id)
+        assertEquals(0, pos)
+        assertEquals(listOf(b), m.imagens("EQ1"))
+        m.anexarImagem("EQ1", a, pos)                  // desfazer volta pro mesmo lugar
+        assertEquals(listOf(a, b), m.imagens("EQ1"))
+        m.removerImagem("EQ1", a.id); m.removerImagem("EQ1", b.id)
+        assertTrue(!m.json.getJSONArray("equipamentos").getJSONObject(0).has("imagens"))
+    }
+}

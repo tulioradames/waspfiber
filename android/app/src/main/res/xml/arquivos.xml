@@ -2,4 +2,6 @@
 <!-- M0.33: so a pasta do APK baixado (atualizacao) e entregue ao instalador -->
 <paths>
     <cache-path name="atualizacao" path="atualizacao/" />
+    <!-- M0.35: foto tirada pela camera (fica so ate ser reduzida e guardada) -->
+    <cache-path name="fotos" path="fotos/" />
 </paths>

@@ -331,6 +331,40 @@ class Modelo(val json: JSONObject) {
         return info(e)
     }
 
+    // ---------------- imagens (M0.35, o mesmo campo do PC B0.86) ----------------
+    fun imagens(eqId: String): List<InfoImagem> {
+        val arr = eqJson(eqId)?.optJSONArray("imagens") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id")
+            if (id.isEmpty()) null
+            else InfoImagem(id, o.optString("mini"), o.optString("nome"), o.optString("quando"), o.optString("por"))
+        }
+    }
+
+    fun anexarImagem(eqId: String, img: InfoImagem, posicao: Int = -1) {
+        val eq = eqJson(eqId) ?: throw ErroModelo("Equipamento não encontrado.")
+        if (imagens(eqId).any { it.id == img.id }) return
+        val lista = imagens(eqId).toMutableList()
+        lista.add(if (posicao in 0..lista.size) posicao else lista.size, img)
+        eq.put("imagens", JSONArray(lista.map {
+            JSONObject().put("id", it.id).put("mini", it.mini).put("nome", it.nome)
+                .put("quando", it.quando).put("por", it.por)
+        }))
+    }
+
+    /** devolve a posicao que ela ocupava (pro Desfazer), ou -1 */
+    fun removerImagem(eqId: String, id: String): Int {
+        val eq = eqJson(eqId) ?: return -1
+        val arr = eq.optJSONArray("imagens") ?: return -1
+        for (i in 0 until arr.length()) if (arr.optJSONObject(i)?.optString("id") == id) {
+            arr.remove(i)
+            if (arr.length() == 0) eq.remove("imagens")
+            return i
+        }
+        return -1
+    }
+
     fun renomearEquipamento(id: String, nome: String) {
         if (nome.isBlank()) throw ErroModelo("Informe o nome.")
         eqJson(id)?.put("nome", nome.trim())

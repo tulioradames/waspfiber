@@ -74,7 +74,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.85"
+VERSAO_SERVIDOR = "B0.86"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -90,6 +90,39 @@ INTERVALO_BACKUP_S = 24 * 3600
 MAX_BACKUPS = 14
 UFS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
        "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
+# B0.86: imagens anexadas aos equipamentos. Cada arquivo e guardado uma vez por
+# empresa com o nome = sha256 do conteudo (nunca muda nem e apagado), entao o
+# diagrama so guarda o nome: {"imagens": [{"id", "mini", "nome", "quando", "por"}]}
+MAX_IMAGEM = 15 * 1024 * 1024
+ASSINATURAS_IMAGEM = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
+TIPO_DA_IMAGEM = {"jpg": "image/jpeg", "png": "image/png"}
+ID_IMAGEM = re.compile(r"[0-9a-f]{64}\.(jpg|png)")
+
+
+def tipo_da_imagem(bruto):
+    """"jpg"/"png" pelos primeiros bytes (nao confia no nome nem no cabecalho)."""
+    for ext, assinatura in ASSINATURAS_IMAGEM.items():
+        if bruto.startswith(assinatura):
+            return ext
+    return None
+
+
+def manter_imagens(antigo, novo):
+    """Salvo por programa antigo (PC ate a B0.85, que nao conhece o campo e o
+    apagaria): devolve as imagens aos equipamentos que continuam no diagrama.
+    Quem conhece as imagens manda "com_imagens": true no pedido e nao passa aqui
+    (o "versao" do diagrama nao serve: e de quem CRIOU, nao de quem salvou)."""
+    if not isinstance(antigo, dict) or not isinstance(novo, dict):
+        return novo
+    imagens = {eq.get("id"): eq["imagens"] for eq in antigo.get("equipamentos") or []
+               if isinstance(eq, dict) and eq.get("imagens")}
+    if not imagens:
+        return novo
+    novo = dict(novo)
+    novo["equipamentos"] = [dict(eq, imagens=imagens[eq.get("id")])
+                            if isinstance(eq, dict) and eq.get("id") in imagens and not eq.get("imagens")
+                            else eq for eq in novo.get("equipamentos") or []]
+    return novo
 
 
 class ErroApi(Exception):
@@ -774,6 +807,34 @@ class Armazem:
         return {"id": diagrama_id, "conteudo": json.loads(bruto.decode("utf-8")),
                 "versao": versao_de(bruto)}
 
+    # ---------------- imagens (B0.86) ----------------
+    def guardar_imagem(self, empresa_id, bruto):
+        if not bruto:
+            raise ErroApi(400, "Imagem vazia.")
+        if len(bruto) > MAX_IMAGEM:
+            raise ErroApi(413, "Imagem grande demais (maximo %d MB)." % (MAX_IMAGEM // (1024 * 1024)))
+        ext = tipo_da_imagem(bruto)
+        if not ext:
+            raise ErroApi(400, "So imagens JPG ou PNG.")
+        iid = "%s.%s" % (hashlib.sha256(bruto).hexdigest(), ext)
+        pasta = os.path.join(self._p_empresa(empresa_id), "imagens")
+        caminho = os.path.join(pasta, iid)
+        if not os.path.isfile(caminho):
+            os.makedirs(pasta, exist_ok=True)
+            tmp = "%s.%s.tmp" % (caminho, secrets.token_hex(4))
+            with open(tmp, "wb") as fp:
+                fp.write(bruto)
+            os.replace(tmp, caminho)
+        return {"id": iid, "tamanho": len(bruto)}
+
+    def caminho_imagem(self, empresa_id, iid):
+        if not ID_IMAGEM.fullmatch(iid or ""):
+            raise ErroApi(404, "Imagem nao encontrada.")
+        caminho = os.path.join(self._p_empresa(empresa_id), "imagens", iid)
+        if not os.path.isfile(caminho):
+            raise ErroApi(404, "Imagem nao encontrada.")
+        return caminho
+
     def _gravar_diagrama(self, caminho, conteudo, por):
         if not isinstance(conteudo, dict) or "equipamentos" not in conteudo:
             raise ErroApi(400, "Conteudo invalido: nao parece um diagrama do WaspFiber.")
@@ -842,7 +903,7 @@ class Armazem:
         return {"ok": True}
 
     def salvar_diagrama(self, empresa_id, cidade_id, diagrama_id, conteudo, versao_base,
-                        por, forcar=False):
+                        por, forcar=False, com_imagens=False):
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         with self.trava:
             if not os.path.isfile(caminho):
@@ -854,6 +915,8 @@ class Armazem:
                               {"versao_atual": atual, "alterado_por": meta.get("alterado_por", ""),
                                "alterado_em": meta.get("alterado_em", "")})
             self._guardar_historico(caminho, self._p_cidade(empresa_id, cidade_id), diagrama_id)
+            if not com_imagens:
+                conteudo = manter_imagens(_ler_json(caminho, {}), conteudo)
             versao = self._gravar_diagrama(caminho, conteudo, por)
         return {"id": diagrama_id, "versao": versao}
 
@@ -870,8 +933,11 @@ def fazer_backup(pasta_dados, pasta_backups):
                            "waspfiber-dados-%s.tar.gz" % time.strftime("%Y%m%d-%H%M%S"))
     tmp = destino + ".tmp"
     with tarfile.open(tmp, "w:gz") as tar:
+        # B0.86: as imagens ficam de fora (nunca mudam nem sao apagadas - copiar
+        # todas todo dia so encheria o disco)
         tar.add(pasta_dados, arcname="waspfiber-dados",
-                filter=lambda info: None if info.name.endswith(".tmp") else info)
+                filter=lambda info: None if info.name.endswith(".tmp")
+                or "/imagens/" in info.name + "/" else info)
     os.replace(tmp, destino)
     antigos = sorted(n for n in os.listdir(pasta_backups)
                      if n.startswith("waspfiber-dados-") and n.endswith(".tar.gz"))
@@ -931,6 +997,12 @@ class Manipulador(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(tamanho).decode("utf-8"))
         except ValueError:
             raise ErroApi(400, "JSON invalido.")
+
+    def _corpo_bruto(self, maximo):
+        tamanho = int(self.headers.get("Content-Length") or 0)
+        if tamanho > maximo:
+            raise ErroApi(413, "Arquivo grande demais.")
+        return self.rfile.read(tamanho) if tamanho else b""
 
     def _enviar_pagina(self, corpo, tipo="text/html; charset=utf-8", cache="no-cache"):
         self.send_response(200)
@@ -1077,6 +1149,14 @@ class Manipulador(BaseHTTPRequestHandler):
                                                      if u in _carregar_municipios()["uf"]]})
             if len(rota) == 2 and rota[0] == "municipios" and metodo == "GET":
                 return self._responder(200, {"municipios": municipios_da_uf(rota[1])})
+            if rota == ["imagens"] and metodo == "POST":
+                # B0.86: corpo = os bytes da imagem (JPG ou PNG)
+                return self._responder(201, a.guardar_imagem(emp, self._corpo_bruto(MAX_IMAGEM)))
+            if len(rota) == 2 and rota[0] == "imagens" and metodo in ("GET", "HEAD"):
+                caminho = a.caminho_imagem(emp, rota[1])
+                with open(caminho, "rb") as arq:
+                    return self._enviar_pagina(arq.read(), TIPO_DA_IMAGEM[rota[1].rsplit(".", 1)[1]],
+                                               "private, max-age=31536000, immutable")
             if rota == ["usuarios"] and metodo == "GET":
                 return self._responder(200, {"usuarios": a.usuarios_ativos(emp)})
             if rota == ["cidades"]:
@@ -1134,7 +1214,7 @@ class Manipulador(BaseHTTPRequestHandler):
                     d = self._corpo()
                     return self._responder(200, a.salvar_diagrama(
                         emp, rota[1], rota[3], d.get("conteudo"), d.get("versao_base"), por,
-                        bool(d.get("forcar"))))
+                        bool(d.get("forcar")), bool(d.get("com_imagens"))))
             raise ErroApi(404, "Nada aqui.")
         except ErroApi as erro:
             self._responder(erro.status, dict(erro.extra, erro=erro.mensagem))

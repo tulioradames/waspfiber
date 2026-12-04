@@ -413,6 +413,88 @@ checar(ren["titulo"] == "Backbone Litoral" and ren.get("categoria") == "backbone
        "renomear backbone mantem a categoria (e ignora UF)", ren["titulo"])
 srv5.shutdown()
 
+print("== B0.86: imagens nos equipamentos ==")
+import struct as _st
+import zlib as _zl
+
+
+def png_teste(cor):
+    """PNG 2x2 de verdade (sem PIL)."""
+    def bloco(tipo, d):
+        return _st.pack(">I", len(d)) + tipo + d + _st.pack(">I", _zl.crc32(tipo + d))
+    linhas = b"".join(b"\0" + bytes(cor) * 2 for _ in range(2))
+    return (b"\x89PNG\r\n\x1a\n" + bloco(b"IHDR", _st.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+            + bloco(b"IDAT", _zl.compress(linhas)) + bloco(b"IEND", b""))
+
+
+srv6 = ws.criar_servidor(tempfile.mkdtemp(prefix="waspfiber_dados6_"), "127.0.0.1", 0)
+threading.Thread(target=srv6.serve_forever, daemon=True).start()
+url6 = "http://127.0.0.1:%d" % srv6.server_address[1]
+a6 = srv6.RequestHandlerClass.armazem
+a6.criar_empresa("img", "Img Telecom")
+a6.definir_usuario("img", "chefe", "Chefe", "senha-forte-123", "admin")
+a6.criar_empresa("outra", "Outra")
+a6.definir_usuario("outra", "ze", "Ze", "senha-forte-123", "admin")
+c6 = nuvem.Conexao.entrar(url6, "img", "chefe", "senha-forte-123")
+png1 = png_teste((0, 128, 120))
+jpg1 = b"\xff\xd8\xff\xe0" + b"foto de teste" * 50 + b"\xff\xd9"
+iid = c6.enviar_imagem(png1)
+checar(iid == nuvem.id_da_imagem(png1) and iid.endswith(".png"),
+       "sobe a imagem e o id e o sha256 (o programa sabe antes de enviar)", iid)
+checar(c6.enviar_imagem(png1) == iid, "mesma imagem duas vezes: mesmo arquivo")
+checar(c6.enviar_imagem(jpg1).endswith(".jpg"), "aceita JPG")
+os.remove(nuvem.caminho_local_imagem(iid)) if os.path.exists(nuvem.caminho_local_imagem(iid) or "") else None
+checar(c6.baixar_imagem(iid) == png1 and os.path.isfile(nuvem.caminho_local_imagem(iid)),
+       "baixa a imagem e guarda no computador")
+e = erro_de(lambda: c6.pedir_bruto("POST", "/api/imagens", b"MZ isto e um exe", "image/png"))
+checar(e and e.status == 400, "recusa o que nao e JPG/PNG (confere os bytes)")
+ze6 = nuvem.Conexao.entrar(url6, "outra", "ze", "senha-forte-123")
+e = erro_de(lambda: ze6.pedir_bruto("GET", "/api/imagens/" + iid))
+checar(e and e.status == 404, "outra empresa nao ve a imagem")
+e = erro_de(lambda: nuvem.Conexao(url6).pedir_bruto("GET", "/api/imagens/" + iid))
+checar(e and e.status == 401, "sem login nao baixa")
+e = erro_de(lambda: c6.pedir_bruto("GET", "/api/imagens/..%2F..%2Fusuarios.json"))
+checar(e and e.status == 404, "nao sai da pasta de imagens")
+
+# programa antigo salvando nao apaga as imagens
+cid6 = c6.criar_cidade("Patos", "PB")
+anexo = {"id": iid, "mini": "", "nome": "caixa.png", "quando": "2026-12-04 10:00", "por": "Chefe"}
+conteudo6 = {"versao": "B0.86", "equipamentos": [
+    {"id": "EQ1", "nome": "CTO 01", "tipo": "ACOMODADOR", "imagens": [anexo]},
+    {"id": "EQ2", "nome": "Cabo", "tipo": "CABO"}], "fusoes": []}
+d6 = c6.criar_diagrama(cid6["id"], "CTO 01", conteudo6)
+antigo = {"versao": "B0.85", "equipamentos": [{"id": "EQ1", "nome": "CTO 01 renomeada", "tipo": "ACOMODADOR"},
+                                                {"id": "EQ2", "nome": "Cabo", "tipo": "CABO"}], "fusoes": []}
+# o PC ate a B0.85 manda so conteudo/versao_base/forcar (sem "com_imagens")
+s6 = c6.pedir("PUT", "/api/cidades/%s/diagramas/%s" % (cid6["id"], d6["id"]),
+              {"conteudo": antigo, "versao_base": d6["versao"], "forcar": False})
+eqs = c6.abrir(cid6["id"], d6["id"])["conteudo"]["equipamentos"]
+checar(eqs[0]["nome"] == "CTO 01 renomeada" and eqs[0].get("imagens") == [anexo] and "imagens" not in eqs[1],
+       "B0.85 salvando: o servidor devolve as imagens que ela nao conhece", eqs[0].get("imagens"))
+# diagrama criado no celular continua com "versao": "M0.1" - quem decide e o pedido, nao o conteudo
+c6.salvar(cid6["id"], d6["id"], dict(antigo, versao="M0.1"), s6["versao"])
+eqs = c6.abrir(cid6["id"], d6["id"])["conteudo"]["equipamentos"]
+checar("imagens" not in eqs[0], "programa novo removendo a imagem: remove de verdade")
+r6 = Rede()
+eq6 = r6.add_equipamento("CTO 02", TIPO_CABO, 12)
+eq6.imagens = [anexo]
+checar(Rede.from_dict(r6.to_dict()).equipamentos[eq6.id].imagens == [anexo],
+       "o programa grava e le as imagens do equipamento")
+
+# sem internet: guarda e sobe depois
+png2 = png_teste((200, 40, 40))
+iid2 = nuvem.guardar_imagem_local(png2, enviar_depois=True)
+checar(nuvem.imagens_pendentes() == [iid2], "sem internet: imagem fica na fila")
+res6 = nuvem.enviar_pendentes(c6)
+checar(not res6["falhou"] and nuvem.imagens_pendentes() == [] and
+       os.path.isfile(os.path.join(a6._p_empresa("img"), "imagens", iid2)),
+       "quando a rede volta a imagem sobe antes dos diagramas")
+bkp = ws.fazer_backup(a6.pasta, tempfile.mkdtemp(prefix="waspfiber_bkp6_"))
+import tarfile as _tf
+with _tf.open(bkp) as _t:
+    checar(not any("/imagens/" in n for n in _t.getnames()), "backup diario nao copia as imagens")
+srv6.shutdown()
+
 print("== B0.84: site de download e atualizacao automatica ==")
 import hashlib
 import urllib.error

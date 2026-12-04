@@ -12,8 +12,10 @@ Os diagramas ficam no servidor, nao no computador. Aqui ficam:
 So biblioteca padrao (urllib).
 """
 
+import hashlib
 import json
 import os
+import re
 import socket
 import time
 import urllib.error
@@ -117,6 +119,46 @@ class Conexao:
             motivo = getattr(erro, "reason", erro)
             raise ErroServidor("Sem conexão com o servidor %s (%s)." % (self.url, motivo),
                                sem_conexao=True)
+
+    def pedir_bruto(self, metodo, caminho, corpo=None, tipo="application/octet-stream"):
+        """B0.86: manda/recebe bytes (imagens). Devolve os bytes da resposta."""
+        cab = {"Content-Type": tipo} if corpo is not None else {}
+        if self.token:
+            cab["Authorization"] = "Bearer " + self.token
+        pedido = urllib.request.Request(self.url + caminho, data=corpo, headers=cab, method=metodo)
+        try:
+            with urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE * 4) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as erro:
+            try:
+                detalhe = json.loads(erro.read().decode("utf-8"))
+            except Exception:
+                detalhe = {}
+            raise ErroServidor(detalhe.get("erro") or "O servidor respondeu %d." % erro.code,
+                               erro.code, detalhe)
+        except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as erro:
+            motivo = getattr(erro, "reason", erro)
+            raise ErroServidor("Sem conexão com o servidor %s (%s)." % (self.url, motivo),
+                               sem_conexao=True)
+
+    # ---------------- imagens dos equipamentos (B0.86) ----------------
+    def enviar_imagem(self, bruto):
+        """Sobe a imagem (JPG/PNG); devolve o id (sha256.ext, igual ao id_da_imagem)."""
+        tipo = "image/png" if tipo_da_imagem(bruto) == "png" else "image/jpeg"
+        return json.loads(self.pedir_bruto("POST", "/api/imagens", bruto, tipo).decode("utf-8"))["id"]
+
+    def baixar_imagem(self, iid):
+        """Bytes da imagem; fica guardada no computador (a imagem nunca muda)."""
+        caminho = caminho_local_imagem(iid)
+        if caminho is None:
+            raise ErroServidor("Imagem inválida.", 404)
+        if os.path.isfile(caminho):
+            with open(caminho, "rb") as fp:
+                return fp.read()
+        bruto = self.pedir_bruto("GET", "/api/imagens/%s" % iid)
+        if id_da_imagem(bruto) == iid:
+            _gravar_bytes(caminho, bruto)
+        return bruto
 
     # ---------------- sessao ----------------
     @classmethod
@@ -258,7 +300,81 @@ class Conexao:
 
     def salvar(self, cidade_id, diagrama_id, conteudo, versao_base, forcar=False):
         return self.pedir("PUT", "/api/cidades/%s/diagramas/%s" % (cidade_id, diagrama_id),
-                          {"conteudo": conteudo, "versao_base": versao_base, "forcar": forcar})
+                          {"conteudo": conteudo, "versao_base": versao_base, "forcar": forcar,
+                           "com_imagens": True})       # B0.86: conheco "imagens" no equipamento
+
+
+# ============================================================================
+#  IMAGENS (B0.86): o nome e o sha256 do conteudo - o programa sabe o id antes
+#  de enviar, entao sem internet a imagem ja entra no diagrama e sobe depois
+# ============================================================================
+
+ASSINATURAS_IMAGEM = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
+_ID_IMAGEM = re.compile(r"[0-9a-f]{64}\.(jpg|png)")
+
+
+def tipo_da_imagem(bruto):
+    for ext, assinatura in ASSINATURAS_IMAGEM.items():
+        if bruto.startswith(assinatura):
+            return ext
+    return None
+
+
+def id_da_imagem(bruto):
+    ext = tipo_da_imagem(bruto)
+    return "%s.%s" % (hashlib.sha256(bruto).hexdigest(), ext) if ext else None
+
+
+def _pasta_imagens():
+    return os.path.join(_pasta_programa(), "imagens")
+
+
+def caminho_local_imagem(iid):
+    """Onde a imagem fica no computador (None se o id nao for valido)."""
+    return os.path.join(_pasta_imagens(), iid) if _ID_IMAGEM.fullmatch(iid or "") else None
+
+
+def _gravar_bytes(caminho, bruto):
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    tmp = caminho + ".novo"
+    with open(tmp, "wb") as fp:
+        fp.write(bruto)
+    os.replace(tmp, caminho)
+
+
+def guardar_imagem_local(bruto, enviar_depois=False):
+    """Copia no computador; com enviar_depois fica marcada pra subir. Devolve o id."""
+    iid = id_da_imagem(bruto)
+    if not iid:
+        raise ValueError("Só imagens JPG ou PNG.")
+    _gravar_bytes(caminho_local_imagem(iid), bruto)
+    if enviar_depois:
+        _gravar_bytes(os.path.join(_pasta_imagens(), "enviar", iid), b"")
+    return iid
+
+
+def imagens_pendentes():
+    pasta = os.path.join(_pasta_imagens(), "enviar")
+    return sorted(n for n in os.listdir(pasta) if _ID_IMAGEM.fullmatch(n)) \
+        if os.path.isdir(pasta) else []
+
+
+def enviar_imagens_pendentes(conexao):
+    """Sobe as imagens anexadas sem internet. False se ainda faltou alguma."""
+    for iid in imagens_pendentes():
+        try:
+            with open(caminho_local_imagem(iid), "rb") as fp:
+                conexao.enviar_imagem(fp.read())
+        except OSError:
+            pass                       # a copia sumiu: nao ha o que enviar
+        except ErroServidor as erro:
+            if erro.sem_conexao or erro.status == 401:
+                return False
+        try:
+            os.remove(os.path.join(_pasta_imagens(), "enviar", iid))
+        except OSError:
+            pass
+    return True
 
 
 # ============================================================================
@@ -316,6 +432,9 @@ def enviar_pendentes(conexao):
     '<nome> (enviado depois)' na mesma cidade.
     Devolve {'enviados': [...], 'copias': [...], 'falhou': bool}."""
     resultado = {"enviados": [], "copias": [], "falhou": False, "detalhes": []}
+    if not enviar_imagens_pendentes(conexao):      # B0.86: as imagens sobem antes
+        resultado["falhou"] = True
+        return resultado
     for item in pendentes():
         try:
             r = conexao.salvar(item["cidade"], item["diagrama"], item["conteudo"],
