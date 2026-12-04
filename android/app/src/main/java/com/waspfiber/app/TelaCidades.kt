@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.LocationCity
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
@@ -33,6 +34,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -48,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +68,11 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
     var recarregar by remember { mutableStateOf(0) }
     var novaCidade by remember { mutableStateOf(false) }
     var confirmarSair by remember { mutableStateOf(false) }
+    // B0.85/M0.34: abas Cidades | Backbone (lembra a ultima aberta)
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("waspfiber", android.content.Context.MODE_PRIVATE) }
+    var aba by remember { mutableStateOf(categoriaDe(prefs.getString("ultima_aba", CATEGORIA_CIDADE))) }
+    val eBackbone = aba == CATEGORIA_BACKBONE
 
     LaunchedEffect(recarregar) {
         erro = ""
@@ -99,7 +108,18 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val abas = listOf(CATEGORIA_CIDADE to "Cidades", CATEGORIA_BACKBONE to "Backbone")
+            TabRow(selectedTabIndex = abas.indexOfFirst { it.first == aba },
+                   containerColor = MaterialTheme.colorScheme.surface) {
+                for ((chave, nome) in abas) {
+                    val n = cidades?.count { it.categoria == chave }
+                    Tab(selected = aba == chave,
+                        onClick = { aba = chave; prefs.edit().putString("ultima_aba", chave).apply() },
+                        selectedContentColor = MaterialTheme.colorScheme.primary,
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = { Text(if (n == null) nome else "$nome ($n)") })
+                }
+            }
             FaixaOffline()
         } },
         floatingActionButton = {
@@ -108,7 +128,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                                          contentColor = MaterialTheme.colorScheme.onPrimary,
                                          shape = MaterialTheme.shapes.medium,
                                          icon = { Icon(Icons.Outlined.Add, null) },
-                                         text = { Text("Nova cidade") })
+                                         text = { Text(if (eBackbone) "Novo backbone" else "Nova cidade") })
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
@@ -119,13 +139,13 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                     TextButton(onClick = { recarregar++ }) { Text("Tentar de novo") }
                 }
                 cidades == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                cidades!!.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(32.dp),
+                cidades!!.none { it.categoria == aba } -> Column(Modifier.align(Alignment.Center).padding(32.dp),
                                               horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Nenhuma cidade ainda", fontSize = 18.sp)
-                    Text("Toque em Nova cidade pra começar.",
+                    Text(if (eBackbone) "Nenhum backbone ainda" else "Nenhuma cidade ainda", fontSize = 18.sp)
+                    Text(if (eBackbone) "Toque em Novo backbone pra começar." else "Toque em Nova cidade pra começar.",
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                else -> { val lista = cidades.orEmpty(); LazyColumn(Modifier.fillMaxSize(), contentPadding =
+                else -> { val lista = cidades.orEmpty().filter { it.categoria == aba }; LazyColumn(Modifier.fillMaxSize(), contentPadding =
                     androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         Row(
@@ -133,9 +153,10 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Cidades", style = MaterialTheme.typography.headlineSmall,
+                            Text(if (eBackbone) "Backbone" else "Cidades", style = MaterialTheme.typography.headlineSmall,
                                  fontWeight = FontWeight.SemiBold)
-                            Text(quantos(lista.size, "cidade", "cidades"),
+                            Text(if (eBackbone) quantos(lista.size, "backbone", "backbones")
+                                 else quantos(lista.size, "cidade", "cidades"),
                                  style = MaterialTheme.typography.labelMedium,
                                  color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -164,7 +185,8 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                              modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.LocationCity, null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(if (cidade.backbone) Icons.Outlined.Hub else Icons.Outlined.LocationCity, null,
+                                     tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(cidade.titulo, style = MaterialTheme.typography.titleMedium,
@@ -182,7 +204,16 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
         }
     }
 
-    if (novaCidade) {
+    if (novaCidade && eBackbone) {
+        DialogoNovoBackbone(aoCancelar = { novaCidade = false }) { nome ->
+            try {
+                val c = Repo.criarCidade(nome, "", CATEGORIA_BACKBONE)
+                novaCidade = false
+                aoAbrir(c)
+                ""
+            } catch (e: ErroServidor) { tratar(e) }
+        }
+    } else if (novaCidade) {
         DialogoNovaCidade(aoCancelar = { novaCidade = false }) { nome, uf ->
             try {
                 val c = Repo.criarCidade(nome, uf)
@@ -218,3 +249,33 @@ internal fun Modifier.tocavel(acao: () -> Unit) = this.clickable(onClick = acao)
 /** as 27 UFs (sem internet o servidor nao confere: o app confere) */
 val UFS = setOf("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB",
                 "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
+
+/** Novo backbone (M0.34): trecho entre cidades, so pede o nome (sem estado/municipio) */
+@Composable
+fun DialogoNovoBackbone(aoCancelar: () -> Unit, aoCriar: suspend (nome: String) -> String) {
+    val escopo = rememberCoroutineScope()
+    var nome by remember { mutableStateOf("") }
+    var erro by remember { mutableStateOf("") }
+    var criando by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!criando) aoCancelar() },
+        title = { Text("Novo backbone") },
+        text = {
+            Column {
+                Text("Ex.: Backbone Campina Grande - João Pessoa", fontSize = 13.sp,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.size(8.dp))
+                OutlinedTextField(nome, { nome = it; erro = "" }, singleLine = true,
+                                  label = { Text("Nome do backbone") }, modifier = Modifier.fillMaxWidth())
+                if (erro.isNotEmpty()) Text(erro, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = nome.isNotBlank() && !criando, onClick = {
+                criando = true
+                escopo.launch { erro = aoCriar(nome.trim()); criando = false }
+            }) { Text(if (criando) "Criando..." else "Criar") }
+        },
+        dismissButton = { TextButton(enabled = !criando, onClick = aoCancelar) { Text("Cancelar") } },
+    )
+}

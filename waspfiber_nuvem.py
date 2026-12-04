@@ -218,8 +218,9 @@ class Conexao:
             c.setdefault("titulo", c.get("nome", c["id"]))
         return cidades
 
-    def criar_cidade(self, nome, uf="", tecnicos=None):
-        corpo = {"nome": nome, "uf": uf}
+    def criar_cidade(self, nome, uf="", tecnicos=None, categoria="cidade"):
+        """categoria: "cidade" ou "backbone" (B0.85, aba Backbone)."""
+        corpo = {"nome": nome, "uf": uf, "categoria": categoria}
         if tecnicos:
             corpo["tecnicos"] = list(tecnicos)
         return self.pedir("POST", "/api/cidades", corpo)

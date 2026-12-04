@@ -32,7 +32,7 @@ import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.84"
+VERSAO = "B0.85"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -5683,6 +5683,16 @@ class DialogPedidos(tk.Toplevel):
             self.app.tela_inicio.atualizar_pedidos()
 
 
+# B0.85: abas da tela inicial - categoria: (titulo da aba, botao de criar, icone)
+ABAS_INICIO = {"cidade": ("Cidades", "Nova cidade", "building-2"),
+               "backbone": ("Backbone", "Novo backbone", "network")}
+
+
+def categoria_de(grupo):
+    """'cidade' ou 'backbone' (cidades de antes da B0.85 nao tem o campo)."""
+    return "backbone" if (grupo or {}).get("categoria") == "backbone" else "cidade"
+
+
 class TelaInicio(tk.Frame):
     """Primeira tela do programa (B0.39: tudo no SERVIDOR). Sem sessao, mostra
     o login; depois, as cidades da empresa e os diagramas (POP / CEO / CTO)
@@ -5722,19 +5732,36 @@ class TelaInicio(tk.Frame):
         esquerda = tk.Frame(self.corpo, bg=t["ui_fundo"], width=ppx(260))
         esquerda.pack(side="left", fill="y")
         esquerda.pack_propagate(False)
+        # B0.85: abas Cidades / Backbone (cada uma guarda os seus diagramas)
+        self.aba = nuvem.ler_sessao().get("ultima_aba", "cidade")
+        if self.aba not in ABAS_INICIO:
+            self.aba = "cidade"
+        self.todas = []
         cab = tk.Frame(esquerda, bg=t["ui_fundo"])
-        cab.pack(fill="x", padx=(24, 16), pady=(22, 12))
-        tk.Label(cab, text="Cidades", bg=t["ui_fundo"], fg=t["ui_texto"],
-                 font=(titulo, 12)).pack(side="left")
-        self.lbl_qtd_cidades = tk.Label(cab, text="", bg=t["ui_fundo"], fg=t["ui_texto_fraco"],
-                                        font=(fonte, 9))
-        self.lbl_qtd_cidades.pack(side="left", padx=(8, 0), pady=(2, 0))
+        cab.pack(fill="x", padx=(16, 16), pady=(16, 10))
+        self.abas = {}
+        for chave, (texto, _, _) in ABAS_INICIO.items():
+            caixa = tk.Frame(cab, bg=t["ui_fundo"], cursor="hand2")
+            caixa.pack(side="left", padx=(0, 4))
+            rotulo = tk.Label(caixa, text=texto, bg=t["ui_fundo"], fg=t["ui_texto"],
+                              font=(titulo, 11), padx=8, pady=4, cursor="hand2")
+            rotulo.pack()
+            traco = tk.Frame(caixa, height=2, bg=t["ui_fundo"])
+            traco.pack(fill="x", padx=6)
+            for w in (caixa, rotulo):
+                w.bind("<Button-1>", lambda _e, c=chave: self.trocar_aba(c))
+            self.abas[chave] = (rotulo, traco)
         BotaoIcone(cab, t, "rotate-cw", dica="Atualizar (buscar de novo no servidor)",
                    comando=self.atualizar).pack(side="right")
         botoes = tk.Frame(esquerda, bg=t["ui_fundo"])
         botoes.pack(fill="x", padx=(22, 16), pady=(0, 12))
-        BotaoIcone(botoes, t, "plus", texto="Nova cidade", variante="acento",
-                   comando=self.nova_cidade).pack(side="left")
+        self.bt_novo_grupo = BotaoIcone(botoes, t, "plus", texto=ABAS_INICIO[self.aba][1],
+                                        variante="acento", comando=self.nova_cidade)
+        self.bt_novo_grupo.pack(side="left")
+        self.lbl_qtd_cidades = tk.Label(botoes, text="", bg=t["ui_fundo"], fg=t["ui_texto_fraco"],
+                                        font=(fonte, 9))
+        self.lbl_qtd_cidades.pack(side="right", padx=(8, 0))
+        self._pintar_abas()
         self.lista_cidades = ListaRolavel(esquerda, t)
         self.lista_cidades.pack(fill="both", expand=True, padx=(14, 8))
 
@@ -5778,10 +5805,10 @@ class TelaInicio(tk.Frame):
         self.lbl_cidade = tk.Label(linha_nome, text="", bg=profundo, fg=t["ui_texto"],
                                    font=(titulo, 18), anchor="w")
         self.lbl_cidade.pack(side="left")
-        self.bt_editar_cidade = BotaoIcone(linha_nome, t, "pencil", dica="Editar o nome da cidade",
+        self.bt_editar_cidade = BotaoIcone(linha_nome, t, "pencil", dica="Editar o nome",
                                            comando=self.editar_cidade)
         self.bt_editar_cidade.pack(side="left", padx=(10, 0), pady=(6, 0))
-        self.bt_excluir_cidade = BotaoIcone(linha_nome, t, "trash-2", dica="Excluir a cidade",
+        self.bt_excluir_cidade = BotaoIcone(linha_nome, t, "trash-2", dica="Excluir (vai pra lixeira)",
                                             comando=self.excluir_cidade)
         self.bt_excluir_cidade.pack(side="left", pady=(6, 0))
         self.resumo = tk.Frame(self.cab_cidade, bg=profundo)
@@ -5921,16 +5948,45 @@ class TelaInicio(tk.Frame):
         self.lbl_servidor.configure(text=info.get("usuario", ""))
         self.atualizar_pendentes()
         self.atualizar_pedidos()
-        ok, lista = self._chamar(self.conexao.cidades)
+        ok, todas = self._chamar(self.conexao.cidades)
         if not ok:
             return
+        self.todas = todas
+        self._listar_aba()
+
+    def _pintar_abas(self):
+        t = TEMA
+        for chave, (rotulo, traco) in self.abas.items():
+            ativa = chave == self.aba
+            qtd = len([c for c in self.todas if categoria_de(c) == chave])
+            rotulo.configure(text="%s%s" % (ABAS_INICIO[chave][0], "  %d" % qtd if qtd else ""),
+                             fg=t["ui_texto"] if ativa else t["ui_texto_fraco"])
+            traco.configure(bg=t["ui_acento"] if ativa else t["ui_fundo"])
+
+    def trocar_aba(self, chave):
+        """B0.85: Cidades <-> Backbone."""
+        if chave == self.aba or chave not in ABAS_INICIO:
+            return
+        self.aba = chave
+        s = nuvem.ler_sessao()
+        s["ultima_aba"] = chave
+        nuvem.gravar_sessao(s)
+        self.cidade = None
+        self.bt_novo_grupo.configure(text=ABAS_INICIO[chave][1])
+        if self.conexao:
+            self._listar_aba()
+
+    def _listar_aba(self):
+        lista = [c for c in self.todas if categoria_de(c) == self.aba]
+        icone = ABAS_INICIO[self.aba][2]
+        self._pintar_abas()
         self.cidades = lista
-        self.lbl_qtd_cidades.configure(text=str(len(lista)) if lista else "")
+        self.lbl_qtd_cidades.configure(text="")
         self.lista_cidades.limpar()
         self.linhas_cidade = {}
         for cidade in lista:
             qtd = cidade.get("diagramas", 0)
-            linha = LinhaLista(self.lista_cidades.corpo, TEMA, "building-2", cidade["titulo"],
+            linha = LinhaLista(self.lista_cidades.corpo, TEMA, icone, cidade["titulo"],
                                "%d diagrama%s" % (qtd, "" if qtd == 1 else "s"),
                                ao_clicar=lambda c=cidade: self.escolher_cidade(c),
                                ao_duplo=lambda c=cidade: self.escolher_cidade(c),
@@ -5940,13 +5996,20 @@ class TelaInicio(tk.Frame):
         self.lista_cidades.ligar_roda()
         if not lista:
             self.cidade = None
-            self._mostrar_aviso("Comece cadastrando uma cidade",
-                                "Cada cidade guarda os diagramas dos POPs, caixas de emenda "
-                                "e CTOs dela.\nTudo fica no servidor: a equipe toda vê as "
-                                "mesmas cidades.",
-                                [("plus", "Nova cidade", self.nova_cidade)])
+            if self.aba == "backbone":
+                self._mostrar_aviso("Nenhum backbone ainda",
+                                    "O backbone guarda os diagramas da rede que liga as cidades "
+                                    "(POPs e caixas de emenda do trecho),\nseparados dos diagramas "
+                                    "de cada cidade. Tudo fica no servidor.",
+                                    [("plus", "Novo backbone", self.nova_cidade)])
+            else:
+                self._mostrar_aviso("Comece cadastrando uma cidade",
+                                    "Cada cidade guarda os diagramas dos POPs, caixas de emenda "
+                                    "e CTOs dela.\nTudo fica no servidor: a equipe toda vê as "
+                                    "mesmas cidades.",
+                                    [("plus", "Nova cidade", self.nova_cidade)])
             return
-        ultima = nuvem.ler_sessao().get("ultima_cidade")
+        ultima = nuvem.ler_sessao().get(self._chave_ultima())
         escolhida = next((c for c in lista if self.cidade and c["id"] == self.cidade["id"]), None) \
             or next((c for c in lista if c["id"] == ultima), None) or lista[0]
         self.escolher_cidade(escolhida, registrar=False)
@@ -5995,11 +6058,18 @@ class TelaInicio(tk.Frame):
             self.barra_diagramas.pack(fill="x", padx=30, pady=(16, 10))
             self.area.pack(fill="both", expand=True, padx=(30, 18), pady=(0, 18))
 
+    def _chave_ultima(self):
+        return "ultimo_backbone" if self.aba == "backbone" else "ultima_cidade"
+
+    def _nome_grupo(self):
+        """'a cidade' / 'o backbone' (pras mensagens)."""
+        return "o backbone" if categoria_de(self.cidade or {}) == "backbone" else "a cidade"
+
     def escolher_cidade(self, cidade, registrar=True):
         self.cidade = cidade
         if registrar:
             s = nuvem.ler_sessao()
-            s["ultima_cidade"] = cidade["id"]
+            s[self._chave_ultima()] = cidade["id"]
             nuvem.gravar_sessao(s)
         for chave, linha in self.linhas_cidade.items():
             linha.marcar(chave == cidade["id"])
@@ -6051,7 +6121,9 @@ class TelaInicio(tk.Frame):
             caixa = tk.Frame(self.lista_diagramas.corpo, bg=t["ui_painel"],
                              highlightthickness=1, highlightbackground=t["ui_borda"])
             caixa.pack(fill="x", pady=(4, 0))
-            tk.Label(caixa, text="Nenhum diagrama nesta cidade ainda", bg=t["ui_painel"],
+            tk.Label(caixa, text="Nenhum diagrama %s ainda" % (
+                         "neste backbone" if categoria_de(self.cidade) == "backbone" else "nesta cidade"),
+                     bg=t["ui_painel"],
                      fg=t["ui_texto"], font=(self.app.fonte_titulo, 11)).pack(pady=(26, 4))
             tk.Label(caixa, text="Crie o primeiro: o POP, uma CEO ou uma CTO.",
                      bg=t["ui_painel"], fg=t["ui_texto_fraco"],
@@ -6106,6 +6178,18 @@ class TelaInicio(tk.Frame):
     def editar_cidade(self):
         if not self.cidade:
             return
+        if categoria_de(self.cidade) == "backbone":
+            nome = perguntar_texto("Renomear backbone", "Novo nome do backbone:", self.app,
+                                   initialvalue=self.cidade.get("nome") or self.cidade["titulo"])
+            if not nome or not nome.strip() or nome.strip() == self.cidade.get("nome"):
+                return
+            cid = self.cidade["id"]
+            ok, grupo = self._chamar(lambda: self.conexao.renomear_cidade(cid, nome.strip(), ""),
+                                     "Renomear backbone")
+            if ok:
+                self.cidade = grupo
+                self.atualizar()
+            return
         dialogo = DialogNovaCidade(self.app, self.cidade, self._buscar_municipios, self._ir_para_area,
                                    self._ufs_atendidas())
         if not dialogo.resultado:
@@ -6145,14 +6229,16 @@ class TelaInicio(tk.Frame):
         if not self.cidade:
             return
         qtd = len(self.itens)
+        nome = self._nome_grupo()          # "a cidade" / "o backbone"
         if not messagebox.askyesno(
-                "Excluir cidade",
-                "Excluir a cidade %s%s?\n\nEla sai da lista de todo mundo da empresa e vai pra "
+                "Excluir", "Excluir %s %s%s?\n\n%s sai da lista de todo mundo da empresa e vai pra "
                 "lixeira do servidor (da pra recuperar pelo administrador do servidor)."
-                % (self.cidade["titulo"], (" e os %d diagrama%s dela" % (qtd, "" if qtd == 1 else "s"))
-                   if qtd else "")):
+                % (nome, self.cidade["titulo"],
+                   (" e os %d diagrama%s %s" % (qtd, "" if qtd == 1 else "s",
+                                                "dele" if nome.startswith("o ") else "dela"))
+                   if qtd else "", "Ele" if nome.startswith("o ") else "Ela")):
             return
-        ok, _ = self._chamar(lambda: self.conexao.excluir_cidade(self.cidade["id"]), "Excluir cidade")
+        ok, _ = self._chamar(lambda: self.conexao.excluir_cidade(self.cidade["id"]), "Excluir")
         if ok:
             for item in self.itens:
                 nuvem.tirar_da_fila(self.cidade["id"], item["id"])
@@ -6220,10 +6306,14 @@ class TelaInicio(tk.Frame):
         if self.mapa_cidade.marcadores:
             self.mapa_cidade.aviso = ""
             return
-        self.mapa_cidade.aviso = ("Nenhum equipamento desta cidade tem localização ainda: abra o "
-                                  "diagrama e marque o local no mapa.") if itens else ""
+        backbone = categoria_de(self.cidade or {}) == "backbone"
+        self.mapa_cidade.aviso = ("Nenhum equipamento %s tem localização ainda: abra o "
+                                  "diagrama e marque o local no mapa."
+                                  % ("deste backbone" if backbone else "desta cidade")) if itens else ""
         self.mapa_cidade.redesenhar()
         cidade = self.cidade
+        if backbone:
+            return          # backbone nao e um lugar so: o mapa fica onde esta
         if cidade and cidade.get("area"):
             # B0.51: cidade da lista de municipios: o servidor ja manda a area
             self.mapa_cidade.mostrar_area(cidade["area"])
@@ -6286,6 +6376,22 @@ class TelaInicio(tk.Frame):
 
     def nova_cidade(self):
         if not self.conexao:
+            return
+        if self.aba == "backbone":
+            nome = perguntar_texto("Novo backbone",
+                                   "Nome do backbone (ex.: Backbone Campina Grande - João Pessoa):",
+                                   self.app)
+            if not nome or not nome.strip():
+                return
+            ok, grupo = self._chamar(lambda: self.conexao.criar_cidade(nome.strip(), "",
+                                                                       categoria="backbone"),
+                                     "Novo backbone")
+            if ok:
+                self.cidade = grupo
+                s = nuvem.ler_sessao()
+                s["ultimo_backbone"] = grupo["id"]
+                nuvem.gravar_sessao(s)
+                self.atualizar()
             return
         dialogo = DialogNovaCidade(self.app, None, self._buscar_municipios, self._ir_para_area,
                                    self._ufs_atendidas())

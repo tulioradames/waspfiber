@@ -98,23 +98,25 @@ object Repo {
         for (f in pastaCidadesNovas().listFiles().orEmpty().sortedBy { it.name }) {
             val c = ler(f) ?: continue
             val id = c.getString("id")
-            r += Cidade(id, c.optString("nome"), c.optString("uf"), c.optString("titulo"), pendentesDa(id).size)
+            r += Cidade(id, c.optString("nome"), c.optString("uf"), c.optString("titulo"), pendentesDa(id).size,
+                        categoriaDe(c.optString("categoria")))
         }
         return r
     }
 
     /** sem internet: a cidade fica no celular e ja pode receber locais; sobe quando a rede voltar */
-    suspend fun criarCidade(nome: String, uf: String): Cidade {
+    suspend fun criarCidade(nome: String, uf: String, categoria: String = CATEGORIA_CIDADE): Cidade {
         try {
-            return Api.criarCidade(nome, uf).also { online() }
+            return Api.criarCidade(nome, uf, categoria).also { online() }
         } catch (e: ErroServidor) { if (!e.semConexao) throw e }
         val id = PREFIXO_CIDADE + System.currentTimeMillis()
-        val u = uf.trim().uppercase()
+        val u = if (categoria == CATEGORIA_BACKBONE) "" else uf.trim().uppercase()
         val titulo = if (u.isEmpty()) nome.trim() else "${nome.trim()} - $u"
         gravar(File(pastaCidadesNovas(), "$id.json"), JSONObject().put("id", id).put("nome", nome.trim())
-            .put("uf", u).put("titulo", titulo).put("quando", System.currentTimeMillis()).put("erro", ""))
+            .put("uf", u).put("titulo", titulo).put("categoria", categoria)
+            .put("quando", System.currentTimeMillis()).put("erro", ""))
         atualizarEstado(); offline(0)
-        return Cidade(id, nome.trim(), u, titulo, 0)
+        return Cidade(id, nome.trim(), u, titulo, 0, categoria)
     }
 
     suspend fun diagramas(cid0: String): List<ItemDiagrama> {
@@ -293,10 +295,11 @@ object Repo {
                 val c = ler(f) ?: continue
                 if (c.optString("erro").isNotEmpty()) continue
                 try {
-                    val nova = try { Api.criarCidade(c.optString("nome"), c.optString("uf")) } catch (e: ErroServidor) {
+                    val cat = categoriaDe(c.optString("categoria"))
+                    val nova = try { Api.criarCidade(c.optString("nome"), c.optString("uf"), cat) } catch (e: ErroServidor) {
                         if (e.status != 409) throw e
                         // alguem criou a mesma cidade nesse meio tempo: usa a de la (nao duplica)
-                        Api.cidades().firstOrNull { semAcento(it.titulo) == semAcento(c.optString("titulo")) } ?: throw e
+                        Api.cidades().firstOrNull { it.categoria == cat && semAcento(it.titulo) == semAcento(c.optString("titulo")) } ?: throw e
                     }
                     f.delete()
                     renomearCidade(c.getString("id"), nova.id)

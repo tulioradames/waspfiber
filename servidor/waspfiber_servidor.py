@@ -74,7 +74,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.84"
+VERSAO_SERVIDOR = "B0.85"
+# B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
+CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
@@ -598,7 +600,10 @@ class Armazem:
             if mapa_id is None:      # cidade de antes da B0.50
                 mapa_id = self.mapa_da_cidade(dados.get("nome", ""), dados.get("uf", ""))
             mun = MUNICIPIOS_POR_ID().get(mapa_id) if mapa_id else None
+            if dados.get("categoria") == "backbone":
+                mapa_id = ""                 # backbone nao e municipio: sem mapa recortado
             cidades.append(dict(dados, id=cid, diagramas=qtd, mapa_id=mapa_id,
+                                categoria=dados.get("categoria") or "cidade",
                                 area=mun["bbox"] if mun else None,
                                 tecnicos=dados.get("tecnicos") or [],
                                 mapa=self.estado_mapa(mapa_id)))
@@ -632,54 +637,69 @@ class Armazem:
             _gravar_json(os.path.join(p, "cidade.json"), dados)
         return next(c for c in self.listar_cidades(empresa_id) if c["id"] == cidade_id)
 
-    def criar_cidade(self, empresa_id, nome, uf, por, tecnicos=None):
+    def criar_cidade(self, empresa_id, nome, uf, por, tecnicos=None, categoria="cidade"):
+        """B0.85: categoria "backbone" = trecho entre cidades (sem municipio, so o
+        nome). Fica na mesma pasta 'cidades' mas aparece na aba Backbone."""
+        categoria = categoria if categoria in CATEGORIAS else "cidade"
         nome, uf = (nome or "").strip(), (uf or "").strip().upper()
+        if categoria == "backbone":
+            uf = ""
         if not nome:
-            raise ErroApi(400, "Informe o nome da cidade.")
+            raise ErroApi(400, "Informe o nome do backbone." if categoria == "backbone"
+                          else "Informe o nome da cidade.")
         if uf and uf not in UFS:
             raise ErroApi(400, "UF invalida.")
         titulo = "%s - %s" % (nome, uf) if uf else nome
         base = slug(titulo)
         if not base:
-            raise ErroApi(400, "Nome de cidade invalido.")
+            raise ErroApi(400, "Nome invalido.")
+        if categoria == "backbone" and not base.startswith("backbone"):
+            base = "backbone-" + base
         lista = self._limpar_tecnicos(empresa_id, tecnicos)
-        mapa_id = self.mapa_da_cidade(nome, uf)
+        mapa_id = self.mapa_da_cidade(nome, uf) if categoria == "cidade" else ""
         with self.trava:
-            self._titulo_livre(empresa_id, titulo)
+            self._titulo_livre(empresa_id, titulo, categoria=categoria)
             cid, n = base, 2
             while os.path.exists(os.path.join(self._p_empresa(empresa_id), "cidades", cid)):
                 cid, n = "%s-%d" % (base, n), n + 1
             p = os.path.join(self._p_empresa(empresa_id), "cidades", cid)
             dados = {"nome": nome, "uf": uf, "titulo": titulo, "criada_por": por,
                      "criada_em": time.strftime("%Y-%m-%d %H:%M:%S"),
-                     "mapa_id": mapa_id, "tecnicos": lista}
+                     "mapa_id": mapa_id, "tecnicos": lista, "categoria": categoria}
             _gravar_json(os.path.join(p, "cidade.json"), dados)
             os.makedirs(os.path.join(p, "diagramas"), exist_ok=True)
-        self.pedir_mapa(mapa_id)
+        if mapa_id:
+            self.pedir_mapa(mapa_id)
         return dict(dados, id=cid, diagramas=0, mapa=self.estado_mapa(mapa_id))
 
-    def _titulo_livre(self, empresa_id, titulo, menos=None):
+    def _titulo_livre(self, empresa_id, titulo, menos=None, categoria="cidade"):
         for c in self.listar_cidades(empresa_id):
-            if c["id"] != menos and slug(c.get("titulo", "")) == slug(titulo):
-                raise ErroApi(409, "Ja existe a cidade \"%s\"." % c.get("titulo", titulo))
+            if c["id"] != menos and c.get("categoria", "cidade") == categoria \
+                    and slug(c.get("titulo", "")) == slug(titulo):
+                raise ErroApi(409, "Ja existe %s \"%s\"." % (
+                    "o backbone" if categoria == "backbone" else "a cidade", c.get("titulo", titulo)))
 
     def renomear_cidade(self, empresa_id, cidade_id, nome, uf, por):
         """Troca nome e UF (o id - a pasta - continua o mesmo)."""
         nome, uf = (nome or "").strip(), (uf or "").strip().upper()
+        p = self._p_cidade(empresa_id, cidade_id)
+        categoria = (_ler_json(os.path.join(p, "cidade.json"), {}) or {}).get("categoria", "cidade")
+        if categoria == "backbone":
+            uf = ""
         if not nome:
-            raise ErroApi(400, "Informe o nome da cidade.")
+            raise ErroApi(400, "Informe o nome.")
         if uf and uf not in UFS:
             raise ErroApi(400, "UF invalida.")
         titulo = "%s - %s" % (nome, uf) if uf else nome
-        p = self._p_cidade(empresa_id, cidade_id)
         with self.trava:
-            self._titulo_livre(empresa_id, titulo, menos=cidade_id)
+            self._titulo_livre(empresa_id, titulo, menos=cidade_id, categoria=categoria)
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
             dados.update(nome=nome, uf=uf, titulo=titulo, renomeada_por=por,
                          renomeada_em=time.strftime("%Y-%m-%d %H:%M:%S"),
-                         mapa_id=self.mapa_da_cidade(nome, uf))
+                         mapa_id=self.mapa_da_cidade(nome, uf) if categoria == "cidade" else "")
             _gravar_json(os.path.join(p, "cidade.json"), dados)
-        self.pedir_mapa(dados["mapa_id"])
+        if dados["mapa_id"]:
+            self.pedir_mapa(dados["mapa_id"])
         return dict(dados, id=cidade_id, mapa=self.estado_mapa(dados["mapa_id"]))
 
     def excluir_cidade(self, empresa_id, cidade_id, por):
@@ -1067,7 +1087,8 @@ class Manipulador(BaseHTTPRequestHandler):
                     if d.get("tecnicos") and not admin:
                         raise ErroApi(403, "So os gestores escolhem os tecnicos da cidade.")
                     return self._responder(201, a.criar_cidade(emp, d.get("nome"), d.get("uf"), por,
-                                                               d.get("tecnicos")))
+                                                               d.get("tecnicos"),
+                                                               d.get("categoria") or "cidade"))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "tecnicos" and metodo == "POST":
                 if not admin:
                     raise ErroApi(403, "So os gestores escolhem os tecnicos da cidade.")

@@ -23,7 +23,15 @@ class ErroServidor(
 data class Empresa(val id: String, val nome: String, val dominios: List<String>)
 
 data class Cidade(val id: String, val nome: String, val uf: String, val titulo: String,
-                  val diagramas: Int)
+                  val diagramas: Int, val categoria: String = CATEGORIA_CIDADE) {
+    val backbone get() = categoria == CATEGORIA_BACKBONE
+}
+
+const val CATEGORIA_CIDADE = "cidade"
+const val CATEGORIA_BACKBONE = "backbone"
+
+/** servidor antigo nao manda categoria: tudo e cidade */
+fun categoriaDe(valor: String?) = if (valor == CATEGORIA_BACKBONE) CATEGORIA_BACKBONE else CATEGORIA_CIDADE
 
 data class ItemDiagrama(
     val id: String, val titulo: String, val tipo: String, val endereco: String,
@@ -133,10 +141,15 @@ object Api {
 
     private fun cidadeDe(c: JSONObject) = Cidade(
         c.getString("id"), c.optString("nome"), c.optString("uf"),
-        c.optString("titulo").ifBlank { c.optString("nome") }, c.optInt("diagramas"))
+        c.optString("titulo").ifBlank { c.optString("nome") }, c.optInt("diagramas"),
+        categoriaDe(c.optString("categoria")))
 
-    suspend fun criarCidade(nome: String, uf: String): Cidade =
-        cidadeDe(pedir("POST", "/api/cidades", JSONObject().put("nome", nome).put("uf", uf)))
+    suspend fun criarCidade(nome: String, uf: String, categoria: String = CATEGORIA_CIDADE): Cidade =
+        cidadeDe(pedir("POST", "/api/cidades", JSONObject().put("nome", nome).put("uf", uf)
+            .put("categoria", categoria))).let {
+            // servidor antigo ignora a categoria e devolve sem ela: mantem o que foi pedido
+            if (it.categoria == categoria) it else it.copy(categoria = categoria)
+        }
 
     // ---------------- diagramas ----------------
     suspend fun diagramas(cidadeId: String): List<ItemDiagrama> {

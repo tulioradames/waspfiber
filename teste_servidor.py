@@ -384,6 +384,35 @@ checar(erro_de(lambda: c.cidades()) is not None and "token" not in nuvem.ler_ses
        "sair encerra a sessao")
 srv.shutdown()
 
+print("== B0.85: abas Cidades / Backbone ==")
+srv5 = ws.criar_servidor(tempfile.mkdtemp(prefix="waspfiber_dados5_"), "127.0.0.1", 0)
+threading.Thread(target=srv5.serve_forever, daemon=True).start()
+a5 = srv5.RequestHandlerClass.armazem
+a5.criar_empresa("bb", "BB Telecom")
+a5.definir_usuario("bb", "chefe", "Chefe", "senha-forte-123", "admin")
+c5 = nuvem.Conexao.entrar("http://127.0.0.1:%d" % srv5.server_address[1], "bb", "chefe", "senha-forte-123")
+cid5 = c5.criar_cidade("Campina Grande", "PB")
+bb5 = c5.criar_cidade("Backbone Campina - JP", "PB", categoria="backbone")
+checar(cid5.get("categoria") == "cidade" and bb5.get("categoria") == "backbone",
+       "cidade e backbone saem com a categoria certa", (cid5.get("categoria"), bb5.get("categoria")))
+checar(bb5["uf"] == "" and not bb5.get("mapa_id") and bb5["id"].startswith("backbone-"),
+       "backbone nao tem estado nem mapa de municipio, e a pasta e separada", bb5["id"])
+mesmo = c5.criar_cidade("Campina Grande", "", categoria="backbone")
+checar(mesmo["categoria"] == "backbone" and mesmo["id"] == "backbone-campina-grande",
+       "backbone pode ter o mesmo nome de uma cidade (pasta com prefixo backbone-)", mesmo["id"])
+erro_dup = erro_de(lambda: c5.criar_cidade("Backbone Campina - JP", "", categoria="backbone"))
+checar(erro_dup is not None and erro_dup.status == 409, "dois backbones com o mesmo nome: recusa")
+lista5 = c5.cidades()
+checar(sorted(c["categoria"] for c in lista5) == ["backbone", "backbone", "cidade"],
+       "a lista traz a categoria de cada um", [c["categoria"] for c in lista5])
+d5 = c5.criar_diagrama(bb5["id"], "POP Backbone", {"versao": "B0.85", "equipamentos": [], "fusoes": []})
+checar([i["id"] for i in c5.diagramas(bb5["id"])] == [d5["id"]] and c5.diagramas(cid5["id"]) == [],
+       "diagrama salvo no backbone nao aparece na cidade")
+ren = c5.renomear_cidade(bb5["id"], "Backbone Litoral", "PB")
+checar(ren["titulo"] == "Backbone Litoral" and ren.get("categoria") == "backbone",
+       "renomear backbone mantem a categoria (e ignora UF)", ren["titulo"])
+srv5.shutdown()
+
 print("== B0.84: site de download e atualizacao automatica ==")
 import hashlib
 import urllib.error
