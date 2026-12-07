@@ -745,7 +745,7 @@ app.update()
 
 class DiagramaFalso:
     def __init__(self, parent, cidade, existentes=()):
-        self.resultado = ("CTO", "CTO Rua A 01", False)
+        self.resultado = ("CTO", "CTO Rua A 01", False, "")
 
 
 _orig_diag = fttx.DialogNovoDiagrama
@@ -890,6 +890,79 @@ checar(tela.bt_editar_cidade.winfo_ismapped() and tela.bt_excluir_cidade.winfo_i
 _l = tela.linhas_diagrama[_pop["id"]]
 checar([b.nome_icone for b in _l.botoes_acao] == ["image", "pencil", "trash-2"],
        "cada cartao tem fotos, lapis e lixeira (admin)")
+
+print("== Reserva Tecnica e Falha + observacao (B0.88) ==")
+checar([k for k, _ in fttx.mapa.TIPOS_LOCAL][3:] == ["RESERVA", "FALHA"]
+       and fttx.mapa.ROTULO_TIPO_LOCAL["RESERVA"] == "Reserva Técnica",
+       "tipos novos: Reserva Técnica e Falha")
+checar(fttx.nome_local_sugerido("RESERVA", ["Reserva 01"]) == "Reserva 02"
+       and fttx.nome_local_sugerido("FALHA", []) == "Falha 01", "nome sugerido: Reserva 02 / Falha 01")
+
+
+class _NovaReserva:
+    def __init__(self, parent, cidade, existentes=()):
+        self.resultado = ("RESERVA", "Reserva 01", False, "50 m de cabo enrolado no poste")
+
+
+_orig_nd = fttx.DialogNovoDiagrama
+fttx.DialogNovoDiagrama = _NovaReserva
+_did_r = app.novo_diagrama(tela.cidade)
+fttx.DialogNovoDiagrama = _orig_nd
+app.update()
+_ir = next((i for i in tela.itens if i["id"] == _did_r), None)
+checar(_ir is not None and tela.visivel() and tela.diagrama_escolhido == _did_r,
+       "reserva criada: nao abre diagrama, fica escolhida na tela inicial", _did_r)
+checar(_ir and _ir.get("observacao") == "50 m de cabo enrolado no poste",
+       "observacao do cadastro gravada no servidor", _ir and _ir.get("observacao"))
+_lr = tela.linhas_diagrama[_did_r]
+checar([b.nome_icone for b in _lr.botoes_acao] == ["image", "map-pin", "pencil", "trash-2"],
+       "cartao da reserva: fotos, marcar no mapa, lapis, lixeira",
+       [b.nome_icone for b in _lr.botoes_acao])
+_abertos = []
+_orig_af, _orig_ad = tela.abrir_fotos, app.abrir_diagrama
+tela.abrir_fotos = lambda item, anexar=False: _abertos.append(("fotos", item["id"]))
+app.abrir_diagrama = lambda cid, did: _abertos.append(("diagrama", did))
+tela.abrir_item(_did_r)
+tela.abrir_item(_pop["id"])
+tela.abrir_fotos, app.abrir_diagrama = _orig_af, _orig_ad
+checar(_abertos == [("fotos", _did_r), ("diagrama", _pop["id"])],
+       "clique duplo: reserva abre fotos/observacao, POP abre o diagrama", _abertos)
+
+
+class _ObsFalsa:
+    def __init__(self, parent, item):
+        self.resultado = "Cabo rompido\nperto do poste 12"
+
+
+_v0 = app.conexao.abrir(tela.cidade["id"], _pop["id"])["versao"]
+_orig_do = fttx.DialogObservacao
+fttx.DialogObservacao = _ObsFalsa
+tela.editar_observacao(_pop)
+fttx.DialogObservacao = _orig_do
+app.update()
+_ip = next(i for i in tela.itens if i["id"] == _pop["id"])
+checar(_ip.get("observacao") == "Cabo rompido\nperto do poste 12" and _ip.get("observacao_por"),
+       "observacao vale pra todos (POP tambem) e guarda quem escreveu", _ip.get("observacao_por"))
+checar(app.conexao.abrir(tela.cidade["id"], _pop["id"])["versao"] == _v0,
+       "observacao nao muda a versao do diagrama")
+
+
+class _LocalFalso:
+    def __init__(self, parent, local):
+        self.resultado = fttx.mapa.normalizar_local(dict(local, lat=-23.95, lon=-46.33))
+
+
+_orig_dl = fttx.DialogLocal
+fttx.DialogLocal = _LocalFalso
+tela.marcar_no_mapa(_ir)
+fttx.DialogLocal = _orig_dl
+app.update()
+_ir2 = next(i for i in tela.itens if i["id"] == _did_r)
+checar(_ir2["tem_coordenada"] and _ir2.get("observacao") == "50 m de cabo enrolado no poste"
+       and _ir2["tipo"] == "RESERVA", "marcar no mapa grava a localizacao e mantem tipo e observacao")
+app.conexao.excluir_diagrama(tela.cidade["id"], _did_r)
+tela.listar_diagramas()
+app.update()
 
 
 class _CidadeEditada:

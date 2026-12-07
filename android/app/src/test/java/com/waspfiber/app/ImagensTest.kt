@@ -27,6 +27,21 @@ class ImagensTest {
         assertEquals(emptyList<InfoImagem>(), Api.itemDe(JSONObject().put("id", "x")).imagens)
     }
 
+    @Test fun observacaoEReservaFalha() {
+        val r = Api.itemDe(JSONObject().put("id", "reserva-01").put("titulo", "Reserva 01").put("tipo", "RESERVA")
+            .put("observacao", "40 m no poste").put("observacao_por", "Ana").put("observacao_em", "2026-12-07 10:00"))
+        assertEquals("40 m no poste", r.observacao)
+        assertEquals("Ana", r.observacaoPor)
+        assertTrue(r.semDiagrama)
+        assertTrue(!Api.itemDe(JSONObject().put("id", "c").put("tipo", "CTO")).semDiagrama)
+        assertEquals("", Api.itemDe(JSONObject().put("id", "c")).observacao)
+        assertEquals(listOf("POP", "CEO", "CTO", "RESERVA", "FALHA"), Tipos.todos)
+        assertEquals("Reserva Técnica", Tipos.rotulo("RESERVA"))
+        assertEquals("Reserva", Tipos.prefixoNome("RESERVA"))
+        val local = Local.novoDiagrama("FALHA", "Falha 01", "Santos", "", null, null, "cabo rompido")
+        assertEquals("cabo rompido", local.getJSONObject("local").getString("obs"))
+    }
+
     @Test fun idNaoSaiDaPasta() {
         assertTrue(!Imagens.idValido("../../segredo.jpg"))
         assertTrue(!Imagens.idValido("abc.jpg"))

@@ -37,7 +37,9 @@ AGENTE = "WaspFiber/B0.35 (diagramas FTTX; desktop)"
 VERDE_PETROLEO = "#087f75"
 
 # tipos de local que um diagrama pode ser
-TIPOS_LOCAL = (("POP", "POP"), ("CEO", "CEO"), ("CTO", "CTO"))
+TIPOS_LOCAL = (("POP", "POP"), ("CEO", "CEO"), ("CTO", "CTO"),
+               # B0.88: itens do mapa sem diagrama de fusao (so observacao e fotos)
+               ("RESERVA", "Reserva Técnica"), ("FALHA", "Falha"))
 ROTULO_TIPO_LOCAL = dict(TIPOS_LOCAL)
 
 ZOOM_MIN, ZOOM_MAX = 3, 19

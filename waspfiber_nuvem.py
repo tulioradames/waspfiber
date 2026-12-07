@@ -297,6 +297,11 @@ class Conexao:
         return self.pedir("DELETE", "/api/cidades/%s/diagramas/%s/imagens/%s"
                           % (cidade_id, diagrama_id, iid))["imagens"]
 
+    # B0.88: observacao do local (todos os itens do mapa)
+    def observacao_local(self, cidade_id, diagrama_id, texto):
+        return self.pedir("PUT", "/api/cidades/%s/diagramas/%s/observacao" % (cidade_id, diagrama_id),
+                          {"texto": texto})
+
     def diagramas(self, cidade_id):
         return self.pedir("GET", "/api/cidades/%s/diagramas" % cidade_id)["diagramas"]
 

@@ -74,7 +74,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.87"
+VERSAO_SERVIDOR = "B0.88"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -96,6 +96,7 @@ UFS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "
 MAX_IMAGEM = 15 * 1024 * 1024
 ASSINATURAS_IMAGEM = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
 TIPO_DA_IMAGEM = {"jpg": "image/jpeg", "png": "image/png"}
+MAX_OBSERVACAO = 4000                  # B0.88: letras da observacao do local
 ID_IMAGEM = re.compile(r"[0-9a-f]{64}\.(jpg|png)")
 
 
@@ -759,7 +760,8 @@ class Armazem:
         bruto = open(caminho, "rb").read()
         item = {"id": did, "titulo": did, "tipo": "", "endereco": "", "equipamentos": 0,
                 "fusoes": 0, "tem_coordenada": False, "modificado": os.path.getmtime(caminho),
-                "versao": versao_de(bruto), "alterado_por": "", "erro": "", "imagens": []}
+                "versao": versao_de(bruto), "alterado_por": "", "erro": "", "imagens": [],
+                "observacao": "", "observacao_por": "", "observacao_em": ""}
         try:
             dados = json.loads(bruto.decode("utf-8"))
             local = dados.get("local") or {}
@@ -781,6 +783,14 @@ class Armazem:
             item["cabos"] = cabos
             # B0.87: fotos do local (ficam num arquivo ao lado, fora do diagrama)
             item["imagens"] = Armazem._ler_imagens_local(caminho)
+            # B0.88: observacao do local (a do arquivo ao lado; senao a antiga, de dentro do diagrama)
+            obs = Armazem._ler_extra_local(caminho).get("observacao")
+            if isinstance(obs, dict):
+                item.update(observacao=str(obs.get("texto") or ""), observacao_por=str(obs.get("por") or ""),
+                            observacao_em=str(obs.get("quando") or ""))
+            else:
+                item.update(observacao=str(local.get("obs") or "").strip(), observacao_por="",
+                            observacao_em="")
             # B0.44: coordenada pro mapa da cidade
             try:
                 lat, lon = float(local.get("lat")), float(local.get("lon"))
@@ -798,8 +808,8 @@ class Armazem:
         for nome in os.listdir(pasta) if os.path.isdir(pasta) else []:
             if nome.endswith(EXTENSAO):
                 itens.append(self._resumo(os.path.join(pasta, nome), nome[:-len(EXTENSAO)]))
-        ordem = {"POP": 0, "CEO": 1, "CTO": 2}
-        return sorted(itens, key=lambda i: (ordem.get(i["tipo"], 3), slug(i["titulo"])))
+        ordem = {"POP": 0, "CEO": 1, "CTO": 2, "RESERVA": 3, "FALHA": 4}
+        return sorted(itens, key=lambda i: (ordem.get(i["tipo"], 5), slug(i["titulo"])))
 
     def ler_diagrama(self, empresa_id, cidade_id, diagrama_id):
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
@@ -846,10 +856,31 @@ class Armazem:
         return caminho_diagrama[:-len(EXTENSAO)] + ".imagens.json"
 
     @staticmethod
-    def _ler_imagens_local(caminho_diagrama):
+    def _ler_extra_local(caminho_diagrama):
         dados = _ler_json(Armazem._p_imagens_local(caminho_diagrama), {}) or {}
+        return dados if isinstance(dados, dict) else {}
+
+    @staticmethod
+    def _ler_imagens_local(caminho_diagrama):
+        dados = Armazem._ler_extra_local(caminho_diagrama)
         return [i for i in dados.get("imagens") or []
                 if isinstance(i, dict) and ID_IMAGEM.fullmatch(str(i.get("id") or ""))]
+
+    def observacao_do_local(self, empresa_id, cidade_id, diagrama_id, por, texto):
+        """B0.88: observacao do local (tecnico em campo / escritorio). Fica no
+        mesmo arquivo das fotos: nao muda a versao do diagrama."""
+        texto = str(texto or "").replace("\r\n", "\n").strip()
+        if len(texto) > MAX_OBSERVACAO:
+            raise ErroApi(413, "Observacao grande demais (maximo %d letras)." % MAX_OBSERVACAO)
+        caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
+        with self.trava:
+            if not os.path.isfile(caminho):
+                raise ErroApi(404, "Diagrama nao encontrado.")
+            dados = self._ler_extra_local(caminho)
+            obs = {"texto": texto, "por": por, "quando": time.strftime("%Y-%m-%d %H:%M")}
+            dados["observacao"] = obs
+            _gravar_json(self._p_imagens_local(caminho), dados)
+        return {"observacao": obs["texto"], "observacao_por": por, "observacao_em": obs["quando"]}
 
     def imagens_do_local(self, empresa_id, cidade_id, diagrama_id, por, adicionar=None,
                          remover=None):
@@ -873,7 +904,9 @@ class Armazem:
                                     "por": por})
             if remover:
                 imagens = [i for i in imagens if i["id"] != remover]
-            _gravar_json(self._p_imagens_local(caminho), {"imagens": imagens})
+            dados = self._ler_extra_local(caminho)       # B0.88: guarda a observacao junto
+            dados["imagens"] = imagens
+            _gravar_json(self._p_imagens_local(caminho), dados)
         return {"imagens": imagens}
 
     def _gravar_diagrama(self, caminho, conteudo, por):
@@ -1239,6 +1272,11 @@ class Manipulador(BaseHTTPRequestHandler):
                 d = self._corpo()
                 return self._responder(200, a.renomear_diagrama(emp, rota[1], rota[3],
                                                                 d.get("nome"), por))
+            # B0.88: observacao do local (PUT {"texto": "..."})
+            if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
+                    and rota[4] == "observacao" and metodo == "PUT":
+                return self._responder(200, a.observacao_do_local(emp, rota[1], rota[3], por,
+                                                                  self._corpo().get("texto")))
             # B0.87: fotos do local (POST {"imagem": {...}} / DELETE .../imagens/<id>)
             if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and rota[4] == "imagens" and metodo == "POST":

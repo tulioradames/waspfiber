@@ -32,7 +32,7 @@ import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.87"
+VERSAO = "B0.88"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -4337,14 +4337,6 @@ class DialogLocal(DialogoBase):
         self.lbl_coord.grid(row=linha, column=0, sticky="w", pady=(2, 0))
         linha += 1
 
-        rotulo("Observação:")
-        self.t_obs = tk.Text(ficha, width=36, height=3, wrap="word", bd=0,
-                             bg=t["ui_painel"], fg=t["ui_texto"], insertbackground=t["ui_texto"],
-                             highlightthickness=1, highlightbackground=t["ui_borda"],
-                             font=("TkDefaultFont", 9))
-        self.t_obs.insert("1.0", self.local["obs"])
-        self.t_obs.grid(row=linha, column=0, sticky="we")
-        linha += 1
 
         acoes = ttk.Frame(ficha)
         acoes.grid(row=linha, column=0, sticky="we", pady=(12, 0))
@@ -4512,7 +4504,7 @@ class DialogLocal(DialogoBase):
             "cidade": self.e_cidade.get(),
             "lat": ponto[0] if ponto else None,
             "lon": ponto[1] if ponto else None,
-            "obs": self.t_obs.get("1.0", "end"),
+            "obs": self.local["obs"],      # B0.88: editada pela tela inicial / celular
         })
 
 
@@ -4930,7 +4922,8 @@ class DialogImagens(tk.Toplevel):
         super().__init__(app)
         self.tela, self.app = tela, app
         self.cidade_id, self.did = tela.cidade["id"], item["id"]
-        self.titulo = "%s %s" % (item.get("tipo") or "", item.get("titulo") or "")
+        self.titulo = "%s %s" % (mapa.ROTULO_TIPO_LOCAL.get(item.get("tipo"), item.get("tipo") or ""),
+                                 item.get("titulo") or "")
         self.imagens = list(item.get("imagens") or [])
         self._fotos = {}          # id da miniatura -> PhotoImage (o Tk precisa da referencia)
         self._quadros = {}
@@ -5188,6 +5181,44 @@ class DialogImagens(tk.Toplevel):
         em_segundo_plano(self, lambda: conexao.remover_imagem_local(cid, did, info["id"]), pronto)
 
 
+def caixa_de_texto(pai, altura=6, largura=48):
+    """Texto de varias linhas no tema (Enter pula linha, nao fecha o dialogo)."""
+    t = TEMA
+    caixa = tk.Text(pai, width=largura, height=altura, wrap="word", bd=0, undo=True,
+                    bg=t["ui_painel"], fg=t["ui_texto"], insertbackground=t["ui_texto"],
+                    highlightthickness=1, highlightbackground=t["ui_borda"],
+                    highlightcolor=t["ui_acento"], font=("TkDefaultFont", 10), padx=6, pady=4)
+    caixa.bind("<Return>", lambda _e: (caixa.insert("insert", "\n"), "break")[1])
+    return caixa
+
+
+class DialogObservacao(DialogoBase):
+    """Observacao de um item do mapa (B0.88): POP, CEO, CTO, Reserva Tecnica, Falha."""
+
+    def __init__(self, parent, item):
+        self.item, self.resultado = item, None
+        nome = "%s %s" % (mapa.ROTULO_TIPO_LOCAL.get(item.get("tipo"), item.get("tipo") or ""),
+                          item.get("titulo") or "")
+        super().__init__(parent, "Observação - %s" % nome.strip())
+
+    def body(self, master):
+        item = self.item
+        ttk.Label(master, text="O que o técnico precisa saber deste lugar (acesso, referência, "
+                               "o que encontrou, o que falta fazer):", wraplength=ppx(440),
+                  justify="left").pack(anchor="w", pady=(2, 6))
+        self.t_obs = caixa_de_texto(master, altura=9, largura=56)
+        self.t_obs.insert("1.0", item.get("observacao") or "")
+        self.t_obs.pack(fill="both", expand=True)
+        quem = " em ".join(x for x in (item.get("observacao_por"), item.get("observacao_em")) if x)
+        if quem:
+            ttk.Label(master, text="Última alteração: %s" % quem, style="Fraco.TLabel").pack(
+                anchor="w", pady=(6, 0))
+        return self.t_obs
+
+    def apply(self):
+        self.resultado = self.t_obs.get("1.0", "end").strip()
+
+
 def ler_fotos_escolhidas(janela, titulo):
     """Pergunta os arquivos e le: [(nome, bytes, 'jpg'|'png', mini_png ou None)]."""
     caminhos = filedialog.askopenfilenames(
@@ -5369,30 +5400,40 @@ class DialogPendencias(tk.Toplevel):
 # ============================================================================
 
 # Símbolos de cada tipo de local, compartilhados com o Android.
-ICONE_LOCAL = {"POP": "local-pop", "CEO": "local-ceo", "CTO": "local-cto"}
+ICONE_LOCAL = {"POP": "local-pop", "CEO": "local-ceo", "CTO": "local-cto",
+               "RESERVA": "local-reserva", "FALHA": "local-falha"}
+# B0.88: itens do mapa que nao tem diagrama de fusao - so observacao e fotos
+TIPOS_SEM_DIAGRAMA = ("RESERVA", "FALHA")
+PREFIXO_NOME_LOCAL = {"RESERVA": "Reserva", "FALHA": "Falha"}
+
+
+def sem_diagrama(item):
+    return (item or {}).get("tipo") in TIPOS_SEM_DIAGRAMA
 
 
 def nome_local_sugerido(tipo, existentes):
     """B0.56: "CTO 04" = proximo numero livre daquele tipo de local na cidade."""
+    base = PREFIXO_NOME_LOCAL.get(tipo, tipo)
     usados = {n.strip().lower() for n in existentes}
     i = 1
-    while ("%s %02d" % (tipo, i)).lower() in usados:
+    while ("%s %02d" % (base, i)).lower() in usados:
         i += 1
-    return "%s %02d" % (tipo, i)
+    return "%s %02d" % (base, i)
 
 
 class DialogNovoDiagrama(DialogoBase):
-    """Novo diagrama numa cidade: de qual local ele e (POP, CEO, CTO) e o nome."""
+    """Novo item do mapa numa cidade: POP, CEO, CTO (com diagrama de fusao) ou
+    Reserva Tecnica / Falha (B0.88: so observacao e fotos), o nome e a observacao."""
 
     def __init__(self, parent, cidade, existentes=()):
         self.cidade = cidade
         self.resultado = None
         self.existentes = list(existentes)
         self._sugestao = ""
-        super().__init__(parent, "Novo diagrama - %s" % cidade["titulo"])
+        super().__init__(parent, "Adicionar ao mapa - %s" % cidade["titulo"])
 
     def body(self, master):
-        ttk.Label(master, text="Este diagrama é de um:").grid(row=0, column=0, sticky="w", pady=3)
+        ttk.Label(master, text="Tipo:").grid(row=0, column=0, sticky="w", pady=3)
         self.var_tipo = tk.StringVar(value=mapa.ROTULO_TIPO_LOCAL["CTO"])
         cb = ttk.Combobox(master, textvariable=self.var_tipo, state="readonly", width=28,
                           values=[r for _, r in mapa.TIPOS_LOCAL])
@@ -5406,16 +5447,29 @@ class DialogNovoDiagrama(DialogoBase):
         ttk.Checkbutton(master, text="Marcar a localização no mapa em seguida",
                         variable=self.var_mapa).grid(row=2, column=0, columnspan=2,
                                                      sticky="w", pady=(8, 0))
-        ttk.Label(master, text="Ex.: POP Centro, CEO-012, CTO Rua das Flores 03",
-                  style="Fraco.TLabel").grid(row=3, column=0, columnspan=2, sticky="w",
-                                             pady=(8, 0))
+        ttk.Label(master, text="Observação (opcional):").grid(row=3, column=0, columnspan=2,
+                                                               sticky="w", pady=(10, 2))
+        self.t_obs = caixa_de_texto(master, altura=3)
+        self.t_obs.grid(row=4, column=0, columnspan=2, sticky="we")
+        self.lbl_dica = ttk.Label(master, text="", style="Fraco.TLabel", wraplength=ppx(380),
+                                  justify="left")
+        self.lbl_dica.grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self._dica()
         return self.e_nome
+
+    def _dica(self):
+        tipo = {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "CTO")
+        self.lbl_dica.configure(text=(
+            "Sem diagrama de fusão: só a observação e as fotos (o técnico completa pelo celular)."
+            if tipo in TIPOS_SEM_DIAGRAMA else "Ex.: POP Centro, CEO-012, CTO Rua das Flores 03"))
 
     def _sugerir(self, _=None):
         atual = self.e_nome.get().strip()
         if atual and atual != self._sugestao:
             return
         tipo = {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "CTO")
+        if hasattr(self, "lbl_dica"):
+            self._dica()
         self._sugestao = nome_local_sugerido(tipo, self.existentes)
         self.e_nome.delete(0, "end")
         self.e_nome.insert(0, self._sugestao)
@@ -5429,7 +5483,8 @@ class DialogNovoDiagrama(DialogoBase):
 
     def apply(self):
         tipo = {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "")
-        self.resultado = (tipo, self.e_nome.get().strip(), bool(self.var_mapa.get()))
+        self.resultado = (tipo, self.e_nome.get().strip(), bool(self.var_mapa.get()),
+                          self.t_obs.get("1.0", "end").strip())
 
 
 def misturar(cor_a, cor_b, fracao):
@@ -5440,8 +5495,10 @@ def misturar(cor_a, cor_b, fracao):
 
 
 # As cores identificam o tipo no mapa e nas etiquetas.
-COR_LOCAL = {"POP": "#406695", "CEO": "#925a23", "CTO": "#236e62"}
-COR_LOCAL_ESCURO = {"POP": "#a3bde4", "CEO": "#e0b17d", "CTO": "#8ccab8"}
+COR_LOCAL = {"POP": "#406695", "CEO": "#925a23", "CTO": "#236e62",
+             "RESERVA": "#6a4c9c", "FALHA": "#b3362f"}
+COR_LOCAL_ESCURO = {"POP": "#a3bde4", "CEO": "#e0b17d", "CTO": "#8ccab8",
+                    "RESERVA": "#c4b1e6", "FALHA": "#f2a199"}
 
 
 def icones_do_mapa():
@@ -6265,7 +6322,8 @@ class TelaInicio(tk.Frame):
         # B0.50: quem documenta e como esta o mapa de ruas pro celular
         self.barra_diagramas = tk.Frame(self.direita, bg=profundo)
         self.barra_diagramas.pack(fill="x", padx=30, pady=(16, 10))
-        BotaoIcone(self.barra_diagramas, t, "plus", texto="Novo diagrama", variante="acento",
+        BotaoIcone(self.barra_diagramas, t, "plus", texto="Adicionar ao mapa", variante="acento",
+                   dica="POP, CEO, CTO, Reserva Técnica ou Falha",
                    comando=self.novo_diagrama).pack(side="left")
         self.bt_abrir = BotaoIcone(self.barra_diagramas, t, "folder-open", texto="Abrir",
                                    variante="normal", comando=self.abrir_escolhido)
@@ -6297,13 +6355,13 @@ class TelaInicio(tk.Frame):
         # (altura fixa e sempre visivel: o mapa nao muda de tamanho ao escolher um
         # local - senao o pino sai de baixo do mouse e o clique duplo erra)
         self.faixa_fotos = tk.Frame(pilha, bg=t["ui_painel"], highlightthickness=1,
-                                    highlightbackground=t["ui_borda"], height=ppx(134))
+                                    highlightbackground=t["ui_borda"], height=ppx(168))
         self.faixa_fotos.pack_propagate(False)
         self.faixa_fotos.pack(side="bottom", fill="x", pady=(10, 0))
         self.mapa_cidade = mapa.MapaWidget(
             pilha, t, largura=ppx(500), altura=ppx(380), modo="ver",
             ao_escolher=self._escolheu_no_mapa,
-            ao_abrir=lambda did: self.app.abrir_diagrama(self.cidade, did),
+            ao_abrir=lambda did: self.abrir_item(did),
             icones=self._icones_mapa.get, cores=COR_LOCAL,
             ao_escolher_linha=self._escolheu_cabo)
         self.mapa_cidade.pack(side="left", fill="both", expand=True)
@@ -6549,7 +6607,7 @@ class TelaInicio(tk.Frame):
             tk.Label(self.resumo, text="Nenhum diagrama ainda", bg=profundo,
                      fg=t["ui_texto_fraco"], font=(self.app.fonte_ui, 9)).pack(side="left")
             return
-        for tipo in ("POP", "CEO", "CTO"):
+        for tipo in ("POP", "CEO", "CTO", "RESERVA", "FALHA"):
             qtd = len([i for i in itens if i["tipo"] == tipo])
             if qtd:
                 Selo(self.resumo, tipo, cor_do_local(tipo), profundo,
@@ -6601,6 +6659,15 @@ class TelaInicio(tk.Frame):
             partes = []
             if item["erro"]:
                 partes.append(item["erro"])
+            elif sem_diagrama(item):
+                # B0.88: reserva / falha - mostra o comeco da observacao
+                obs = (item.get("observacao") or "").strip().splitlines()
+                partes.append((obs[0][:60] + ("..." if len(obs[0]) > 60 or len(obs) > 1 else ""))
+                              if obs else "sem observação")
+                if not item["tem_coordenada"]:
+                    partes.append("sem localização no mapa")
+                if item.get("imagens"):
+                    partes.append(quantos(len(item["imagens"]), "foto").replace(" ", "\u00a0"))
             else:
                 if item["endereco"]:
                     partes.append(item["endereco"])
@@ -6623,7 +6690,7 @@ class TelaInicio(tk.Frame):
                                ICONE_LOCAL.get(item["tipo"], "file-text"), item["titulo"],
                                "  ·  ".join(partes) + "\n" + quando, "",
                                ao_clicar=lambda i=item: self._escolher_diagrama(i, no_mapa=True),
-                               ao_duplo=lambda i=item: self.app.abrir_diagrama(self.cidade, i["id"]),
+                               ao_duplo=lambda i=item: self.abrir_item(i["id"]),
                                fonte=self.app.fonte_ui, fonte_titulo=self.app.fonte_titulo,
                                estilo="cartao", selo=selo,
                                cor_icone=cor_tipo,
@@ -6638,8 +6705,10 @@ class TelaInicio(tk.Frame):
         return bool(self.conexao and self.conexao.info.get("papel") in ("admin", "gestor"))
 
     def _acoes_diagrama(self, item):
-        acoes = [("image", "Fotos do local", lambda i=item: self.abrir_fotos(i)),
-                 ("pencil", "Renomear", lambda i=item: self.renomear_diagrama(i))]
+        acoes = [("image", "Fotos e observação", lambda i=item: self.abrir_fotos(i))]
+        if sem_diagrama(item):
+            acoes.append(("map-pin", "Marcar no mapa", lambda i=item: self.marcar_no_mapa(i)))
+        acoes.append(("pencil", "Renomear", lambda i=item: self.renomear_diagrama(i)))
         if self._admin():
             acoes.append(("trash-2", "Excluir", lambda i=item: self.excluir_diagrama(i)))
         return acoes
@@ -6836,7 +6905,7 @@ class TelaInicio(tk.Frame):
     MAX_FOTOS_FAIXA = 6
 
     def _mostrar_faixa_fotos(self, item):
-        """Faixa embaixo do mapa com as fotos do local escolhido."""
+        """Faixa embaixo do mapa: observacao e fotos do item escolhido (B0.87/B0.88)."""
         t = TEMA
         faixa = self.faixa_fotos
         for filho in faixa.winfo_children():
@@ -6845,49 +6914,100 @@ class TelaInicio(tk.Frame):
         if item is None:
             vazio = tk.Frame(faixa, bg=painel)
             vazio.place(relx=0.5, rely=0.5, anchor="center")
-            tk.Label(vazio, image=nix_ui.icone("image", "fraco"), bg=painel).pack()
-            tk.Label(vazio, text="Escolha um POP, CEO ou CTO no mapa ou na lista para ver as fotos dele.",
+            tk.Label(vazio, image=nix_ui.icone("map-pin", "fraco"), bg=painel).pack()
+            tk.Label(vazio, text="Escolha um item no mapa ou na lista para ver a observação e as fotos.",
                      bg=painel, fg=t["ui_texto_fraco"], font=(fonte, 9)).pack(pady=(6, 0))
             return
         imagens = item.get("imagens") or []
         cab = tk.Frame(faixa, bg=painel)
-        cab.pack(fill="x", padx=12, pady=(8, 4))
-        tk.Label(cab, image=nix_ui.icone("image", "fraco", 14), bg=painel).pack(side="left")
-        tk.Label(cab, text="Fotos  ·  %s %s" % (item.get("tipo") or "", item.get("titulo") or ""),
+        cab.pack(fill="x", padx=12, pady=(8, 2))
+        cor = cor_do_local(item.get("tipo"))
+        tk.Label(cab, image=nix_ui.icone(ICONE_LOCAL.get(item.get("tipo"), "map-pin"),
+                                         cor or "fraco", 14), bg=painel).pack(side="left")
+        tk.Label(cab, text="%s  ·  %s" % (mapa.ROTULO_TIPO_LOCAL.get(item.get("tipo"), item.get("tipo") or ""),
+                                          item.get("titulo") or ""),
                  bg=painel, fg=t["ui_texto"], font=(self.app.fonte_titulo, 10)).pack(side="left", padx=(6, 0))
-        if imagens:
-            tk.Label(cab, text=quantos(len(imagens), "foto"), bg=painel, fg=t["ui_texto_fraco"],
-                     font=(fonte, 8)).pack(side="left", padx=(8, 0))
         nix_ui.BotaoIcone(cab, t, "image-plus", texto="Anexar foto", variante="acento",
                           comando=lambda i=item: self.abrir_fotos(i, anexar=True)).pack(side="right")
+        nix_ui.BotaoIcone(cab, t, "message-square-text", texto="Observação",
+                          comando=lambda i=item: self.editar_observacao(i)).pack(side="right", padx=(0, 6))
         if imagens:
-            nix_ui.BotaoIcone(cab, t, "image", texto="Ver todas",
+            nix_ui.BotaoIcone(cab, t, "image", texto="Ver fotos (%d)" % len(imagens),
                               comando=lambda i=item: self.abrir_fotos(i)).pack(side="right", padx=(0, 6))
+        # observacao: 2 linhas no maximo (o resto na janela)
+        obs = (item.get("observacao") or "").strip()
+        linhas = obs.splitlines()
+        texto = " ".join(linhas)
+        if len(texto) > 180:
+            texto = texto[:178] + "..."
+        rotulo = tk.Label(faixa, text=texto or "Sem observação. Clique em Observação para escrever.",
+                          bg=painel, fg=t["ui_texto"] if obs else t["ui_texto_fraco"], anchor="w",
+                          justify="left", font=(fonte, 9), cursor="hand2", wraplength=ppx(560))
+        rotulo.pack(fill="x", padx=14, pady=(0, 4))
+        rotulo.bind("<Button-1>", lambda _e, i=item: self.editar_observacao(i))
         corpo = tk.Frame(faixa, bg=painel)
-        corpo.pack(fill="x", padx=12, pady=(0, 10))
+        corpo.pack(fill="x", padx=12, pady=(0, 8))
         if not imagens:
             tk.Label(corpo, text="Nenhuma foto ainda. Anexe a foto da caixa, do poste ou do lugar.",
                      bg=painel, fg=t["ui_texto_fraco"], font=(fonte, 8), anchor="w",
                      justify="left").pack(fill="x", pady=(2, 4))
             return
-        larg, alt = ppx(112), ppx(80)
+        larg, alt = ppx(96), ppx(68)
         for info in imagens[:self.MAX_FOTOS_FAIXA]:
             caixa = tk.Frame(corpo, bg=t["ui_profundo"], width=larg, height=alt, cursor="hand2")
             caixa.pack_propagate(False)
             caixa.pack(side="left", padx=(0, 8))
-            rotulo = tk.Label(caixa, bg=t["ui_profundo"], fg=t["ui_texto_fraco"], text="...",
-                              font=(fonte, 7), cursor="hand2")
-            rotulo.pack(expand=True, fill="both")
-            for w in (caixa, rotulo):
+            foto = tk.Label(caixa, bg=t["ui_profundo"], fg=t["ui_texto_fraco"], text="...",
+                            font=(fonte, 7), cursor="hand2")
+            foto.pack(expand=True, fill="both")
+            for w in (caixa, foto):
                 w.bind("<Button-1>", lambda _e, i=item: self.abrir_fotos(i))
                 w.bind("<Double-Button-1>", lambda _e, x=info: self._abrir_uma_foto(x))
-            carregar_miniatura(self, self.conexao, info, rotulo, self._fotos_faixa, larg, alt)
+            carregar_miniatura(self, self.conexao, info, foto, self._fotos_faixa, larg, alt)
         resto = len(imagens) - self.MAX_FOTOS_FAIXA
         if resto > 0:
             mais = tk.Label(corpo, text="+%d" % resto, bg=painel, fg=t["ui_texto"],
                             font=(self.app.fonte_titulo, 12), cursor="hand2")
             mais.pack(side="left", padx=(4, 0))
             mais.bind("<Button-1>", lambda _e, i=item: self.abrir_fotos(i))
+
+    def editar_observacao(self, item):
+        if not self.cidade or not self.conexao:
+            return
+        dialogo = DialogObservacao(self.app, item)
+        if dialogo.resultado is None or dialogo.resultado == (item.get("observacao") or "").strip():
+            return
+        cid, did = self.cidade["id"], item["id"]
+        ok, r = self._chamar(lambda: self.conexao.observacao_local(cid, did, dialogo.resultado),
+                             "Observação")
+        if ok:
+            self.item_mudou(did, observacao=r["observacao"], observacao_por=r["observacao_por"],
+                            observacao_em=r["observacao_em"])
+
+    def marcar_no_mapa(self, item):
+        """B0.88: Reserva Tecnica / Falha nao abrem diagrama - a localizacao e
+        marcada daqui (o mesmo dialogo do editor)."""
+        if not self.cidade or not self.conexao:
+            return
+        cid, did = self.cidade["id"], item["id"]
+        ok, dados = self._chamar(lambda: self.conexao.abrir(cid, did), "Marcar no mapa")
+        if not ok:
+            return
+        conteudo = dados["conteudo"]
+        local = dict(conteudo.get("local") or {})
+        if not local.get("cidade"):
+            local["cidade"] = self.cidade["titulo"]
+        dialogo = DialogLocal(self.app, local)
+        if dialogo.resultado is None:
+            return
+        conteudo["local"] = dialogo.resultado
+        ok, _ = self._chamar(lambda: self.conexao.salvar(cid, did, conteudo, dados["versao"]),
+                             "Marcar no mapa")
+        if ok:
+            self.listar_diagramas()
+            novo = next((i for i in self.itens if i["id"] == did), None)
+            if novo is not None:
+                self._escolher_diagrama(novo, no_mapa=True)
 
     def _abrir_uma_foto(self, info):
         conexao = self.conexao
@@ -6922,10 +7042,13 @@ class TelaInicio(tk.Frame):
 
     def imagens_mudaram(self, did, imagens):
         """A janela de fotos mexeu: atualiza o cartao e a faixa sem ir ao servidor."""
+        self.item_mudou(did, imagens=list(imagens))
+
+    def item_mudou(self, did, **campos):
         item = next((i for i in self.itens if i["id"] == did), None)
         if item is None:
             return
-        item["imagens"] = list(imagens)
+        item.update(campos)
         escolhido = self.diagrama_escolhido
         rolagem = self.lista_diagramas.tela.yview()[0]
         self._remontar_lista(self.itens)
@@ -6940,9 +7063,18 @@ class TelaInicio(tk.Frame):
             self.abrir_escolhido()
 
     # ---------------- acoes ----------------
+    def abrir_item(self, did):
+        """Clique duplo / Abrir: POP, CEO e CTO abrem o diagrama; Reserva Tecnica e
+        Falha (sem diagrama) abrem a observacao e as fotos."""
+        item = next((i for i in self.itens if i["id"] == did), None)
+        if item is not None and sem_diagrama(item):
+            self.abrir_fotos(item)
+        elif self.cidade:
+            self.app.abrir_diagrama(self.cidade, did)
+
     def abrir_escolhido(self):
         if self.diagrama_escolhido and self.cidade:
-            self.app.abrir_diagrama(self.cidade, self.diagrama_escolhido)
+            self.abrir_item(self.diagrama_escolhido)
         elif self.cidade:
             self.app.status.config(text="Escolha um diagrama da lista (ou crie um novo).")
 
@@ -8818,12 +8950,28 @@ class App(tk.Tk):
         dialogo = DialogNovoDiagrama(self, cidade, existentes)
         if not dialogo.resultado:
             return None
-        tipo, nome, marcar = dialogo.resultado
+        tipo, nome, marcar, obs = dialogo.resultado
         rede = Rede()
         rede.definir_local({"tipo": tipo, "nome": nome, "cidade": cidade["titulo"]})
         criado = self._criar_no_servidor(cidade, nome, rede)
         if not criado:
             return None
+        if obs:
+            try:
+                self.conexao.observacao_local(cidade["id"], criado["id"], obs)
+            except nuvem.ErroServidor as erro:
+                messagebox.showwarning("Observação", "O item foi criado, mas a observação não "
+                                                     "foi gravada:\n%s" % erro)
+        if tipo in TIPOS_SEM_DIAGRAMA:
+            # B0.88: sem diagrama de fusao - fica na tela inicial, ja escolhido
+            tela = self.tela_inicio
+            tela.listar_diagramas()
+            item = next((i for i in tela.itens if i["id"] == criado["id"]), None)
+            if item is not None:
+                tela._escolher_diagrama(item)
+                if marcar:
+                    self.after(150, lambda: tela.marcar_no_mapa(item))
+            return criado["id"]
         self._carregar_documento(cidade, criado["id"], rede.to_dict(), criado["versao"])
         self.status.config(text="Diagrama criado no servidor: %s / %s" % (cidade["titulo"], nome))
         if marcar:

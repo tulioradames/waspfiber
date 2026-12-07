@@ -43,7 +43,11 @@ data class ItemDiagrama(
     val pendente: Boolean = false,
     /** M0.36: fotos do local (POP/CEO/CTO), vistas no mapa */
     val imagens: List<InfoImagem> = emptyList(),
-)
+    /** M0.37: observacao do item (todos os tipos), quem escreveu e quando */
+    val observacao: String = "", val observacaoPor: String = "", val observacaoEm: String = "",
+) {
+    val semDiagrama get() = tipo in Tipos.semDiagrama
+}
 
 data class CaboLigado(val id: String, val nome: String, val fibras: Int, val enlace: JSONObject) {
     val destino get() = enlace.optString("diagrama")
@@ -182,7 +186,8 @@ object Api {
                     }
                 } ?: emptyList(),
                 d.optBoolean("_pendente", false),
-                InfoImagem.lista(d.optJSONArray("imagens")))
+                InfoImagem.lista(d.optJSONArray("imagens")),
+                d.optString("observacao"), d.optString("observacao_por"), d.optString("observacao_em"))
     }
 
     suspend fun abrir(cidadeId: String, diagramaId: String): Diagrama {
@@ -291,6 +296,11 @@ object Api {
         InfoImagem.lista(pedir("POST", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/imagens",
                                JSONObject().put("imagem", img.json())).optJSONArray("imagens"))
 
+    /** M0.37: observacao do item (nao muda a versao do diagrama) */
+    suspend fun observacaoLocal(cidadeId: String, diagramaId: String, texto: String): JSONObject =
+        pedir("PUT", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/observacao",
+              JSONObject().put("texto", texto))
+
     suspend fun removerFotoLocal(cidadeId: String, diagramaId: String, id: String): List<InfoImagem> =
         InfoImagem.lista(pedir("DELETE", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/imagens/${q(id)}")
                              .optJSONArray("imagens"))
@@ -299,9 +309,9 @@ object Api {
 /** O "local" dentro do diagrama (o mesmo do programa de PC). */
 object Local {
     fun novoDiagrama(tipo: String, nome: String, cidade: String, endereco: String,
-                     lat: Double?, lon: Double?): JSONObject {
+                     lat: Double?, lon: Double?, obs: String = ""): JSONObject {
         val local = JSONObject().put("tipo", tipo).put("nome", nome).put("cidade", cidade)
-            .put("endereco", endereco).put("obs", "")
+            .put("endereco", endereco).put("obs", obs)
             .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL)
         return JSONObject().put("versao", "M0.1").put("local", local)
             .put("equipamentos", JSONArray()).put("fusoes", JSONArray())

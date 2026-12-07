@@ -58,9 +58,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
 
-/** Criar (item == null) ou corrigir um POP / CEO / CTO: tipo, nome, endereco
- *  e a localizacao pelo GPS do celular. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Criar (item == null) ou corrigir um POP / CEO / CTO / Reserva Tecnica / Falha:
+ *  tipo, nome, endereco e a localizacao pelo GPS do celular. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVoltar: () -> Unit,
                     aoFusoes: (ItemDiagrama) -> Unit, tratar: (ErroServidor) -> String) {
@@ -75,8 +75,9 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         if (item != null || (nome.isNotBlank() && nome != sugestao)) return
         val usados = titulosCidade.map { it.trim().lowercase() }.toSet()
         var i = 1
-        while ("%s %02d".format(tipo, i).lowercase() in usados) i++
-        sugestao = "%s %02d".format(tipo, i); nome = sugestao
+        val base = Tipos.prefixoNome(tipo)
+        while ("%s %02d".format(base, i).lowercase() in usados) i++
+        sugestao = "%s %02d".format(base, i); nome = sugestao
     }
     LaunchedEffect(Unit) {
         if (item == null) {
@@ -85,6 +86,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         }
     }
     var endereco by remember { mutableStateOf(item?.endereco ?: "") }
+    var obs by remember { mutableStateOf("") }        // M0.37: so ao criar (depois, pelo cartao do mapa)
     var lat by remember { mutableStateOf(item?.lat ?: ponto?.latitude) }
     var lon by remember { mutableStateOf(item?.lon ?: ponto?.longitude) }
     var origem by remember { mutableStateOf(if (item?.lat != null) "salva" else if (ponto != null) "mapa" else "") }
@@ -138,7 +140,8 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         escopo.launch {
             try {
                 if (item == null) {
-                    val conteudo = Local.novoDiagrama(tipo, nome.trim(), cidade.titulo, endereco.trim(), lat, lon)
+                    val conteudo = Local.novoDiagrama(tipo, nome.trim(), cidade.titulo, endereco.trim(), lat, lon,
+                                                      obs.trim())
                     EstadoOffline.recemCriado = Repo.criarDiagrama(cidade.id, nome.trim(), conteudo).id
                 } else {
                     val d = diagrama ?: Repo.abrir(cidade.id, item.id)
@@ -175,17 +178,24 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Tipo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in listOf("POP", "CEO", "CTO")) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (t in Tipos.todos) {
                     FilterChip(selected = tipo == t, onClick = { tipo = t; sugerir() },
-                               label = { Text(t) }, leadingIcon = { IconeTipo(t, 18) })
+                               label = { Text(Tipos.rotulo(t)) }, leadingIcon = { IconeTipo(t, 18) })
                 }
             }
+            if (tipo in Tipos.semDiagrama)
+                Text("Sem diagrama de fusão: só a observação e as fotos.",
+                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             OutlinedTextField(nome, { nome = it }, label = { Text("Nome / identificação") },
                               placeholder = { Text("Ex.: CTO Prata 03") }, singleLine = true,
                               modifier = Modifier.fillMaxWidth())
             OutlinedTextField(endereco, { endereco = it }, label = { Text("Endereço") },
                               modifier = Modifier.fillMaxWidth())
+            if (item == null)
+                OutlinedTextField(obs, { obs = it }, label = { Text("Observação (opcional)") },
+                                  placeholder = { Text("O que encontrou, acesso, o que falta fazer") },
+                                  minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                                   contentColor = MaterialTheme.colorScheme.onSurface)) {
@@ -232,7 +242,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                     }
                 }
             }
-            if (item != null && diagrama != null) {
+            if (item != null && diagrama != null && tipo !in Tipos.semDiagrama) {
                 val d = diagrama!!.conteudo
                 Text("${quantos(d.optJSONArray("equipamentos")?.length() ?: 0, "equipamento")} e " +
                      "${quantos(d.optJSONArray("fusoes")?.length() ?: 0, "fusão", "fusões")} neste diagrama",

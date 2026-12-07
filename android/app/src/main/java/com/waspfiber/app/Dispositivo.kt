@@ -100,11 +100,21 @@ fun fonteDeTiles(nome: String) = if (nome == "satelite") SateliteEsri else TileS
 /** Cor e icone de cada tipo (os mesmos do programa de PC). */
 object Tipos {
     private val cores = mapOf("POP" to 0xFF406695.toInt(), "CEO" to 0xFF925A23.toInt(),
-                              "CTO" to 0xFF236E62.toInt())
+                              "CTO" to 0xFF236E62.toInt(), "RESERVA" to 0xFF6A4C9C.toInt(),
+                              "FALHA" to 0xFFB3362F.toInt())
     private val coresEscuras = mapOf("POP" to 0xFFA3BDE4.toInt(), "CEO" to 0xFFE0B17D.toInt(),
-                                     "CTO" to 0xFF8CCAB8.toInt())
+                                     "CTO" to 0xFF8CCAB8.toInt(), "RESERVA" to 0xFFC4B1E6.toInt(),
+                                     "FALHA" to 0xFFF2A199.toInt())
     val icones = mapOf("POP" to R.drawable.ic_local_pop, "CEO" to R.drawable.ic_local_ceo,
-                       "CTO" to R.drawable.ic_local_cto)
+                       "CTO" to R.drawable.ic_local_cto, "RESERVA" to R.drawable.ic_local_reserva,
+                       "FALHA" to R.drawable.ic_local_falha)
+    /** M0.37: todos os itens do mapa; Reserva Tecnica e Falha nao tem diagrama de fusao */
+    val todos = listOf("POP", "CEO", "CTO", "RESERVA", "FALHA")
+    val semDiagrama = setOf("RESERVA", "FALHA")
+    private val rotulos = mapOf("RESERVA" to "Reserva Técnica", "FALHA" to "Falha")
+    private val prefixos = mapOf("RESERVA" to "Reserva", "FALHA" to "Falha")
+    fun rotulo(tipo: String) = rotulos[tipo] ?: tipo
+    fun prefixoNome(tipo: String) = prefixos[tipo] ?: tipo
     private const val CONTORNO_CLARO = 0xFFF8FBFA.toInt()
     private const val VERDE_MAPA = 0xFF236E62.toInt()
     private const val CONTORNO_MAPA = 0xFF243530.toInt()

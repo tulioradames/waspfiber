@@ -142,14 +142,21 @@ object Repo {
             val p = ler(f) ?: continue
             if (p.optString("cidade") != cid) continue
             val did = p.getString("diagrama")
-            val fotos = itens[did]?.optJSONArray("imagens")
-            itens[did] = resumo(did, p.getJSONObject("conteudo")).put("_pendente", true)
-                .put("imagens", fotos ?: JSONArray())
+            val antigo = itens[did]
+            val novo = resumo(did, p.getJSONObject("conteudo")).put("_pendente", true)
+                .put("imagens", antigo?.optJSONArray("imagens") ?: JSONArray())
+            // a observacao do servidor (arquivo ao lado) vale mais que a de dentro do diagrama
+            if (antigo != null && antigo.has("observacao"))
+                for (k in listOf("observacao", "observacao_por", "observacao_em")) novo.put(k, antigo.optString(k))
+            itens[did] = novo
         }
         for ((did, j) in itens) {
             val antes = InfoImagem.lista(j.optJSONArray("imagens"))
             val depois = comFotosPendentes(cid, did, antes)
             if (depois != antes) j.put("imagens", JSONArray(depois.map { it.json() }))
+            obsPendente(cid, did)?.let {
+                j.put("observacao", it).put("observacao_por", "").put("observacao_em", "aguardando envio")
+            }
         }
         return itens.values.map { Api.itemDe(it) }
     }
@@ -346,6 +353,33 @@ object Repo {
         return nova to false
     }
 
+    private fun obsPendente(cid: String, did: String): String? =
+        opsDeFotos().lastOrNull { (_, op) -> op.optString("op") == "observacao" &&
+            resolver(op.optString("cidade")) == cid && resolver(op.optString("diagrama")) == did }
+            ?.second?.optString("texto")
+
+    /** M0.37: grava a observacao do item. Sem internet fica na mesma fila das fotos.
+     *  Devolve (texto, por, quando) e se ja foi ao servidor. */
+    suspend fun observacaoDoLocal(cid0: String, did0: String, texto: String): Pair<List<String>, Boolean> {
+        val cid = resolver(cid0); val did = resolver(did0)
+        val local = cidadeLocal(cid) || did.startsWith(PREFIXO_LOCAL) || opsDeFotos().any { (_, op) ->
+            resolver(op.optString("cidade")) == cid && resolver(op.optString("diagrama")) == did }
+        if (!local) try {
+            val r = Api.observacaoLocal(cid, did, texto)
+            online()
+            return listOf(r.optString("observacao"), r.optString("observacao_por"), r.optString("observacao_em")) to true
+        } catch (e: ErroServidor) {
+            if (!e.semConexao) throw e
+            offline(0)
+        }
+        val quando = System.currentTimeMillis()
+        gravar(File(pastaFilaFotos(), "$quando-${(1000..9999).random()}.json"),
+               JSONObject().put("cidade", cid).put("diagrama", did).put("quando", quando)
+                   .put("op", "observacao").put("texto", texto))
+        enviarDepois()
+        return listOf(texto.trim(), "", "aguardando envio") to false
+    }
+
     fun fotosPendentes() = if (base == null) 0 else opsDeFotos().size
 
     /** manda as fotos anexadas/removidas sem internet. false se parou por falta de rede */
@@ -354,7 +388,8 @@ object Repo {
             val cid = resolver(op.optString("cidade")); val did = resolver(op.optString("diagrama"))
             if (cidadeLocal(cid) || did.startsWith(PREFIXO_LOCAL)) continue      // o local ainda nao subiu
             try {
-                if (op.optString("op") == "remover") Api.removerFotoLocal(cid, did, op.optString("id"))
+                if (op.optString("op") == "observacao") Api.observacaoLocal(cid, did, op.optString("texto"))
+                else if (op.optString("op") == "remover") Api.removerFotoLocal(cid, did, op.optString("id"))
                 else InfoImagem.lista(JSONArray().put(op.optJSONObject("imagem") ?: JSONObject())).firstOrNull()
                          ?.let { Api.anexarFotoLocal(cid, did, it) }
                 f.delete()
@@ -542,7 +577,7 @@ object Repo {
             .put("tipo", local.optString("tipo")).put("endereco", local.optString("endereco"))
             .put("equipamentos", c.optJSONArray("equipamentos")?.length() ?: 0)
             .put("fusoes", c.optJSONArray("fusoes")?.length() ?: 0).put("alterado_por", "")
-            .put("versao", "")
+            .put("versao", "").put("observacao", local.optString("obs").trim())
         if (local.has("lat") && !local.isNull("lat") && local.has("lon") && !local.isNull("lon")) {
             r.put("lat", local.optDouble("lat")).put("lon", local.optDouble("lon"))
         }

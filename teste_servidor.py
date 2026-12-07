@@ -513,7 +513,28 @@ c6.salvar(cid6["id"], d6["id"], antigo, c6.abrir(cid6["id"], d6["id"])["versao"]
 checar(len(lista()[d6["id"]]["imagens"]) == 1, "salvar o diagrama nao apaga as fotos do local")
 checar(c6.remover_imagem_local(cid6["id"], d6["id"], iid) == [] and lista()[d6["id"]]["imagens"] == [],
        "remove a foto do local")
+print("== B0.88: observacao do local, Reserva Tecnica e Falha ==")
+checar(lista()[d6["id"]]["observacao"] == "", "sem observacao: vazio")
+v0 = c6.abrir(cid6["id"], d6["id"])["versao"]
+r = c6.observacao_local(cid6["id"], d6["id"], "  Caixa no poste 12, lado da padaria\r\nCadeado azul  ")
+checar(r["observacao"] == "Caixa no poste 12, lado da padaria\nCadeado azul" and r["observacao_por"] == "Chefe",
+       "grava a observacao (quem e quando)", r)
+it6 = lista()[d6["id"]]
+checar(it6["observacao"].startswith("Caixa no poste") and it6["observacao_em"], "observacao vem no resumo")
+checar(c6.abrir(cid6["id"], d6["id"])["versao"] == v0, "observacao nao muda a versao do diagrama")
 c6.anexar_imagem_local(cid6["id"], d6["id"], {"id": iid2})
+it6 = lista()[d6["id"]]
+checar(it6["observacao"].startswith("Caixa") and len(it6["imagens"]) == 1, "foto nova nao apaga a observacao")
+e = erro_de(lambda: c6.observacao_local(cid6["id"], d6["id"], "x" * 5000))
+checar(e and e.status == 413, "observacao grande demais e recusada")
+antiga = c6.criar_diagrama(cid6["id"], "CTO velha", {"versao": "B0.80", "equipamentos": [], "fusoes": [],
+                                                     "local": {"tipo": "CTO", "nome": "CTO velha", "obs": "obs antiga"}})
+checar(lista()[antiga["id"]]["observacao"] == "obs antiga", "local antigo mostra a observacao de dentro do diagrama")
+for tipo, nome in (("RESERVA", "Reserva 01"), ("FALHA", "Falha 01")):
+    c6.criar_diagrama(cid6["id"], nome, {"versao": "B0.88", "equipamentos": [], "fusoes": [],
+                                         "local": {"tipo": tipo, "nome": nome, "lat": -7.0, "lon": -37.2}})
+tipos6 = [i["tipo"] for i in c6.diagramas(cid6["id"])]
+checar([t for t in tipos6 if t] == ["CTO", "RESERVA", "FALHA"], "reserva tecnica e falha entram no mapa (depois de POP/CEO/CTO)", tipos6)
 c6.excluir_diagrama(cid6["id"], d6["id"])
 lixo = os.listdir(os.path.join(a6._p_cidade("img", cid6["id"]), "lixeira"))
 checar(any(n.endswith(".imagens.json") for n in lixo), "excluir o local leva as fotos junto pra lixeira", lixo)

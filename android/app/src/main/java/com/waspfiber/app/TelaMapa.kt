@@ -131,6 +131,16 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             if (!enviado) toast("Sem internet: a foto fica no celular e sobe quando a conexão voltar.")
         } catch (e: ErroServidor) { toast(tratar(e)) }
     }
+    // M0.37: observacao do item (todos os tipos)
+    var editarObs by remember { mutableStateOf<ItemDiagrama?>(null) }
+    suspend fun gravarObs(did: String, texto: String) {
+        try {
+            val (r, enviado) = Repo.observacaoDoLocal(cidade.id, did, texto)
+            itens = itens?.map { if (it.id == did) it.copy(observacao = r[0], observacaoPor = r[1],
+                                                            observacaoEm = r[2]) else it }
+            if (!enviado) toast("Sem internet: a observação fica no celular e sobe quando a conexão voltar.")
+        } catch (e: ErroServidor) { toast(tratar(e)) }
+    }
     val anexador = rememberAnexador(aoPronta = { img ->
         val did = fotoDe
         if (did.isNotEmpty()) mudarFotos(did) { Repo.fotoDoLocal(cidade.id, did, it, img = img) }
@@ -507,6 +517,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                   aoDetalhes = { aoEquipamento(item, null) },
                                   aoCorrigir = { corrigir = item },
                                   aoFusoes = { aoFusoes(item) },
+                                  aoObservacao = { editarObs = item },
                                   fotos = {
                                       CartaoImagens(item.imagens, anexador.preparando(),
                                                     aoCamera = { fotoDe = item.id; anexador.tirarFoto() },
@@ -516,6 +527,32 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                   })
             }
         }
+    }
+
+    editarObs?.let { item ->
+        var campo by remember(item.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(item.observacao, androidx.compose.ui.text.TextRange(item.observacao.length))) }
+        val texto = campo.text
+        AlertDialog(
+            onDismissRequest = { editarObs = null },
+            title = { Text("Observação · ${item.titulo}") },
+            text = {
+                Column {
+                    androidx.compose.material3.OutlinedTextField(campo, { if (it.text.length <= 4000) campo = it },
+                        placeholder = { Text("O que encontrou, acesso, referência, o que falta fazer") },
+                        minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth())
+                    if (item.observacaoPor.isNotEmpty() || item.observacaoEm.isNotEmpty())
+                        Text("Última alteração: " + listOf(item.observacaoPor, item.observacaoEm)
+                                 .filter { it.isNotEmpty() }.joinToString(" em "),
+                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                             modifier = Modifier.padding(top = 6.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                editarObs = null
+                if (texto.trim() != item.observacao.trim()) escopo.launch { gravarObs(item.id, texto.trim()) }
+            }) { Text("Salvar") } },
+            dismissButton = { TextButton(onClick = { editarObs = null }) { Text("Cancelar") } },
+        )
     }
 
     verFoto?.let { (did, img) ->
@@ -602,21 +639,41 @@ fun Selo(tipo: String) {
 @Composable
 private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                               aoDetalhes: () -> Unit, aoCorrigir: () -> Unit, aoFusoes: () -> Unit,
-                              fotos: @Composable () -> Unit = {}) {
+                              aoObservacao: () -> Unit = {}, fotos: @Composable () -> Unit = {}) {
     Card(modifier = modifier.fillMaxWidth(),
          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconeTipo(item.tipo, 26)
                 Spacer(Modifier.width(10.dp))
-                Selo(item.tipo)
+                Selo(if (item.semDiagrama) Tipos.rotulo(item.tipo).uppercase() else item.tipo)
                 Text(item.titulo, fontSize = 18.sp)
             }
             if (item.endereco.isNotEmpty()) Text(item.endereco, fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-            Text("${item.equipamentos} equipamento${if (item.equipamentos == 1) "" else "s"}  ·  ${item.fusoes} fusões" +
-                 (if (item.alteradoPor.isNotEmpty()) "  ·  por ${item.alteradoPor}" else ""),
-                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!item.semDiagrama)
+                Text("${item.equipamentos} equipamento${if (item.equipamentos == 1) "" else "s"}  ·  ${item.fusoes} fusões" +
+                     (if (item.alteradoPor.isNotEmpty()) "  ·  por ${item.alteradoPor}" else ""),
+                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // M0.37: observacao (toque pra escrever / editar)
+            androidx.compose.material3.Surface(onClick = aoObservacao, shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Observação", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                             modifier = Modifier.weight(1f))
+                        Icon(Icons.Outlined.Edit, "Editar observação", Modifier.size(16.dp),
+                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(item.observacao.ifEmpty { "Toque para escrever" }, fontSize = 14.sp, maxLines = 4,
+                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                         color = if (item.observacao.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                                 else MaterialTheme.colorScheme.onSurface)
+                    if (item.observacaoEm == "aguardando envio")
+                        Text("aguardando envio", fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary)
+                }
+            }
             fotos()
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -640,8 +697,10 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 }
                 OutlinedButton(onClick = aoDetalhes, modifier = Modifier.weight(1f)) { Text("Detalhes") }
             }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = aoFusoes, modifier = Modifier.fillMaxWidth()) { Text("Diagrama de fusão") }
+            if (!item.semDiagrama) {
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = aoFusoes, modifier = Modifier.fillMaxWidth()) { Text("Diagrama de fusão") }
+            }
         }
     }
 }
