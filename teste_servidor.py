@@ -493,6 +493,30 @@ bkp = ws.fazer_backup(a6.pasta, tempfile.mkdtemp(prefix="waspfiber_bkp6_"))
 import tarfile as _tf
 with _tf.open(bkp) as _t:
     checar(not any("/imagens/" in n for n in _t.getnames()), "backup diario nao copia as imagens")
+
+print("== B0.87: fotos do local (tela inicial) ==")
+lista = lambda: {i["id"]: i for i in c6.diagramas(cid6["id"])}
+checar(lista()[d6["id"]]["imagens"] == [], "local sem foto: lista vazia no resumo")
+versao_antes = c6.abrir(cid6["id"], d6["id"])["versao"]
+fotos = c6.anexar_imagem_local(cid6["id"], d6["id"], {"id": iid, "mini": "", "nome": "poste.png"})
+checar(len(fotos) == 1 and fotos[0]["nome"] == "poste.png" and fotos[0]["por"] == "Chefe" and fotos[0]["quando"],
+       "anexa a foto ao local (o servidor poe quem e quando)", fotos)
+c6.anexar_imagem_local(cid6["id"], d6["id"], {"id": iid, "nome": "de novo.png"})
+checar([i["id"] for i in lista()[d6["id"]]["imagens"]] == [iid], "a mesma foto nao entra duas vezes e vem no resumo")
+checar(c6.abrir(cid6["id"], d6["id"])["versao"] == versao_antes,
+       "anexar foto nao muda a versao do diagrama (quem esta editando nao leva conflito)")
+e = erro_de(lambda: c6.anexar_imagem_local(cid6["id"], d6["id"], {"id": "f" * 64 + ".jpg"}))
+checar(e and e.status == 404, "recusa foto que nao foi enviada")
+e = erro_de(lambda: ze6.anexar_imagem_local(cid6["id"], d6["id"], {"id": iid}))
+checar(e and e.status == 404, "outra empresa nao mexe")
+c6.salvar(cid6["id"], d6["id"], antigo, c6.abrir(cid6["id"], d6["id"])["versao"])
+checar(len(lista()[d6["id"]]["imagens"]) == 1, "salvar o diagrama nao apaga as fotos do local")
+checar(c6.remover_imagem_local(cid6["id"], d6["id"], iid) == [] and lista()[d6["id"]]["imagens"] == [],
+       "remove a foto do local")
+c6.anexar_imagem_local(cid6["id"], d6["id"], {"id": iid2})
+c6.excluir_diagrama(cid6["id"], d6["id"])
+lixo = os.listdir(os.path.join(a6._p_cidade("img", cid6["id"]), "lixeira"))
+checar(any(n.endswith(".imagens.json") for n in lixo), "excluir o local leva as fotos junto pra lixeira", lixo)
 srv6.shutdown()
 
 print("== B0.84: site de download e atualizacao automatica ==")

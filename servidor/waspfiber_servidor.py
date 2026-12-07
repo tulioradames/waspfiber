@@ -74,7 +74,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.86"
+VERSAO_SERVIDOR = "B0.87"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -759,7 +759,7 @@ class Armazem:
         bruto = open(caminho, "rb").read()
         item = {"id": did, "titulo": did, "tipo": "", "endereco": "", "equipamentos": 0,
                 "fusoes": 0, "tem_coordenada": False, "modificado": os.path.getmtime(caminho),
-                "versao": versao_de(bruto), "alterado_por": "", "erro": ""}
+                "versao": versao_de(bruto), "alterado_por": "", "erro": "", "imagens": []}
         try:
             dados = json.loads(bruto.decode("utf-8"))
             local = dados.get("local") or {}
@@ -779,6 +779,8 @@ class Armazem:
                     cabos.append({"id": eq.get("id"), "nome": eq.get("nome"),
                                   "fibras": eq.get("num_portas"), "enlace": enl})
             item["cabos"] = cabos
+            # B0.87: fotos do local (ficam num arquivo ao lado, fora do diagrama)
+            item["imagens"] = Armazem._ler_imagens_local(caminho)
             # B0.44: coordenada pro mapa da cidade
             try:
                 lat, lon = float(local.get("lat")), float(local.get("lon"))
@@ -834,6 +836,45 @@ class Armazem:
         if not os.path.isfile(caminho):
             raise ErroApi(404, "Imagem nao encontrada.")
         return caminho
+
+    # ---------------- fotos do local (B0.87) ----------------
+    # Ficam em diagramas/<id>.imagens.json, fora do conteudo do diagrama: anexar
+    # uma foto pela tela inicial nao muda a versao (quem esta com o diagrama
+    # aberto nao leva conflito ao salvar) e programa antigo nao apaga.
+    @staticmethod
+    def _p_imagens_local(caminho_diagrama):
+        return caminho_diagrama[:-len(EXTENSAO)] + ".imagens.json"
+
+    @staticmethod
+    def _ler_imagens_local(caminho_diagrama):
+        dados = _ler_json(Armazem._p_imagens_local(caminho_diagrama), {}) or {}
+        return [i for i in dados.get("imagens") or []
+                if isinstance(i, dict) and ID_IMAGEM.fullmatch(str(i.get("id") or ""))]
+
+    def imagens_do_local(self, empresa_id, cidade_id, diagrama_id, por, adicionar=None,
+                         remover=None):
+        caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
+        with self.trava:
+            if not os.path.isfile(caminho):
+                raise ErroApi(404, "Diagrama nao encontrado.")
+            imagens = self._ler_imagens_local(caminho)
+            if adicionar is not None:
+                if not isinstance(adicionar, dict):
+                    raise ErroApi(400, "Imagem invalida.")
+                iid, mini = str(adicionar.get("id") or ""), str(adicionar.get("mini") or "")
+                self.caminho_imagem(empresa_id, iid)          # 404 se nao foi enviada
+                if mini:
+                    self.caminho_imagem(empresa_id, mini)
+                if not any(i["id"] == iid for i in imagens):
+                    imagens.append({"id": iid, "mini": mini,
+                                    "nome": str(adicionar.get("nome") or "")[:120] or "foto." + iid[-3:],
+                                    "quando": str(adicionar.get("quando") or "")[:16]
+                                    or time.strftime("%Y-%m-%d %H:%M"),
+                                    "por": por})
+            if remover:
+                imagens = [i for i in imagens if i["id"] != remover]
+            _gravar_json(self._p_imagens_local(caminho), {"imagens": imagens})
+        return {"imagens": imagens}
 
     def _gravar_diagrama(self, caminho, conteudo, por):
         if not isinstance(conteudo, dict) or "equipamentos" not in conteudo:
@@ -898,8 +939,11 @@ class Armazem:
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
             os.makedirs(lixeira, exist_ok=True)
-            os.replace(caminho, os.path.join(lixeira, "%s-%s%s" % (
-                diagrama_id, time.strftime("%Y%m%d-%H%M%S"), EXTENSAO)))
+            quando = time.strftime("%Y%m%d-%H%M%S")
+            os.replace(caminho, os.path.join(lixeira, "%s-%s%s" % (diagrama_id, quando, EXTENSAO)))
+            fotos = self._p_imagens_local(caminho)
+            if os.path.isfile(fotos):
+                os.replace(fotos, os.path.join(lixeira, "%s-%s.imagens.json" % (diagrama_id, quando)))
         return {"ok": True}
 
     def salvar_diagrama(self, empresa_id, cidade_id, diagrama_id, conteudo, versao_base,
@@ -1195,6 +1239,15 @@ class Manipulador(BaseHTTPRequestHandler):
                 d = self._corpo()
                 return self._responder(200, a.renomear_diagrama(emp, rota[1], rota[3],
                                                                 d.get("nome"), por))
+            # B0.87: fotos do local (POST {"imagem": {...}} / DELETE .../imagens/<id>)
+            if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
+                    and rota[4] == "imagens" and metodo == "POST":
+                return self._responder(200, a.imagens_do_local(emp, rota[1], rota[3], por,
+                                                               adicionar=self._corpo().get("imagem")))
+            if len(rota) == 6 and rota[0] == "cidades" and rota[2] == "diagramas" \
+                    and rota[4] == "imagens" and metodo == "DELETE":
+                return self._responder(200, a.imagens_do_local(emp, rota[1], rota[3], por,
+                                                               remover=rota[5]))
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and metodo == "DELETE":
                 if not admin:

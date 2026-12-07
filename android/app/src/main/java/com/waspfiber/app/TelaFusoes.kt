@@ -299,66 +299,6 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         if (alterado) salvar { aoAbrirOutro(alvo) } else aoAbrirOutro(alvo)
     }
 
-    // ---------- imagens do equipamento (M0.35) ----------
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var verImagem by remember { mutableStateOf<Pair<String, InfoImagem>?>(null) }
-    var preparando by remember { mutableIntStateOf(0) }
-    var fotoDaCamera by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    var eqDaFoto by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-
-    fun anexar(eqId: String, uris: List<android.net.Uri>, daCamera: Boolean) {
-        val mm = modelo ?: return
-        preparando += uris.size
-        escopo.launch {
-            var ok = 0
-            var semRede = false
-            for (u in uris) {
-                try {
-                    val p = Imagens.preparar(ctx, u)
-                    val id = Repo.guardarImagem(p.foto)
-                    val mini = Repo.guardarImagem(p.mini)
-                    semRede = semRede || EstadoOffline.semConexao
-                    val agora = java.util.Date()
-                    val padrao = "foto_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(agora) + ".jpg"
-                    mm.anexarImagem(eqId, InfoImagem(id, mini,
-                        if (daCamera) padrao else nomeDoArquivo(ctx, u, padrao),
-                        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(agora),
-                        Preferencias.sessao(ctx)?.nome.orEmpty()))
-                    ok++
-                    mudou()
-                } catch (e: ErroServidor) { avisar(tratar(e))
-                } catch (e: ErroModelo) { avisar(e.message ?: "Não foi possível")
-                } catch (e: Exception) { avisar("Não deu para usar a imagem.")
-                } finally { preparando-- }
-            }
-            if (daCamera) java.io.File(fotoDaCamera).delete()
-            if (ok > 0) avisar((if (ok == 1) "Imagem anexada" else "$ok imagens anexadas") +
-                               (if (semRede) " (sobe quando a internet voltar)" else "") + ". Toque em Salvar.")
-        }
-    }
-    val camera = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { tirou ->
-        val arq = java.io.File(fotoDaCamera)
-        if (tirou && arq.length() > 0 && eqDaFoto.isNotEmpty()) anexar(eqDaFoto, listOf(android.net.Uri.fromFile(arq)), true)
-    }
-    val galeria = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        if (uris.isNotEmpty() && eqDaFoto.isNotEmpty()) anexar(eqDaFoto, uris, false)
-    }
-    fun tirarFoto(eqId: String) {
-        val arq = java.io.File(java.io.File(ctx.cacheDir, "fotos").also { it.mkdirs() }, "foto_${System.currentTimeMillis()}.jpg")
-        fotoDaCamera = arq.absolutePath
-        eqDaFoto = eqId
-        try {
-            camera.launch(androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".arquivos", arq))
-        } catch (e: android.content.ActivityNotFoundException) { avisar("Este celular não tem app de câmera.") }
-    }
-    fun escolherDaGaleria(eqId: String) {
-        eqDaFoto = eqId
-        galeria.launch(androidx.activity.result.PickVisualMediaRequest(
-            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-    }
-
     BackHandler(enabled = origem != null || lote.isNotEmpty() || abertos.isNotEmpty() || alterado) {
         when {
             origem != null -> { origem = null; qtdLote = 1 }
@@ -498,11 +438,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                         }
                     } catch (e: ErroModelo) { avisar(e.message ?: "Não foi possível") }
                 }
-                eqAberto != null -> PortasDoEquipamento(m, eqAberto, rev, comp!!.calcularPotencias(), topo = { Column {
-                    CartaoImagens(remember(rev, eqAberto.id) { m.imagens(eqAberto.id) }, preparando,
-                                  aoCamera = { tirarFoto(eqAberto.id) }, aoGaleria = { escolherDaGaleria(eqAberto.id) },
-                                  aoVer = { verImagem = eqAberto.id to it })
-                    if (eqAberto.tipo == Modelo.CABO) CartaoEnlace(Enlaces.enlace(m.json, eqAberto.id),
+                eqAberto != null -> PortasDoEquipamento(m, eqAberto, rev, comp!!.calcularPotencias(), topo = if (eqAberto.tipo != Modelo.CABO) null else ({
+                    CartaoEnlace(Enlaces.enlace(m.json, eqAberto.id),
                         aoLigar = {
                             ligar = eqAberto.id; locais = null
                             escopo.launch { try { locais = Repo.diagramas(cidade.id) } catch (e: ErroServidor) { ligar = null; avisar(tratar(e)) } }
@@ -521,7 +458,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             }
                         },
                         aoDesligar = { desligar = eqAberto.id })
-                } }, marcadas = lote.toSet(), aoSegurar = { p ->
+                }), marcadas = lote.toSet(), aoSegurar = { p ->
                     ancora = p; lote.clear(); lote.add(p)
                 }) { p ->
                     val a = ancora
@@ -544,17 +481,6 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
     }
 
     // ---------- dialogos ----------
-    verImagem?.let { (eqId, img) ->
-        VerImagem(img, aoFechar = { verImagem = null }, aoRemover = {
-            verImagem = null
-            val mm = modelo
-            if (mm != null) {
-                val pos = mm.removerImagem(eqId, img.id)
-                mudou()
-                avisarComDesfazer("Imagem removida") { mm.anexarImagem(eqId, img, pos); mudou() }
-            }
-        })
-    }
     caminho?.let { p -> if (comp != null) DialogoCaminho(comp, p, rev) { caminho = null } }
     ligar?.let { cabo ->
         DialogoEscolherLocal(locais, item.id, aoFechar = { ligar = null }, aoEscolher = { dest ->
@@ -684,8 +610,7 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
                             Modelo.DIO -> "$total portas"
                             Modelo.ACOMODADOR -> quantos(e.modulos.size, "splitter")
                             else -> "${quantos(e.modulos.size, "módulo", "módulos")}, ${quantos(total, "porta")}"
-                        } + m.imagens(e.id).size.let { if (it > 0) "  •  " + quantos(it, "imagem", "imagens") else "" },
-                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text("$usadas/$total", fontSize = 14.sp, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                          color = if (total > 0 && usadas >= total) AMBAR else MaterialTheme.colorScheme.onSurfaceVariant)

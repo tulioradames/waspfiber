@@ -19,6 +19,14 @@ class ImagensTest {
         assertEquals(64, id.substringBefore(".").length)
     }
 
+    @Test fun fotosDoLocalVemNoResumo() {
+        val a = InfoImagem("a".repeat(64) + ".jpg", "b".repeat(64) + ".png", "poste.jpg", "2026-12-07 10:00", "Ana")
+        val resumo = JSONObject().put("id", "cto-1").put("titulo", "CTO 1").put("tipo", "CTO")
+            .put("imagens", org.json.JSONArray().put(a.json()).put(JSONObject().put("id", "../x.jpg")))
+        assertEquals(listOf(a), Api.itemDe(resumo).imagens)        // id invalido fica de fora
+        assertEquals(emptyList<InfoImagem>(), Api.itemDe(JSONObject().put("id", "x")).imagens)
+    }
+
     @Test fun idNaoSaiDaPasta() {
         assertTrue(!Imagens.idValido("../../segredo.jpg"))
         assertTrue(!Imagens.idValido("abc.jpg"))

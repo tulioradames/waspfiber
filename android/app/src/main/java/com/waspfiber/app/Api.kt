@@ -41,6 +41,8 @@ data class ItemDiagrama(
     val cabos: List<CaboLigado> = emptyList(),
     /** alterado neste celular e ainda nao enviado (modo offline) */
     val pendente: Boolean = false,
+    /** M0.36: fotos do local (POP/CEO/CTO), vistas no mapa */
+    val imagens: List<InfoImagem> = emptyList(),
 )
 
 data class CaboLigado(val id: String, val nome: String, val fibras: Int, val enlace: JSONObject) {
@@ -179,7 +181,8 @@ object Api {
                         c.optJSONObject("enlace")?.let { CaboLigado(c.optString("id"), c.optString("nome"), c.optInt("fibras"), it) }
                     }
                 } ?: emptyList(),
-                d.optBoolean("_pendente", false))
+                d.optBoolean("_pendente", false),
+                InfoImagem.lista(d.optJSONArray("imagens")))
     }
 
     suspend fun abrir(cidadeId: String, diagramaId: String): Diagrama {
@@ -282,6 +285,15 @@ object Api {
             .getString("id")
 
     suspend fun baixarImagem(id: String): ByteArray = bruto("GET", "/api/imagens/${q(id)}", null)
+
+    // ---------------- fotos do local (M0.36 / servidor B0.87) ----------------
+    suspend fun anexarFotoLocal(cidadeId: String, diagramaId: String, img: InfoImagem): List<InfoImagem> =
+        InfoImagem.lista(pedir("POST", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/imagens",
+                               JSONObject().put("imagem", img.json())).optJSONArray("imagens"))
+
+    suspend fun removerFotoLocal(cidadeId: String, diagramaId: String, id: String): List<InfoImagem> =
+        InfoImagem.lista(pedir("DELETE", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/imagens/${q(id)}")
+                             .optJSONArray("imagens"))
 }
 
 /** O "local" dentro do diagrama (o mesmo do programa de PC). */

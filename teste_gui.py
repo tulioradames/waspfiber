@@ -888,8 +888,8 @@ print("== editar e excluir (B0.45) ==")
 checar(tela.bt_editar_cidade.winfo_ismapped() and tela.bt_excluir_cidade.winfo_ismapped(),
        "lapis e lixeira ao lado do nome da cidade (admin)")
 _l = tela.linhas_diagrama[_pop["id"]]
-checar([b.nome_icone for b in _l.botoes_acao] == ["pencil", "trash-2"],
-       "cada cartao tem lapis e lixeira (admin)")
+checar([b.nome_icone for b in _l.botoes_acao] == ["image", "pencil", "trash-2"],
+       "cada cartao tem fotos, lapis e lixeira (admin)")
 
 
 class _CidadeEditada:
@@ -1046,8 +1046,8 @@ tela.escolher_cidade(_tmp_c.cidades()[0])
 app.update()
 _l2 = next(iter(tela.linhas_diagrama.values()))
 checar(tela.bt_excluir_cidade.winfo_manager() == "" and tela.bt_editar_cidade.winfo_manager() == "pack"
-       and [b.nome_icone for b in _l2.botoes_acao] == ["pencil"],
-       "usuaria comum: so o lapis (sem lixeira)")
+       and [b.nome_icone for b in _l2.botoes_acao] == ["image", "pencil"],
+       "usuaria comum: fotos e lapis (sem lixeira)")
 app.conexao = _salva
 tela.cidade = None
 form.campos["senha"].insert(0, "senha-teste-123")

@@ -142,7 +142,14 @@ object Repo {
             val p = ler(f) ?: continue
             if (p.optString("cidade") != cid) continue
             val did = p.getString("diagrama")
+            val fotos = itens[did]?.optJSONArray("imagens")
             itens[did] = resumo(did, p.getJSONObject("conteudo")).put("_pendente", true)
+                .put("imagens", fotos ?: JSONArray())
+        }
+        for ((did, j) in itens) {
+            val antes = InfoImagem.lista(j.optJSONArray("imagens"))
+            val depois = comFotosPendentes(cid, did, antes)
+            if (depois != antes) j.put("imagens", JSONArray(depois.map { it.json() }))
         }
         return itens.values.map { Api.itemDe(it) }
     }
@@ -294,6 +301,74 @@ object Repo {
         return true
     }
 
+    // ---------------- fotos do local (M0.36) ----------------
+    // Cada foto anexada/removida pelo mapa e uma operacao: com internet vai direto;
+    // sem internet fica em fila_fotos e a lista ja mostra (sobe quando a rede voltar).
+    private fun pastaFilaFotos() = pasta("fila_fotos")
+
+    private fun opsDeFotos(): List<Pair<File, JSONObject>> =
+        pastaFilaFotos().listFiles().orEmpty().filter { it.name.endsWith(".json") }
+            .mapNotNull { f -> ler(f)?.let { f to it } }.sortedBy { it.second.optLong("quando") }
+
+    private fun comFotosPendentes(cid: String, did: String, lista: List<InfoImagem>): List<InfoImagem> {
+        var r = lista
+        for ((_, op) in opsDeFotos()) {
+            if (resolver(op.optString("cidade")) != cid || resolver(op.optString("diagrama")) != did) continue
+            r = if (op.optString("op") == "remover") r.filter { it.id != op.optString("id") }
+                else InfoImagem.lista(JSONArray().put(op.optJSONObject("imagem") ?: JSONObject())).firstOrNull()
+                         ?.let { img -> if (r.any { it.id == img.id }) r else r + img } ?: r
+        }
+        return r
+    }
+
+    /** anexa (img) ou remove (idRemover) uma foto do local. Devolve a lista nova e se ja foi ao servidor. */
+    suspend fun fotoDoLocal(cid0: String, did0: String, atuais: List<InfoImagem>,
+                            img: InfoImagem? = null, idRemover: String = ""): Pair<List<InfoImagem>, Boolean> {
+        val cid = resolver(cid0); val did = resolver(did0)
+        // fila do mesmo local ainda nao enviada: entra atras dela (a ordem importa)
+        val local = cidadeLocal(cid) || did.startsWith(PREFIXO_LOCAL) || opsDeFotos().any { (_, op) ->
+            resolver(op.optString("cidade")) == cid && resolver(op.optString("diagrama")) == did }
+        if (!local) try {
+            val lista = if (img != null) Api.anexarFotoLocal(cid, did, img) else Api.removerFotoLocal(cid, did, idRemover)
+            online()
+            return lista to true
+        } catch (e: ErroServidor) {
+            if (!e.semConexao) throw e
+            offline(0)
+        }
+        val quando = System.currentTimeMillis()
+        val op = JSONObject().put("cidade", cid).put("diagrama", did).put("quando", quando)
+        if (img != null) op.put("op", "anexar").put("imagem", img.json()) else op.put("op", "remover").put("id", idRemover)
+        gravar(File(pastaFilaFotos(), "$quando-${(1000..9999).random()}.json"), op)
+        val nova = if (img != null) (if (atuais.any { it.id == img.id }) atuais else atuais + img)
+                   else atuais.filter { it.id != idRemover }
+        enviarDepois()
+        return nova to false
+    }
+
+    fun fotosPendentes() = if (base == null) 0 else opsDeFotos().size
+
+    /** manda as fotos anexadas/removidas sem internet. false se parou por falta de rede */
+    private suspend fun enviarFotosDosLocais(): Boolean {
+        for ((f, op) in opsDeFotos()) {
+            val cid = resolver(op.optString("cidade")); val did = resolver(op.optString("diagrama"))
+            if (cidadeLocal(cid) || did.startsWith(PREFIXO_LOCAL)) continue      // o local ainda nao subiu
+            try {
+                if (op.optString("op") == "remover") Api.removerFotoLocal(cid, did, op.optString("id"))
+                else InfoImagem.lista(JSONArray().put(op.optJSONObject("imagem") ?: JSONObject())).firstOrNull()
+                         ?.let { Api.anexarFotoLocal(cid, did, it) }
+                f.delete()
+            } catch (e: ErroServidor) {
+                when {
+                    e.semConexao -> { withContext(Dispatchers.Main) { EstadoOffline.semConexao = true }; return false }
+                    e.status == 401 -> return false
+                    else -> f.delete()          // local apagado / foto recusada: nao tem o que fazer
+                }
+            }
+        }
+        return true
+    }
+
     // ---------------- fila ----------------
     fun pendentesDa(cid: String) = EstadoOffline.pendentes.filter { it.cidade == cid }
 
@@ -396,6 +471,8 @@ object Repo {
                     }
                 }
             }
+            // M0.36: fotos dos locais (depois dos locais criados sem internet ganharem id)
+            if (fotosPendentes() > 0 && enviarFotosDosLocais()) enviados++
         } finally {
             withContext(Dispatchers.Main) {
                 atualizarEstado(); EstadoOffline.enviando = false

@@ -118,6 +118,24 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         permitido = r.values.any { it }
         if (!permitido) aviso = "Sem GPS: toque no mapa onde fica o local, ou use \"Local aqui\" (centro do mapa)."
     }
+    // ---------------- fotos do local (M0.36) ----------------
+    var verFoto by remember { mutableStateOf<Pair<String, InfoImagem>?>(null) }
+    var fotoDe by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_LONG).show()
+    /** troca a lista de fotos do local (no servidor ou na fila) e ja mostra */
+    suspend fun mudarFotos(did: String, acao: suspend (List<InfoImagem>) -> Pair<List<InfoImagem>, Boolean>) {
+        val atuais = itens?.firstOrNull { it.id == did }?.imagens ?: return
+        try {
+            val (nova, enviado) = acao(atuais)
+            itens = itens?.map { if (it.id == did) it.copy(imagens = nova) else it }
+            if (!enviado) toast("Sem internet: a foto fica no celular e sobe quando a conexão voltar.")
+        } catch (e: ErroServidor) { toast(tratar(e)) }
+    }
+    val anexador = rememberAnexador(aoPronta = { img ->
+        val did = fotoDe
+        if (did.isNotEmpty()) mudarFotos(did) { Repo.fotoDoLocal(cidade.id, did, it, img = img) }
+    }, avisar = { toast(it) })
+
     // M0.17: explica antes de pedir o GPS (uma vez por abertura do app)
     var explicarGps by remember { mutableStateOf(!permitido && !PerguntaGps.feita) }
 
@@ -482,13 +500,29 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     }
                 }
             }
-            escolhido?.let { item ->
+            escolhido?.let { item0 ->
+                // a lista pode ter sido recarregada (fotos novas, envio da fila): vale a atual
+                val item = itens?.firstOrNull { it.id == item0.id } ?: item0
                 CartaoEquipamento(item, Modifier.align(Alignment.BottomCenter).padding(10.dp),
                                   aoDetalhes = { aoEquipamento(item, null) },
                                   aoCorrigir = { corrigir = item },
-                                  aoFusoes = { aoFusoes(item) })
+                                  aoFusoes = { aoFusoes(item) },
+                                  fotos = {
+                                      CartaoImagens(item.imagens, anexador.preparando(),
+                                                    aoCamera = { fotoDe = item.id; anexador.tirarFoto() },
+                                                    aoGaleria = { fotoDe = item.id; anexador.galeria() },
+                                                    aoVer = { verFoto = item.id to it },
+                                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                                  })
             }
         }
+    }
+
+    verFoto?.let { (did, img) ->
+        VerImagem(img, aoFechar = { verFoto = null }, aoRemover = {
+            verFoto = null
+            escopo.launch { mudarFotos(did) { Repo.fotoDoLocal(cidade.id, did, it, idRemover = img.id) } }
+        })
     }
 
     if (semLocalAberto) {
@@ -567,7 +601,8 @@ fun Selo(tipo: String) {
 
 @Composable
 private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
-                              aoDetalhes: () -> Unit, aoCorrigir: () -> Unit, aoFusoes: () -> Unit) {
+                              aoDetalhes: () -> Unit, aoCorrigir: () -> Unit, aoFusoes: () -> Unit,
+                              fotos: @Composable () -> Unit = {}) {
     Card(modifier = modifier.fillMaxWidth(),
          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) {
@@ -582,6 +617,7 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
             Text("${item.equipamentos} equipamento${if (item.equipamentos == 1) "" else "s"}  ·  ${item.fusoes} fusões" +
                  (if (item.alteradoPor.isNotEmpty()) "  ·  por ${item.alteradoPor}" else ""),
                  fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            fotos()
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // M0.18: "Como chegar" abre a navegação do celular até o local

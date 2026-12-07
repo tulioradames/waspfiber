@@ -288,6 +288,15 @@ class Conexao:
     def excluir_diagrama(self, cidade_id, diagrama_id):
         return self.pedir("DELETE", "/api/cidades/%s/diagramas/%s" % (cidade_id, diagrama_id))
 
+    # B0.87: fotos do local (POP/CEO/CTO), anexadas pela tela inicial
+    def anexar_imagem_local(self, cidade_id, diagrama_id, info):
+        return self.pedir("POST", "/api/cidades/%s/diagramas/%s/imagens" % (cidade_id, diagrama_id),
+                          {"imagem": info})["imagens"]
+
+    def remover_imagem_local(self, cidade_id, diagrama_id, iid):
+        return self.pedir("DELETE", "/api/cidades/%s/diagramas/%s/imagens/%s"
+                          % (cidade_id, diagrama_id, iid))["imagens"]
+
     def diagramas(self, cidade_id):
         return self.pedir("GET", "/api/cidades/%s/diagramas" % cidade_id)["diagramas"]
 

@@ -467,9 +467,6 @@ class CartaoEquipamento(tk.Frame):
         cada fusao - recriar tudo piscaria a barra lateral)."""
         self.nome.configure(text=eq.nome)
         texto = "%s   ·   %d/%d" % (eq.tipo, usadas, total)
-        fotos = len(getattr(eq, "imagens", None) or [])
-        if fotos:                                   # B0.86
-            texto += "   ·   %d %s" % (fotos, "imagem" if fotos == 1 else "imagens")
         self.info.configure(text=texto)
         self.img.configure(image=icone(ICONE_POR_TIPO.get(eq.tipo, "box"), "fraco"))
         self.fracao = (usadas / float(total)) if total else 0.0

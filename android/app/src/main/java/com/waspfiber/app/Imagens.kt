@@ -22,7 +22,21 @@ import kotlinx.coroutines.withContext
  *  - id: a foto (JPG, no maximo 1600 px - tirada no celular pesa ~300 KB)
  *  - mini: PNG de 320 px (o PC nao le JPG, entao a previa e PNG)
  */
-data class InfoImagem(val id: String, val mini: String, val nome: String, val quando: String, val por: String)
+data class InfoImagem(val id: String, val mini: String, val nome: String, val quando: String, val por: String) {
+    fun json(): org.json.JSONObject = org.json.JSONObject().put("id", id).put("mini", mini).put("nome", nome)
+        .put("quando", quando).put("por", por)
+
+    companion object {
+        /** lista do servidor / do diagrama ("imagens": [...]); ignora o que nao for id valido */
+        fun lista(arr: org.json.JSONArray?): List<InfoImagem> = if (arr == null) emptyList() else
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = o.optString("id")
+                if (!Imagens.idValido(id)) null
+                else InfoImagem(id, o.optString("mini"), o.optString("nome"), o.optString("quando"), o.optString("por"))
+            }
+    }
+}
 
 object Imagens {
     const val LADO_FOTO = 1600
