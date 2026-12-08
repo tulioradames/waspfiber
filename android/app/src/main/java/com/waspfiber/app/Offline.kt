@@ -65,6 +65,7 @@ object Repo {
     }
     private fun arqCache(cid: String, did: String) = File(pasta("cache"), "${cid}__${did}.json")
     private fun arqLista(cid: String) = File(pasta("cache"), "lista_${cid}.json")
+    private fun arqTracados(cid: String) = File(pasta("cache"), "tracados_${cid}.json")
     private fun arqCidades() = File(pasta("cache"), "cidades.json")
     private fun arqFila(cid: String, did: String) = File(pasta("fila"), "${cid}__${did}.json")
     private fun arqRenomeados() = File(pasta("cache"), "renomeados.json")
@@ -159,6 +160,29 @@ object Repo {
             }
         }
         return itens.values.map { Api.itemDe(it) }
+    }
+
+    /** M0.38: tracados da cidade (linhas do KML). Sem internet: os guardados. */
+    suspend fun tracados(cid0: String): List<Tracado> {
+        val cid = resolver(cid0)
+        if (cidadeLocal(cid)) return emptyList()
+        return try {
+            val a = Api.tracadosJson(cid)
+            gravar(arqTracados(cid), JSONObject().put("tracados", a))
+            Tracado.lista(a)
+        } catch (e: ErroServidor) {
+            if (e.status == 404) emptyList()                    // servidor antigo
+            else Tracado.lista(ler(arqTracados(cid))?.optJSONArray("tracados"))
+        }
+    }
+
+    /** so com internet. Devolve quantos entraram */
+    suspend fun adicionarTracados(cid0: String, lista: JSONArray): Int {
+        val cid = resolver(cid0)
+        if (cidadeLocal(cid)) throw ErroServidor("A cidade ainda não subiu para o servidor.", semConexao = true)
+        val r = Api.adicionarTracados(cid, lista)
+        gravar(arqTracados(cid), JSONObject().put("tracados", r.optJSONArray("tracados") ?: JSONArray()))
+        return r.optJSONArray("adicionados")?.length() ?: 0
     }
 
     /** com internet: deixa todos os diagramas da cidade guardados (so os que mudaram) */

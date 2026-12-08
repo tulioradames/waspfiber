@@ -183,3 +183,11 @@ MASCARAS.update({
     ('message-square-text', 14): 'eNpjYEABqpvPQMFmVQaGDRvToGDjBgaGSwEwVQGXwLxn//9PRPD0jI1lEbyumUDQhZ0HBREXQDz/mRDwuAfIW/y9BmJfKDuQ9zsEyWWRfgy4AABZfjY2',
     ('message-square-text', 18): 'eNpjYMAEQtkz4SBbCCTw8j8SeAkUyvxviVBv+T+TgaH2P7IR/2vBInIHz5w5c1AOrwgOXRBlOEUwdWG6p/Ufiptr//f+n5MGBQkgf9X+/9+D6vUKdAEG4SAGQgAAas5e/A==',
 })
+
+# B0.89: exportar e tracados (Lucide, ISC)
+MASCARAS.update({
+    ('spline', 14): 'eNpjYMAKJBZt1oKxjVIPndq4DsJW3P/31JE7ZxaAOWFflggwcJe3iINlPscitDPuW4hkmNE3QSReygkkjvj+49wI3oIzd0oRvHUbTzUjeFqbF0lgdysDAMHeG8Y=',
+    ('spline', 18): 'eNpjYMAL7OOFUAXa/v//ihDiiZtw+M8R9//JMAGne/+/Hnr0esd/OwifY9r/a0Cm8f43rVAVU/+2c6CY6PivA9UK3ntX2VFFov7bormr/yMTmsjhfWgCrX8eGaMI2P0/9novikjyf/dtT1BEhL78/9+Gao5Qgj3+MGIAACPVLhU=',
+    ('upload', 14): 'eNpjYMAELS1InAlfvkyAcyY+X7To+UQoR/qixsSJGhelEbITkU3BwdMSABIlJUBCQIuB4VIATEHAJXTeho1pULBxAwOD6uYzULBZFc3BABNMIts=',
+    ('upload', 18): 'eNpjYMAFbG3RBIL+/g1CFfj1/v2vIBSBQwcOHEIS0v91iGvfPq5Dv/RhIlr9XAz79jFw9WshmwQUQQN4RdhNkUVM2RkYSr+DmWVlYOp7KQND7X9kzf9rsYlk/rdECFj+z2RgEHr5Hwm8FAKKCyWkwUGCELagAgAofzu7',
+})

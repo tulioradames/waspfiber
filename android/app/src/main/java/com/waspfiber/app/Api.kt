@@ -169,6 +169,13 @@ object Api {
 
     suspend fun cidadesJson(): JSONArray = pedir("GET", "/api/cidades").getJSONArray("cidades")
 
+    // ---------------- M0.38: tracados (linhas do KML/KMZ) ----------------
+    suspend fun tracadosJson(cidadeId: String): JSONArray =
+        pedir("GET", "/api/cidades/${q(cidadeId)}/tracados").optJSONArray("tracados") ?: JSONArray()
+
+    suspend fun adicionarTracados(cidadeId: String, lista: JSONArray): JSONObject =
+        pedir("POST", "/api/cidades/${q(cidadeId)}/tracados", JSONObject().put("tracados", lista))
+
     fun cidadeDeJson(c: JSONObject) = cidadeDe(c)
 
     fun itemDe(d: JSONObject): ItemDiagrama {

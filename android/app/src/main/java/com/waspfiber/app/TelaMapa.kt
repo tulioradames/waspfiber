@@ -33,9 +33,14 @@ import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Satellite
 import androidx.compose.material.icons.outlined.WrongLocation
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -101,6 +106,13 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var escolhido by remember { mutableStateOf<ItemDiagrama?>(null) }
     var fonte by remember { mutableStateOf(Preferencias.fonteMapa(ctx)) }
     var recarregar by remember { mutableStateOf(0) }
+    // ---------------- M0.38: tracados e KML/KMZ ----------------
+    var tracados by remember { mutableStateOf<List<Tracado>>(emptyList()) }
+    var menuAberto by remember { mutableStateOf(false) }
+    var kmlLido by remember { mutableStateOf<Pair<String, Kml.Lido>?>(null) }
+    var importando by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
+    var cancelarImport by remember { mutableStateOf(false) }
+    var resultadoImport by remember { mutableStateOf("") }
     var semLocalAberto by remember { mutableStateOf(false) }
     var corrigir by remember { mutableStateOf<ItemDiagrama?>(null) }
     var pontoNovo by remember { mutableStateOf<GeoPoint?>(null) }       // toque no mapa
@@ -231,6 +243,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     LaunchedEffect(recarregar, EstadoOffline.rodada, EstadoOffline.pendentes.size) {
         erro = ""
         try { itens = Repo.diagramas(cidade.id) } catch (e: ErroServidor) { erro = tratar(e) }
+        tracados = try { Repo.tracados(cidade.id) } catch (e: ErroServidor) { emptyList() }
     }
 
     // pinos: refaz quando muda a lista ou o escolhido
@@ -246,8 +259,22 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         }.sortedWith(compareBy({ it.id != item.id }, { it.tipo }, { it.titulo }))
     }
 
-    LaunchedEffect(itens, escolhido, pontoNovo, caboEscolhido) {
+    LaunchedEffect(itens, escolhido, pontoNovo, caboEscolhido, tracados) {
         mapa.overlays.removeAll { it is Marker || it is Polyline }
+        // M0.38: tracados do KML por baixo de tudo
+        for (tr in tracados) mapa.overlays.add(Polyline(mapa).apply {
+            setPoints(tr.pontos.map { GeoPoint(it.first, it.second) })
+            outlinePaint.color = try { android.graphics.Color.parseColor(tr.cor.ifEmpty { Kml.COR_TRACADO }) }
+                                 catch (e: IllegalArgumentException) { 0xFFE2702A.toInt() }
+            outlinePaint.strokeWidth = 6f
+            setOnClickListener { _, _, _ ->
+                val m: Double = Enlaces.distancia(tr.pontos)
+                val dist: String = if (m >= 1000) String.format("%.2f km", m / 1000) else String.format("%.0f m", m)
+                val pasta: String = if (tr.pasta.isNotEmpty()) "\n" + tr.pasta else ""
+                toast(tr.nome + " · " + dist + pasta)
+                true
+            }
+        })
         // cabos entre locais: uma linha por cabo (os dois lados guardam a rota)
         val feitos = HashSet<String>()
         for (it0 in itens.orEmpty()) for (cabo in it0.cabos) {
@@ -268,6 +295,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             })
         }
         val pontos = mutableListOf<GeoPoint>()
+        tracados.forEach { tr -> tr.pontos.forEach { pontos += GeoPoint(it.first, it.second) } }
         itens.orEmpty().filter { it.lat != null && it.lon != null }
             .sortedBy { it.id == escolhido?.id }
             .forEach { item ->
@@ -334,6 +362,14 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
 
     fun minhaPosicao(): GeoPoint? = if (permitido) eu.myLocation else null
 
+    val escolherKml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) escopo.launch {
+            try { kmlLido = ImportarKml.lerArquivo(ctx, uri) }
+            catch (e: Kml.ErroKml) { toast(e.message ?: "Arquivo inválido.") }
+            catch (e: Exception) { toast("Não consegui ler o arquivo: ${e.message}") }
+        }
+    }
+
     val semLocal = itens.orEmpty().filter { it.lat == null }
 
     Scaffold(
@@ -364,8 +400,25 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                         Icon(if (fonte == "mapa") Icons.Outlined.Satellite else Icons.Outlined.Map,
                              if (fonte == "mapa") "Satélite" else "Mapa")
                     }
-                    IconButton(onClick = { enquadrado = false; recarregar++ }) {
-                        Icon(Icons.Outlined.Refresh, "Atualizar")
+                    Box {
+                        IconButton(onClick = { menuAberto = true }) { Icon(Icons.Outlined.MoreVert, "Mais") }
+                        DropdownMenu(expanded = menuAberto, onDismissRequest = { menuAberto = false }) {
+                            DropdownMenuItem(text = { Text("Atualizar") },
+                                             leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                                             onClick = { menuAberto = false; enquadrado = false; recarregar++ })
+                            DropdownMenuItem(text = { Text("Importar KML/KMZ") },
+                                             leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
+                                             onClick = { menuAberto = false; escolherKml.launch(arrayOf("*/*")) })
+                            DropdownMenuItem(text = { Text("Exportar KMZ") },
+                                             leadingIcon = { Icon(Icons.Outlined.Share, null) },
+                                             onClick = {
+                                                 menuAberto = false
+                                                 try {
+                                                     val n = ImportarKml.compartilhar(ctx, cidade, itens.orEmpty(), tracados)
+                                                     if (n == 0 && tracados.isEmpty()) toast("Nada com localização para exportar.")
+                                                 } catch (e: Exception) { toast("Não consegui gerar o KMZ: ${e.message}") }
+                                             })
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -528,6 +581,36 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             }
         }
     }
+
+    kmlLido?.let { (nomeArq, lido) ->
+        if (lido.pontos.isEmpty() && lido.linhas.isEmpty()) {
+            kmlLido = null
+            toast("Não há pontos nem linhas neste arquivo.")
+        } else DialogoImportarKml(nomeArq, lido, itens.orEmpty().map { it.titulo }.toSet(),
+                                  aoCancelar = { kmlLido = null }) { escolhas, comTr, pular ->
+            kmlLido = null
+            cancelarImport = false
+            importando = Triple(0, 1, "Preparando...")
+            escopo.launch {
+                val r = ImportarKml.importar(cidade, lido, escolhas, comTr, pular, itens.orEmpty().map { it.titulo }.toSet(),
+                                             tracados, { cancelarImport }) { f, t, txt -> importando = Triple(f, t, txt) }
+                importando = null
+                enquadrado = false; recarregar++
+                val partes = ArrayList<String>()
+                partes.add(quantos(r.criados, "item", "itens") + " no mapa")
+                if (comTr) partes.add(quantos(r.tracados, "traçado"))
+                if (r.pulados > 0) partes.add("${r.pulados} pulados (já existiam)")
+                if (r.parou.isNotEmpty()) partes.add(r.parou)
+                if (r.falhas.isNotEmpty()) partes.add("Não entraram:\n" + r.falhas.take(8).joinToString("\n"))
+                resultadoImport = partes.joinToString("\n")
+            }
+        }
+    }
+    importando?.let { (f, t, txt) -> DialogoProgresso(txt, f, t) { cancelarImport = true } }
+    if (resultadoImport.isNotEmpty()) AlertDialog(
+        onDismissRequest = { resultadoImport = "" },
+        title = { Text("Importado") }, text = { Text(resultadoImport) },
+        confirmButton = { TextButton(onClick = { resultadoImport = "" }) { Text("OK") } })
 
     editarObs?.let { item ->
         var campo by remember(item.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(item.observacao, androidx.compose.ui.text.TextRange(item.observacao.length))) }

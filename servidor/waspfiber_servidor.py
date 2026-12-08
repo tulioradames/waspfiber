@@ -74,7 +74,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.88"
+VERSAO_SERVIDOR = "B0.89"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -96,6 +96,8 @@ UFS = ("AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "
 MAX_IMAGEM = 15 * 1024 * 1024
 ASSINATURAS_IMAGEM = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
 TIPO_DA_IMAGEM = {"jpg": "image/jpeg", "png": "image/png"}
+MAX_TRACADOS = 5000                    # B0.89: tracados (linhas do KML) por cidade
+MAX_PONTOS_TRACADO = 20000
 MAX_OBSERVACAO = 4000                  # B0.88: letras da observacao do local
 ID_IMAGEM = re.compile(r"[0-9a-f]{64}\.(jpg|png)")
 
@@ -748,6 +750,89 @@ class Armazem:
             os.replace(p, os.path.join(lixeira, "%s-%s" % (cidade_id, time.strftime("%Y%m%d-%H%M%S"))))
         return {"ok": True}
 
+    # ---------------- tracados (B0.89) ----------------
+    # Linhas importadas de KML/KMZ (traçado de cabo, rota): ficam na cidade,
+    # aparecem no mapa (PC e celular) e voltam no exportar. Nao mexem nos diagramas.
+    def _p_tracados(self, empresa_id, cidade_id):
+        return os.path.join(self._p_cidade(empresa_id, cidade_id), "tracados.json")
+
+    @staticmethod
+    def _limpar_tracado(t, por, quando):
+        if not isinstance(t, dict):
+            raise ErroApi(400, "Traçado inválido.")
+        pontos = []
+        for p in t.get("pontos") or []:
+            try:
+                lat, lon = float(p[0]), float(p[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if -90 <= lat <= 90 and -180 <= lon <= 180:
+                pontos.append([round(lat, 7), round(lon, 7)])
+        if len(pontos) < 2:
+            raise ErroApi(400, "Traçado precisa de pelo menos 2 pontos.")
+        if len(pontos) > MAX_PONTOS_TRACADO:
+            raise ErroApi(413, "Traçado com pontos demais (máximo %d)." % MAX_PONTOS_TRACADO)
+        cor = str(t.get("cor") or "")
+        return {"id": "t-" + secrets.token_hex(6),
+                "nome": str(t.get("nome") or "").strip()[:120] or "Traçado",
+                "cor": cor.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", cor) else "",
+                "obs": str(t.get("obs") or "").replace("\r\n", "\n").strip()[:MAX_OBSERVACAO],
+                "pasta": str(t.get("pasta") or "").strip()[:120],
+                "pontos": pontos, "por": por, "quando": quando}
+
+    def tracados(self, empresa_id, cidade_id):
+        dados = _ler_json(self._p_tracados(empresa_id, cidade_id), {}) or {}
+        return [t for t in dados.get("tracados") or [] if isinstance(t, dict)]
+
+    def adicionar_tracados(self, empresa_id, cidade_id, lista, por):
+        if not isinstance(lista, list) or not lista:
+            raise ErroApi(400, "Nenhum traçado.")
+        quando = time.strftime("%Y-%m-%d %H:%M")
+        novos = [self._limpar_tracado(t, por, quando) for t in lista]
+        caminho = self._p_tracados(empresa_id, cidade_id)
+        with self.trava:
+            atuais = self.tracados(empresa_id, cidade_id)
+            if len(atuais) + len(novos) > MAX_TRACADOS:
+                raise ErroApi(413, "Traçados demais nesta cidade (máximo %d)." % MAX_TRACADOS)
+            todos = atuais + novos
+            _gravar_json(caminho, {"tracados": todos})
+        return {"tracados": todos, "adicionados": [t["id"] for t in novos]}
+
+    def alterar_tracado(self, empresa_id, cidade_id, tracado_id, dados, por):
+        caminho = self._p_tracados(empresa_id, cidade_id)
+        with self.trava:
+            todos = self.tracados(empresa_id, cidade_id)
+            t = next((t for t in todos if t.get("id") == tracado_id), None)
+            if t is None:
+                raise ErroApi(404, "Traçado não encontrado.")
+            if "nome" in dados:
+                t["nome"] = str(dados.get("nome") or "").strip()[:120] or t["nome"]
+            if "cor" in dados:
+                cor = str(dados.get("cor") or "")
+                t["cor"] = cor.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", cor) else ""
+            if "obs" in dados:
+                t["obs"] = str(dados.get("obs") or "").replace("\r\n", "\n").strip()[:MAX_OBSERVACAO]
+            t.update(por=por, quando=time.strftime("%Y-%m-%d %H:%M"))
+            _gravar_json(caminho, {"tracados": todos})
+        return {"tracados": todos}
+
+    def remover_tracados(self, empresa_id, cidade_id, ids, por):
+        """Nao some: vai pra tracados-lixeira.json da cidade."""
+        ids = set(ids or [])
+        caminho = self._p_tracados(empresa_id, cidade_id)
+        lixo = os.path.join(os.path.dirname(caminho), "tracados-lixeira.json")
+        with self.trava:
+            todos = self.tracados(empresa_id, cidade_id)
+            sai = [dict(t, removido_por=por, removido_em=time.strftime("%Y-%m-%d %H:%M"))
+                   for t in todos if t.get("id") in ids]
+            if not sai:
+                raise ErroApi(404, "Traçado não encontrado.")
+            velhos = (_ler_json(lixo, {}) or {}).get("tracados") or []
+            _gravar_json(lixo, {"tracados": (velhos + sai)[-MAX_TRACADOS:]})
+            todos = [t for t in todos if t.get("id") not in ids]
+            _gravar_json(caminho, {"tracados": todos})
+        return {"tracados": todos}
+
     # ---------------- diagramas ----------------
     def _p_diagrama(self, empresa_id, cidade_id, diagrama_id):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", diagrama_id or ""):
@@ -1272,6 +1357,20 @@ class Manipulador(BaseHTTPRequestHandler):
                 d = self._corpo()
                 return self._responder(200, a.renomear_diagrama(emp, rota[1], rota[3],
                                                                 d.get("nome"), por))
+            # B0.89: tracados da cidade (linhas do KML/KMZ)
+            if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "tracados":
+                if metodo == "GET":
+                    return self._responder(200, {"tracados": a.tracados(emp, rota[1])})
+                if metodo == "POST":
+                    return self._responder(200, a.adicionar_tracados(emp, rota[1],
+                                                                     self._corpo().get("tracados"), por))
+            if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "tracados" and metodo == "PUT":
+                return self._responder(200, a.alterar_tracado(emp, rota[1], rota[3], self._corpo(), por))
+            if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "tracados" \
+                    and rota[3] == "remover" and metodo == "POST":
+                if not admin:
+                    raise ErroApi(403, "So os gestores da empresa excluem traçados.")
+                return self._responder(200, a.remover_tracados(emp, rota[1], self._corpo().get("ids"), por))
             # B0.88: observacao do local (PUT {"texto": "..."})
             if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and rota[4] == "observacao" and metodo == "PUT":

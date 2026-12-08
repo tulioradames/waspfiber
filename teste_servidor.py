@@ -538,6 +538,29 @@ checar([t for t in tipos6 if t] == ["CTO", "RESERVA", "FALHA"], "reserva tecnica
 c6.excluir_diagrama(cid6["id"], d6["id"])
 lixo = os.listdir(os.path.join(a6._p_cidade("img", cid6["id"]), "lixeira"))
 checar(any(n.endswith(".imagens.json") for n in lixo), "excluir o local leva as fotos junto pra lixeira", lixo)
+print("== B0.89: tracados da cidade (KML/KMZ) ==")
+checar(c6.tracados(cid6["id"]) == [], "cidade nova sem tracados")
+r = c6.adicionar_tracados(cid6["id"], [
+    {"nome": "Cabo 36FO Rua A", "cor": "#FF0000", "pontos": [[-7.1, -35.9], [-7.11, -35.91], [-7.12, -35.9]],
+     "obs": "aereo", "pasta": "Backbone"},
+    {"nome": "", "pontos": [[-7.2, -35.8], [-7.21, -35.81], ["x", 1], [200, 0]]}])
+tr = c6.tracados(cid6["id"])
+checar(len(tr) == 2 and tr[0]["cor"] == "#ff0000" and tr[0]["por"] == "Chefe" and len(r["adicionados"]) == 2,
+       "adiciona tracados (cor, quem)", [t["nome"] for t in tr])
+checar(tr[1]["nome"] == "Traçado" and len(tr[1]["pontos"]) == 2, "pontos invalidos ficam de fora; nome padrao")
+e = erro_de(lambda: c6.adicionar_tracados(cid6["id"], [{"nome": "x", "pontos": [[-7, -35]]}]))
+checar(e and e.status == 400, "tracado com 1 ponto e recusado")
+tr = c6.alterar_tracado(cid6["id"], tr[1]["id"], nome="Rota B", cor="#00aa00")
+checar(tr[1]["nome"] == "Rota B" and tr[1]["cor"] == "#00aa00", "renomeia e troca a cor")
+a6.definir_usuario("img", "tec", "Tecnico", "senha-tec-123456", "tecnico")
+_ana6 = nuvem.Conexao.entrar(url6, "img", "tec", "senha-tec-123456")
+e = erro_de(lambda: _ana6.remover_tracados(cid6["id"], [tr[0]["id"]]))
+checar(e and e.status == 403 and len(_ana6.tracados(cid6["id"])) == 2,
+       "tecnico ve os tracados mas nao exclui")
+tr = c6.remover_tracados(cid6["id"], [tr[0]["id"]])
+lixo_t = ws._ler_json(os.path.join(a6._p_cidade("img", cid6["id"]), "tracados-lixeira.json"), {})
+checar(len(tr) == 1 and len(lixo_t["tracados"]) == 1 and lixo_t["tracados"][0]["removido_por"] == "Chefe",
+       "excluir leva o tracado pra lixeira da cidade")
 srv6.shutdown()
 
 print("== B0.84: site de download e atualizacao automatica ==")

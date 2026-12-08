@@ -305,6 +305,19 @@ class Conexao:
     def diagramas(self, cidade_id):
         return self.pedir("GET", "/api/cidades/%s/diagramas" % cidade_id)["diagramas"]
 
+    # ---- B0.89: tracados da cidade (linhas importadas de KML/KMZ) ----
+    def tracados(self, cidade_id):
+        return self.pedir("GET", "/api/cidades/%s/tracados" % cidade_id)["tracados"]
+
+    def adicionar_tracados(self, cidade_id, lista):
+        return self.pedir("POST", "/api/cidades/%s/tracados" % cidade_id, {"tracados": lista})
+
+    def alterar_tracado(self, cidade_id, tracado_id, **campos):
+        return self.pedir("PUT", "/api/cidades/%s/tracados/%s" % (cidade_id, tracado_id), campos)["tracados"]
+
+    def remover_tracados(self, cidade_id, ids):
+        return self.pedir("POST", "/api/cidades/%s/tracados/remover" % cidade_id, {"ids": list(ids)})["tracados"]
+
     def criar_diagrama(self, cidade_id, nome, conteudo):
         return self.pedir("POST", "/api/cidades/%s/diagramas" % cidade_id,
                           {"nome": nome, "conteudo": conteudo})

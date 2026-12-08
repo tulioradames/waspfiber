@@ -30,9 +30,10 @@ import waspfiber_ui as nix_ui   # icones, botoes, menus e cartoes da interface
 import waspfiber_mapa as mapa   # localizacao do diagrama (B0.34)
 import waspfiber_nuvem as nuvem   # servidor: login, cidades e diagramas (B0.39)
 import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
+import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.88"
+VERSAO = "B0.89"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -5181,6 +5182,200 @@ class DialogImagens(tk.Toplevel):
         em_segundo_plano(self, lambda: conexao.remover_imagem_local(cid, did, info["id"]), pronto)
 
 
+def distancia_texto(pontos):
+    metros = distancia_rota(pontos)
+    return ("%.2f km" % (metros / 1000)) if metros >= 1000 else "%.0f m" % metros
+
+
+class JanelaProgresso(tk.Toplevel):
+    """Barra de progresso com Cancelar (importar KML: um pedido por item)."""
+
+    def __init__(self, pai, titulo, total):
+        super().__init__(pai)
+        self.title(titulo)
+        self.transient(pai)
+        self.resizable(False, False)
+        self.configure(bg=TEMA["ui_fundo"])
+        nix_ui.barra_de_titulo_escura(self)
+        self.total, self.cancelado = max(1, total), False
+        quadro = ttk.Frame(self, padding=18)
+        quadro.pack(fill="both", expand=True)
+        self.rotulo = ttk.Label(quadro, text="Preparando...", width=52)
+        self.rotulo.pack(anchor="w")
+        self.barra = ttk.Progressbar(quadro, maximum=self.total, length=ppx(380))
+        self.barra.pack(fill="x", pady=(8, 10))
+        ttk.Button(quadro, text="Cancelar", command=self._cancelar).pack(anchor="e")
+        self.protocol("WM_DELETE_WINDOW", self._cancelar)
+        self.update()
+
+    def _cancelar(self):
+        self.cancelado = True
+
+    def passo(self, feitos, texto):
+        self.barra["value"] = feitos
+        self.rotulo.configure(text="%d de %d  ·  %s" % (feitos + 1, self.total, texto[:60]))
+        self.update()
+
+    def fechar(self):
+        self.destroy()
+
+
+class DialogImportarKml(DialogoBase):
+    """B0.89: o que entra do KML/KMZ. Cada pasta do arquivo vira um tipo
+    (ou 'pelo nome'); as linhas viram tracados da cidade."""
+    OPCOES = [("AUTO", "Pelo nome (POP, CEO, CTO...)")] + \
+        [(k, r) for k, r in mapa.TIPOS_LOCAL] + [("", "Não importar")]
+
+    def __init__(self, parent, nome_arquivo, dados, usados):
+        self.nome_arquivo, self.dados, self.usados = nome_arquivo, dados, usados
+        self.grupos = kml.grupos(dados["pontos"])
+        self.escolhas = {}
+        for pasta, pontos, sugerido in self.grupos:
+            tipos = {p["tipo"] for p in pontos if p["tipo"]}
+            self.escolhas[pasta] = "AUTO" if len(tipos) > 1 else sugerido
+        self.resultado = None
+        super().__init__(parent, "Importar KML/KMZ")
+
+    def _rotulo(self, valor):
+        return dict(self.OPCOES)[valor]
+
+    def body(self, master):
+        d = self.dados
+        resumo = "%s: %s e %s" % (self.nome_arquivo, quantos(len(d["pontos"]), "ponto"),
+                                  quantos(len(d["linhas"]), "linha"))
+        if d["poligonos"]:
+            resumo += " (%s fora: o WaspFiber não usa áreas)" % quantos(d["poligonos"], "área")
+        ttk.Label(master, text=resumo, font=("TkDefaultFont", 10, "bold")).pack(anchor="w")
+        self.tabela = None
+        if self.grupos:
+            ttk.Label(master, text="Cada pasta do arquivo entra como:", style="Fraco.TLabel").pack(
+                anchor="w", pady=(10, 4))
+            quadro = ttk.Frame(master)
+            quadro.pack(fill="both", expand=True)
+            self.tabela = ttk.Treeview(quadro, columns=("pasta", "qtd", "tipo"), show="headings",
+                                       height=min(10, max(3, len(self.grupos))), selectmode="extended")
+            for col, txt, larg in (("pasta", "Pasta", 260), ("qtd", "Pontos", 120), ("tipo", "Entra como", 200)):
+                self.tabela.heading(col, text=txt)
+                self.tabela.column(col, width=ppx(larg), anchor="w" if col != "qtd" else "e")
+            for k, (pasta, pontos, _s) in enumerate(self.grupos):
+                novos = len([p for p in pontos if (p["nome"] or "").strip().lower() not in self.usados])
+                qtd = str(len(pontos)) if novos == len(pontos) else "%d (%d já existe%s)" % (len(pontos), len(pontos) - novos, "m" if len(pontos) - novos > 1 else "")
+                self.tabela.insert("", "end", iid=str(k),
+                                   values=(pasta or "(sem pasta)", qtd, self._rotulo(self.escolhas[pasta])))
+            self.tabela.pack(side="left", fill="both", expand=True)
+            rolagem = ttk.Scrollbar(quadro, orient="vertical", command=self.tabela.yview)
+            rolagem.pack(side="right", fill="y")
+            self.tabela.configure(yscrollcommand=rolagem.set)
+            linha = ttk.Frame(master)
+            linha.pack(fill="x", pady=(8, 0))
+            ttk.Label(linha, text="Escolhidas entram como:").pack(side="left")
+            self.var_tipo = tk.StringVar()
+            self.combo = ttk.Combobox(linha, textvariable=self.var_tipo, state="readonly", width=30,
+                                      values=[r for _, r in self.OPCOES])
+            self.combo.pack(side="left", padx=(8, 0))
+            self.combo.bind("<<ComboboxSelected>>", self._aplicar_tipo)
+            self.tabela.bind("<<TreeviewSelect>>", self._mostrar_tipo)
+            self.tabela.selection_set("0")
+        self.var_tracados = tk.BooleanVar(value=bool(d["linhas"]))
+        if d["linhas"]:
+            ttk.Checkbutton(master, variable=self.var_tracados,
+                            text="Importar as %s como traçados (aparecem no mapa)"
+                                 % quantos(len(d["linhas"]), "linha")).pack(anchor="w", pady=(10, 0))
+        self.var_pular = tk.BooleanVar(value=True)
+        if self.grupos:
+            ttk.Checkbutton(master, variable=self.var_pular,
+                            text="Pular pontos com nome que já existe nesta cidade").pack(anchor="w", pady=(4, 0))
+        ttk.Label(master, text="A descrição de cada ponto vira a observação do item. "
+                               "Nada é apagado nem alterado no que já existe.",
+                  style="Fraco.TLabel", wraplength=ppx(560), justify="left").pack(anchor="w", pady=(10, 0))
+        return self.tabela
+
+    def _selecionadas(self):
+        return [self.grupos[int(i)][0] for i in self.tabela.selection()] if self.tabela else []
+
+    def _mostrar_tipo(self, _e=None):
+        sel = self._selecionadas()
+        valores = {self.escolhas[p] for p in sel}
+        self.var_tipo.set(self._rotulo(valores.pop()) if len(valores) == 1 else "")
+
+    def _aplicar_tipo(self, _e=None):
+        valor = {r: k for k, r in self.OPCOES}.get(self.var_tipo.get())
+        if valor is None:
+            return
+        for iid in self.tabela.selection():
+            pasta = self.grupos[int(iid)][0]
+            self.escolhas[pasta] = valor
+            self.tabela.set(iid, "tipo", self._rotulo(valor))
+
+    def validate(self):
+        if not any(self.escolhas.values()) and not self.var_tracados.get():
+            messagebox.showwarning("Importar KML/KMZ", "Nada escolhido para importar.", parent=self)
+            return False
+        return True
+
+    def apply(self):
+        self.resultado = {"grupos": dict(self.escolhas), "tracados": bool(self.var_tracados.get()),
+                          "pular": bool(self.var_pular.get())}
+
+
+class DialogTracados(DialogoBase):
+    """B0.89: os tracados da cidade - ver no mapa, renomear, excluir."""
+
+    def __init__(self, parent, tela):
+        self.tela = tela
+        super().__init__(parent, "Traçados - %s" % tela.cidade["titulo"])
+
+    def body(self, master):
+        t = TEMA
+        ttk.Label(master, text="Linhas importadas de KML/KMZ. Clique numa linha no mapa para ver o nome.",
+                  style="Fraco.TLabel").pack(anchor="w", pady=(0, 6))
+        self.lista = tk.Listbox(master, width=64, height=14, selectmode="extended",
+                                bg=t["ui_campo"], fg=t["ui_texto"], highlightthickness=0,
+                                selectbackground=t["ui_acento"], selectforeground=t["ui_acento_texto"],
+                                activestyle="none", borderwidth=0)
+        self.lista.pack(fill="both", expand=True)
+        botoes = ttk.Frame(master)
+        botoes.pack(fill="x", pady=(8, 0))
+        ttk.Button(botoes, text="Ver no mapa", command=self._ver).pack(side="left")
+        ttk.Button(botoes, text="Renomear", command=self._renomear).pack(side="left", padx=(6, 0))
+        if self.tela._admin():
+            ttk.Button(botoes, text="Excluir", command=self._excluir).pack(side="left", padx=(6, 0))
+        self._encher()
+        return self.lista
+
+    def _encher(self):
+        self.lista.delete(0, "end")
+        for tr in self.tela.tracados:
+            self.lista.insert("end", "%s   ·   %s%s" % (tr["nome"], distancia_texto(tr["pontos"]),
+                                                       ("   ·   " + tr["pasta"]) if tr.get("pasta") else ""))
+
+    def _escolhidos(self):
+        return [self.tela.tracados[i] for i in self.lista.curselection()]
+
+    def _ver(self):
+        sel = self._escolhidos()
+        if sel:
+            pts = [p for tr in sel for p in tr["pontos"]]
+            lats, lons = [p[0] for p in pts], [p[1] for p in pts]
+            self.tela.mapa_cidade.mostrar_area([min(lats), min(lons), max(lats), max(lons)])
+
+    def _renomear(self):
+        sel = self._escolhidos()
+        if len(sel) == 1 and self.tela.renomear_tracado(sel[0]):
+            self._encher()
+
+    def _excluir(self):
+        if self.tela.excluir_tracados(self._escolhidos()):
+            self._encher()
+
+    def buttonbox(self):
+        self._folga_do_corpo()
+        caixa = ttk.Frame(self, padding=(16, 4, 12, 12))
+        ttk.Button(caixa, text="Fechar", width=12, command=self.cancel).pack(side="right", padx=4)
+        self.bind("<Escape>", self.cancel)
+        caixa.pack(fill="x")
+
+
 def caixa_de_texto(pai, altura=6, largura=48):
     """Texto de varias linhas no tema (Enter pula linha, nao fecha o dialogo)."""
     t = TEMA
@@ -6328,9 +6523,16 @@ class TelaInicio(tk.Frame):
         self.bt_abrir = BotaoIcone(self.barra_diagramas, t, "folder-open", texto="Abrir",
                                    variante="normal", comando=self.abrir_escolhido)
         self.bt_abrir.pack(side="left", padx=(6, 0))
-        BotaoIcone(self.barra_diagramas, t, "download", texto="Importar arquivo",
-                   dica="Envia um .wasp.json deste computador pra esta cidade no servidor",
+        BotaoIcone(self.barra_diagramas, t, "download", texto="Importar",
+                   dica="KML / KMZ (Google Earth, My Maps) ou um diagrama .wasp.json",
                    comando=self.importar).pack(side="left", padx=(6, 0))
+        BotaoIcone(self.barra_diagramas, t, "upload", texto="Exportar KMZ",
+                   dica="Gera um KMZ com os itens e os traçados (abre no Google Earth / My Maps)",
+                   comando=self.exportar_kml).pack(side="left", padx=(6, 0))
+        self.bt_tracados = BotaoIcone(self.barra_diagramas, t, "spline", texto="Traçados",
+                                      dica="Linhas importadas do KML/KMZ (traçado de cabo, rota)",
+                                      comando=self.abrir_tracados)
+        self.tracados = []
         self.bt_fonte_mapa = BotaoIcone(self.barra_diagramas, t, "map", texto="Mapa escuro",
                                         dica="Trocar entre mapa de ruas, mapa escuro e satélite",
                                         comando=self._trocar_fonte_mapa)
@@ -6634,9 +6836,23 @@ class TelaInicio(tk.Frame):
         if not ok:
             return
         self.itens = itens
+        self.tracados = self._buscar_tracados()
         self._montar_resumo(itens)
         self._remontar_lista(itens)
         self._atualizar_mapa(itens)
+
+    def _buscar_tracados(self):
+        """B0.89: linhas da cidade (servidor antigo: nenhuma)."""
+        try:
+            tracados = self.conexao.tracados(self.cidade["id"])
+        except nuvem.ErroServidor:
+            tracados = []
+        if tracados:
+            self.bt_tracados.configure(text="Traçados (%d)" % len(tracados))
+            self.bt_tracados.pack(side="left", padx=(6, 0))
+        else:
+            self.bt_tracados.pack_forget()
+        return tracados
 
     def _remontar_lista(self, itens):
         t = TEMA
@@ -6650,11 +6866,13 @@ class TelaInicio(tk.Frame):
                          "neste backbone" if categoria_de(self.cidade) == "backbone" else "nesta cidade"),
                      bg=t["ui_painel"],
                      fg=t["ui_texto"], font=(self.app.fonte_titulo, 11)).pack(pady=(26, 4))
-            tk.Label(caixa, text="Crie o primeiro: o POP, uma CEO ou uma CTO.",
-                     bg=t["ui_painel"], fg=t["ui_texto_fraco"],
+            tk.Label(caixa, text="Adicione o POP, uma CEO ou uma CTO,\nou importe um KML/KMZ do Google Earth.",
+                     bg=t["ui_painel"], fg=t["ui_texto_fraco"], justify="center",
                      font=(self.app.fonte_ui, 9)).pack(pady=(0, 14))
-            nix_ui.BotaoIcone(caixa, t, "plus", texto="Novo diagrama", variante="acento",
-                              comando=self.novo_diagrama).pack(pady=(0, 26))
+            nix_ui.BotaoIcone(caixa, t, "plus", texto="Adicionar ao mapa", variante="acento",
+                              comando=self.novo_diagrama).pack(pady=(0, 6))
+            nix_ui.BotaoIcone(caixa, t, "download", texto="Importar KML / KMZ",
+                              comando=self.importar).pack(pady=(0, 26))
         for item in itens:
             partes = []
             if item["erro"]:
@@ -6807,6 +7025,8 @@ class TelaInicio(tk.Frame):
 
     # ---------------- mapa da cidade (B0.44) ----------------
     def _escolheu_cabo(self, lid, x, y):
+        if lid.startswith("tr|"):
+            return self._escolheu_tracado(lid[3:], x, y)
         info = getattr(self, "_cabos_mapa", {}).get(lid)
         if not info:
             return
@@ -6828,6 +7048,10 @@ class TelaInicio(tk.Frame):
         self.mapa_cidade.definir_marcadores(marcadores)
         # B0.48: os cabos entre locais (cada um uma vez)
         self._cabos_mapa, feitos, linhas = {}, set(), []
+        # B0.89: tracados do KML (por baixo dos cabos entre locais)
+        for tr in getattr(self, "tracados", None) or []:
+            linhas.append({"id": "tr|" + tr["id"], "pontos": [tuple(p) for p in tr["pontos"]],
+                           "largura": 3, "cor": tr.get("cor") or kml.COR_TRACADO})
         titulos = {i["id"]: i["titulo"] for i in itens}
         for i in itens:
             for c in i.get("cabos") or []:
@@ -7117,8 +7341,183 @@ class TelaInicio(tk.Frame):
             self.app.novo_diagrama(self.cidade)
 
     def importar(self):
-        if self.cidade:
-            self.app.importar_diagrama(self.cidade)
+        if not self.cidade:
+            return
+        caminho = filedialog.askopenfilename(
+            title="Importar para %s" % self.cidade["titulo"],
+            filetypes=[("Google Earth / My Maps e diagramas", "*.kmz *.kml *%s *.json" % EXTENSAO),
+                       ("Google Earth / My Maps (*.kmz, *.kml)", "*.kmz *.kml"),
+                       ("Diagrama WaspFiber (*%s)" % EXTENSAO, "*%s" % EXTENSAO),
+                       ("Todos (*.*)", "*.*")])
+        if not caminho:
+            return
+        if caminho.lower().endswith((".kml", ".kmz")):
+            self.importar_kml(caminho)
+        else:
+            self.app.importar_diagrama(self.cidade, caminho)
+
+    # ---------------- KML / KMZ (B0.89) ----------------
+    def importar_kml(self, caminho):
+        try:
+            dados = kml.ler(caminho)
+        except (kml.ErroKml, OSError) as erro:
+            messagebox.showerror("Importar KML/KMZ", "%s\n\n%s" % (os.path.basename(caminho), erro))
+            return None
+        if not dados["pontos"] and not dados["linhas"]:
+            messagebox.showinfo("Importar KML/KMZ", "Não há pontos nem linhas neste arquivo%s." % (
+                " (só %d áreas, que o WaspFiber não usa)" % dados["poligonos"] if dados["poligonos"] else ""))
+            return None
+        usados = {(i.get("titulo") or "").strip().lower() for i in self.itens}
+        dialogo = DialogImportarKml(self.app, os.path.basename(caminho), dados, usados)
+        escolha = dialogo.resultado
+        if not escolha:
+            return None
+        cid, titulo_cidade = self.cidade["id"], self.cidade["titulo"]
+        fila, pulados = [], 0
+        for pasta, pontos, _sug in kml.grupos(dados["pontos"]):
+            tipo_g = escolha["grupos"].get(pasta)
+            if not tipo_g:
+                continue
+            for p in pontos:
+                tipo = (p["tipo"] or "CTO") if tipo_g == "AUTO" else tipo_g
+                nome = (p["nome"] or "").strip()[:80]
+                if nome and escolha["pular"] and nome.lower() in usados:
+                    pulados += 1
+                    continue
+                if not nome:
+                    nome = nome_local_sugerido(tipo, usados)
+                usados.add(nome.lower())
+                fila.append((tipo, nome, p))
+        tracados = [{"nome": l["nome"], "pontos": l["pontos"], "cor": l["cor"], "obs": l["desc"],
+                     "pasta": l["pasta"]} for l in dados["linhas"]] if escolha["tracados"] else []
+        if escolha["pular"]:
+            # o mesmo traçado (nome e pontos) importado de novo nao duplica
+            def chave(t):
+                return (t["nome"], len(t["pontos"]), tuple(round(x, 6) for x in t["pontos"][0]),
+                        tuple(round(x, 6) for x in t["pontos"][-1]))
+            ja = {chave(t) for t in self.tracados}
+            antes = len(tracados)
+            tracados = [t for t in tracados if chave(t) not in ja]
+            pulados += antes - len(tracados)
+        progresso = JanelaProgresso(self.app, "Importando %s" % os.path.basename(caminho),
+                                    len(fila) + (1 if tracados else 0))
+        criados, falhas, parou = 0, [], ""
+        for k, (tipo, nome, p) in enumerate(fila):
+            if progresso.cancelado:
+                parou = "Cancelado no meio: o que já foi criado ficou."
+                break
+            progresso.passo(k, "%s  ·  %s" % (mapa.ROTULO_TIPO_LOCAL.get(tipo, tipo), nome))
+            rede = Rede()
+            rede.definir_local({"tipo": tipo, "nome": nome, "cidade": titulo_cidade, "lat": p["lat"],
+                                "lon": p["lon"], "endereco": p.get("endereco") or "",
+                                "obs": (p.get("desc") or "")[:4000]})
+            try:
+                self.conexao.criar_diagrama(cid, nome, rede.to_dict())
+                criados += 1
+            except nuvem.ErroServidor as erro:
+                if erro.sem_conexao or erro.status == 401:
+                    parou = str(erro)
+                    break
+                falhas.append("%s: %s" % (nome, erro))
+        n_tr = 0
+        if tracados and not parou:
+            progresso.passo(len(fila), "Traçados (%d)" % len(tracados))
+            try:
+                for i in range(0, len(tracados), 200):
+                    r = self.conexao.adicionar_tracados(cid, tracados[i:i + 200])
+                    n_tr += len(r.get("adicionados") or [])
+            except nuvem.ErroServidor as erro:
+                falhas.append("Traçados: %s" % erro)
+        progresso.fechar()
+        self.listar_diagramas()
+        self.mapa_cidade.enquadrar()
+        partes = ["%s criados no mapa" % quantos(criados, "item", "itens")]
+        if tracados:
+            partes.append(quantos(n_tr, "traçado"))
+        if pulados:
+            partes.append("%d pulados (nome que já existia)" % pulados)
+        texto = "\n".join(partes)
+        if parou:
+            texto += "\n\nParou: %s" % parou
+        if falhas:
+            texto += "\n\nNão entraram (%d):\n%s" % (len(falhas), "\n".join(falhas[:12]))
+        (messagebox.showwarning if (falhas or parou) else messagebox.showinfo)("Importar KML/KMZ", texto)
+        return {"criados": criados, "tracados": n_tr, "pulados": pulados, "falhas": falhas}
+
+    def exportar_kml(self, caminho=None):
+        if not self.cidade:
+            return None
+        if caminho is None:
+            sugestao = re.sub(r'[\\/:*?"<>|]+', "-", self.cidade["titulo"]).strip() or "WaspFiber"
+            caminho = filedialog.asksaveasfilename(
+                title="Exportar %s" % self.cidade["titulo"], initialfile=sugestao + ".kmz",
+                defaultextension=".kmz",
+                filetypes=[("Google Earth (*.kmz)", "*.kmz"), ("KML (*.kml)", "*.kml")])
+            if not caminho:
+                return None
+        itens = [{"tipo": i.get("tipo"), "nome": i.get("titulo"), "lat": i.get("lat"), "lon": i.get("lon"),
+                  "obs": i.get("observacao") or "", "endereco": i.get("endereco") or ""}
+                 for i in self.itens]
+        com_local = [i for i in itens if i["lat"] is not None and i["lon"] is not None]
+        try:
+            kml.escrever(caminho, self.cidade["titulo"], com_local, self.tracados)
+        except OSError as erro:
+            messagebox.showerror("Exportar KMZ", "%s\n\n%s" % (caminho, erro))
+            return None
+        texto = "%s e %s em\n%s" % (quantos(len(com_local), "item", "itens"),
+                                     quantos(len(self.tracados), "traçado"), caminho)
+        if len(com_local) < len(itens):
+            texto += "\n\n%d sem localização no mapa ficaram de fora." % (len(itens) - len(com_local))
+        messagebox.showinfo("Exportar KMZ", texto + "\n\nAbre no Google Earth, no My Maps e no geoGRID.")
+        return caminho
+
+    def abrir_tracados(self):
+        if self.cidade and self.tracados:
+            DialogTracados(self.app, self)
+
+    def _escolheu_tracado(self, tid, x, y):
+        tr = next((t for t in self.tracados if t["id"] == tid), None)
+        if tr is None:
+            return
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="%s  -  %s" % (tr["nome"], distancia_texto(tr["pontos"])), state="disabled")
+        if tr.get("pasta"):
+            menu.add_command(label=tr["pasta"], state="disabled")
+        if tr.get("obs"):
+            menu.add_command(label=tr["obs"].splitlines()[0][:70], state="disabled")
+        menu.add_separator()
+        menu.add_command(label="Renomear...", command=lambda: self.renomear_tracado(tr))
+        if self._admin():
+            menu.add_command(label="Excluir traçado", command=lambda: self.excluir_tracados([tr]))
+        menu.add_command(label="Todos os traçados...", command=self.abrir_tracados)
+        menu.tk_popup(x, y)
+
+    def renomear_tracado(self, tr):
+        nome = perguntar_texto("Renomear traçado", "Nome do traçado:", self.app, tr["nome"])
+        if not nome or nome.strip() == tr["nome"]:
+            return False
+        ok, lista = self._chamar(lambda: self.conexao.alterar_tracado(self.cidade["id"], tr["id"],
+                                                                      nome=nome.strip()), "Renomear traçado")
+        if ok:
+            self.tracados = lista
+            self._atualizar_mapa(self.itens)
+        return ok
+
+    def excluir_tracados(self, lista):
+        if not lista or not self._admin():
+            return False
+        texto = ("Excluir o traçado \"%s\"?" % lista[0]["nome"]) if len(lista) == 1 else \
+            "Excluir %d traçados?" % len(lista)
+        if not messagebox.askyesno("Excluir traçado", texto + "\n\n(fica na lixeira do servidor)"):
+            return False
+        ok, novos = self._chamar(lambda: self.conexao.remover_tracados(self.cidade["id"],
+                                                                       [t["id"] for t in lista]),
+                                 "Excluir traçado")
+        if ok:
+            self.tracados = novos
+            self._buscar_tracados()
+            self._atualizar_mapa(self.itens)
+        return ok
 
 
 def reabrir_programa():
@@ -8978,9 +9377,9 @@ class App(tk.Tk):
             self.after(150, self.acao_local)
         return criado["id"]
 
-    def importar_diagrama(self, cidade):
+    def importar_diagrama(self, cidade, caminho=None):
         """Manda um .wasp.json deste computador pra cidade (no servidor)."""
-        caminho = filedialog.askopenfilename(
+        caminho = caminho or filedialog.askopenfilename(
             title="Importar diagrama para %s" % cidade["titulo"],
             filetypes=[("Rede WaspFiber (*%s)" % EXTENSAO, "*%s" % EXTENSAO),
                        ("Rede da versão Nix (*%s)" % EXTENSAO_NIX, "*%s" % EXTENSAO_NIX),

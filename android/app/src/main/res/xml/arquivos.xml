@@ -4,4 +4,6 @@
     <cache-path name="atualizacao" path="atualizacao/" />
     <!-- M0.35: foto tirada pela camera (fica so ate ser reduzida e guardada) -->
     <cache-path name="fotos" path="fotos/" />
+    <!-- M0.38: KMZ exportado (compartilhar) -->
+    <cache-path name="exportar" path="exportar/" />
 </paths>

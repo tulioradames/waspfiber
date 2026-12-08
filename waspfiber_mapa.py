@@ -833,16 +833,17 @@ class MapaWidget(tk.Canvas):
         self.centralizar((sul + norte) / 2.0, (oeste + leste) / 2.0, z)
 
     def enquadrar(self, margem=90):
-        """Zoom e centro pra caber todos os equipamentos na tela."""
-        if not self.marcadores:
+        """Zoom e centro pra caber todos os equipamentos (e os tracados) na tela."""
+        pontos = [(m["lat"], m["lon"]) for m in self.marcadores]
+        pontos += [tuple(p) for l in self.linhas for p in l["pontos"]]     # B0.89
+        if not pontos:
             return False
         w, h = self._tamanho()
-        if len(self.marcadores) == 1:
-            m = self.marcadores[0]
-            self.centralizar(m["lat"], m["lon"], min(17, self.zoom_max()))
+        if len(pontos) == 1:
+            self.centralizar(pontos[0][0], pontos[0][1], min(17, self.zoom_max()))
             return True
-        lats = [m["lat"] for m in self.marcadores]
-        lons = [m["lon"] for m in self.marcadores]
+        lats = [p[0] for p in pontos]
+        lons = [p[1] for p in pontos]
         for z in range(min(17, self.zoom_max()), ZOOM_MIN - 1, -1):
             x1, y1 = latlon_para_pixel(max(lats), min(lons), z)
             x2, y2 = latlon_para_pixel(min(lats), max(lons), z)

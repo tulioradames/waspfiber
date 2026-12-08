@@ -964,6 +964,100 @@ app.conexao.excluir_diagrama(tela.cidade["id"], _did_r)
 tela.listar_diagramas()
 app.update()
 
+print("== importar e exportar KML/KMZ (B0.89) ==")
+import zipfile as _zip
+_KML = """<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Projeto Santos</name>
+<Style id="linha-azul"><LineStyle><color>ffff0000</color><width>3</width></LineStyle></Style>
+<StyleMap id="mapa-azul"><Pair><key>normal</key><styleUrl>#linha-azul</styleUrl></Pair></StyleMap>
+<Folder><name>Caixas</name>
+ <Placemark><name>CTO-101</name><description><![CDATA[Poste 33<br>Rua &amp; Praia]]></description>
+  <Point><coordinates>-46.3301,-23.9601,0</coordinates></Point></Placemark>
+ <Placemark><name>CEO 07 emenda</name><Point><coordinates>-46.3311,-23.9611</coordinates></Point></Placemark>
+ <Placemark><name>POP Centro</name><Point><coordinates>-46.3321,-23.9621</coordinates></Point></Placemark>
+</Folder>
+<Folder><name>Ocorrencias</name>
+ <Placemark><name>Rompimento Av. Ana Costa</name><Point><coordinates>-46.3331,-23.9631</coordinates></Point></Placemark>
+</Folder>
+<Folder><name>Rede</name>
+ <Placemark><name>Cabo 48FO</name><styleUrl>#mapa-azul</styleUrl><MultiGeometry>
+  <LineString><coordinates>-46.3301,-23.9601,0 -46.3311,-23.9611,0 -46.3321,-23.9621,0</coordinates></LineString>
+  <LineString><coordinates>-46.34,-23.97 -46.341,-23.971</coordinates></LineString></MultiGeometry></Placemark>
+ <Placemark><name>Bairro</name><Polygon><outerBoundaryIs><LinearRing><coordinates>-46.3,-23.9 -46.31,-23.9 -46.31,-23.91 -46.3,-23.9</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+</Folder></Document></kml>"""
+_pasta_k = tempfile.mkdtemp(prefix="wf_kml_")
+_arq_kmz = os.path.join(_pasta_k, "projeto.kmz")
+with _zip.ZipFile(_arq_kmz, "w") as _z:
+    _z.writestr("doc.kml", _KML)
+_lido = fttx.kml.ler(_arq_kmz)
+checar(len(_lido["pontos"]) == 4 and len(_lido["linhas"]) == 2 and _lido["poligonos"] == 1,
+       "le KMZ: pontos, linhas (MultiGeometry) e areas ficam de fora",
+       (len(_lido["pontos"]), len(_lido["linhas"]), _lido["poligonos"]))
+checar([p["tipo"] for p in _lido["pontos"]] == ["CTO", "CEO", "POP", "FALHA"],
+       "adivinha o tipo pelo nome (CTO, CEO emenda, POP, rompimento = falha)",
+       [p["tipo"] for p in _lido["pontos"]])
+checar(_lido["pontos"][0]["desc"] == "Poste 33\nRua & Praia" and _lido["linhas"][0]["cor"] == "#0000ff",
+       "descricao sem HTML e cor da linha pelo StyleMap", (_lido["pontos"][0]["desc"], _lido["linhas"][0]["cor"]))
+_e_kml = None
+_ruim = os.path.join(_pasta_k, "ruim.kml")
+open(_ruim, "w", encoding="utf-8").write('<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><kml>&a;</kml>')
+try:
+    fttx.kml.ler(_ruim)
+except fttx.kml.ErroKml as _e:
+    _e_kml = _e
+checar(_e_kml is not None, "KML com entidade XML e recusado")
+
+
+class _ImportarFalso:
+    def __init__(self, parent, nome, dados, usados):
+        self.resultado = {"grupos": {"Caixas": "AUTO", "Ocorrencias": "FALHA"}, "tracados": True, "pular": True}
+
+
+_msgs = []
+_orig = (fttx.DialogImportarKml, mb.showinfo, mb.showwarning)
+fttx.DialogImportarKml = _ImportarFalso
+mb.showinfo = lambda *a, **k: _msgs.append(a)
+mb.showwarning = lambda *a, **k: _msgs.append(a)
+_antes = len(tela.itens)
+_r = tela.importar_kml(_arq_kmz)
+app.update()
+_r2 = tela.importar_kml(_arq_kmz)          # de novo: tudo pulado (nomes iguais)
+fttx.DialogImportarKml = _orig[0]
+app.update()
+_por_nome = {i["titulo"]: i for i in tela.itens}
+checar(_r["criados"] == 3 and _r["pulados"] == 1 and _r["tracados"] == 2 and len(tela.itens) == _antes + 3,
+       "importa 3 itens e 2 tracados (o POP Centro ja existia: pulado)", _r)
+checar(_por_nome["CTO-101"]["tipo"] == "CTO" and _por_nome["CEO 07 emenda"]["tipo"] == "CEO"
+       and _por_nome["Rompimento Av. Ana Costa"]["tipo"] == "FALHA" and _por_nome["CTO-101"]["tem_coordenada"],
+       "tipos certos e com localizacao")
+checar(_por_nome["CTO-101"]["observacao"] == "Poste 33\nRua & Praia", "descricao vira a observacao")
+checar(_r2["criados"] == 0 and _r2["tracados"] == 0 and _r2["pulados"] == 6,
+       "importar de novo nao duplica itens nem tracados", _r2)
+checar(len(tela.tracados) == 2 and any(l["id"].startswith("tr|") for l in tela.mapa_cidade.linhas)
+       and tela.bt_tracados.winfo_manager() == "pack", "tracados aparecem no mapa e o botao Tracados",
+       tela.bt_tracados.cget("text"))
+_tr_id = "tr|" + tela.tracados[0]["id"]
+checar(tela.mapa_cidade.linhas[0].get("cor") == "#0000ff", "tracado com a cor do KML")
+_saida = os.path.join(_pasta_k, "exportado.kmz")
+tela.exportar_kml(_saida)
+_volta = fttx.kml.ler(_saida)
+_nomes_v = {p["nome"]: p["tipo"] for p in _volta["pontos"]}
+checar(_zip.is_zipfile(_saida) and _nomes_v.get("CTO-101") == "CTO" and _nomes_v.get("Rompimento Av. Ana Costa") == "FALHA"
+       and len(_volta["linhas"]) == 2, "exporta KMZ e le de volta com os tipos (wasp_tipo) e os tracados",
+       (len(_volta["pontos"]), len(_volta["linhas"])))
+_sem_loc = len([i for i in tela.itens if not i["tem_coordenada"]])
+checar(len(_volta["pontos"]) == len(tela.itens) - _sem_loc, "sem localizacao fica de fora do KMZ")
+mb.askyesno = lambda *a, **k: True
+checar(tela.excluir_tracados(tela.tracados[:1]) and len(tela.tracados) == 1, "admin exclui tracados")
+fttx.DialogImportarKml, mb.showinfo, mb.showwarning = _orig
+for _n in ("CTO-101", "CEO 07 emenda", "POP Centro", "Rompimento Av. Ana Costa"):
+    if _n in _por_nome and _por_nome[_n]["id"] != _pop["id"]:
+        app.conexao.excluir_diagrama(tela.cidade["id"], _por_nome[_n]["id"])
+app.conexao.remover_tracados(tela.cidade["id"], [t["id"] for t in tela.tracados])
+tela.listar_diagramas()
+app.update()
+checar(tela.bt_tracados.winfo_manager() == "", "sem tracados: botao some")
+
 
 class _CidadeEditada:
     def __init__(self, parent, cidade=None, buscar_municipios=None, ao_escolher=None, ufs=None):
