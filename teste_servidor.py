@@ -552,6 +552,12 @@ e = erro_de(lambda: c6.adicionar_tracados(cid6["id"], [{"nome": "x", "pontos": [
 checar(e and e.status == 400, "tracado com 1 ponto e recusado")
 tr = c6.alterar_tracado(cid6["id"], tr[1]["id"], nome="Rota B", cor="#00aa00")
 checar(tr[1]["nome"] == "Rota B" and tr[1]["cor"] == "#00aa00", "renomeia e troca a cor")
+tr = c6.alterar_tracado(cid6["id"], tr[1]["id"], pontos=[[-7.2, -35.8], [-7.205, -35.805], [-7.21, -35.81]])
+checar(len(tr[1]["pontos"]) == 3 and tr[1]["pontos"][1] == [-7.205, -35.805] and tr[1]["nome"] == "Rota B",
+       "B0.90: altera o desenho (pontos) do tracado")
+e = erro_de(lambda: c6.alterar_tracado(cid6["id"], tr[1]["id"], pontos=[[-7.2, -35.8]]))
+checar(e and e.status == 400 and len(c6.tracados(cid6["id"])[1]["pontos"]) == 3,
+       "B0.90: desenho com 1 ponto e recusado e nao estraga o tracado")
 a6.definir_usuario("img", "tec", "Tecnico", "senha-tec-123456", "tecnico")
 _ana6 = nuvem.Conexao.entrar(url6, "img", "tec", "senha-tec-123456")
 e = erro_de(lambda: _ana6.remover_tracados(cid6["id"], [tr[0]["id"]]))

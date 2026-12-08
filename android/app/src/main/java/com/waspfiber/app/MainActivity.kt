@@ -36,6 +36,9 @@ sealed interface Tela {
     data class Equipamento(val cidade: Cidade, val item: ItemDiagrama?, val ponto: GeoPoint?) : Tela
     /** o diagrama de fusao do POP / CEO / CTO */
     data class Fusoes(val cidade: Cidade, val item: ItemDiagrama) : Tela
+    /** M0.39: alterar o desenho de um tracado (KML) ou de um cabo entre locais */
+    data class AlterarTracado(val cidade: Cidade, val tracado: Tracado) : Tela
+    data class AlterarCabo(val cidade: Cidade, val item: ItemDiagrama, val cabo: CaboLigado) : Tela
 }
 
 val Cores = darkColorScheme(
@@ -202,7 +205,12 @@ fun App() {
         is Tela.Mapa -> TelaMapa(tela.cidade, aoVoltar = ::voltar,
                                  aoEquipamento = { item, ponto -> ir(Tela.Equipamento(tela.cidade, item, ponto)) },
                                  aoFusoes = { ir(Tela.Fusoes(tela.cidade, it)) },
+                                 aoAlterarTracado = { ir(Tela.AlterarTracado(tela.cidade, it)) },
+                                 aoAlterarCabo = { item, cabo -> ir(Tela.AlterarCabo(tela.cidade, item, cabo)) },
                                  tratar = ::tratar)
+        is Tela.AlterarTracado -> TelaAlterarTracado(tela.cidade, tela.tracado, aoVoltar = ::voltar, tratar = ::tratar)
+        is Tela.AlterarCabo -> TelaAlterarRotaCabo(tela.cidade, tela.item, tela.cabo, aoVoltar = ::voltar,
+                                                   tratar = ::tratar)
         is Tela.Equipamento -> TelaEquipamento(tela.cidade, tela.item, tela.ponto,
                                                aoVoltar = ::voltar,
                                                aoFusoes = { ir(Tela.Fusoes(tela.cidade, it)) },

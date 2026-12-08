@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.89"
+VERSAO = "B0.90"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -3436,59 +3436,123 @@ class DialogEscolherLista(DialogoBase):
 
 class DialogRotaCabo(DialogoBase):
     """Tracar o cabo no mapa (B0.48): comeca num local, cada clique e um poste
-    ou esquina e termina no outro local. resultado = (pontos, metros)."""
+    ou esquina e termina no outro local. resultado = (pontos, metros).
+    B0.90: tambem altera um tracado pronto - arrastar um ponto move, clicar na
+    linha poe um ponto no meio, botao direito num ponto tira. Sem origem e
+    destino (tracado do KML) todos os pontos se mexem, inclusive as pontas."""
 
-    def __init__(self, parent, origem, destino, inicial=None):
+    def __init__(self, parent, origem, destino, inicial=None, titulo=None, cor=None, marcadores=None):
         self.origem, self.destino = origem, destino
+        self.fixo = origem is not None and destino is not None
         ini = [tuple(p) for p in (inicial or [])]
-        self.meio = ini[1:-1] if len(ini) > 2 else []
+        self.meio = (ini[1:-1] if len(ini) > 2 else []) if self.fixo else ini
+        self.cor, self.outros = cor, list(marcadores or [])
+        self._historico, self._movendo = [], False
         self.resultado = None
-        super().__init__(parent, "Rota do cabo: %s → %s" % (origem["titulo"], destino["titulo"]))
+        super().__init__(parent, titulo or "Rota do cabo: %s → %s" % (origem["titulo"], destino["titulo"]))
 
     def body(self, master):
-        ttk.Label(master, text="Clique nos postes / esquinas por onde o cabo passa, na ordem, de %s até %s. "
-                               "Arrastar move o mapa; a roda do mouse dá zoom."
-                               % (self.origem["titulo"], self.destino["titulo"]),
-                  wraplength=ppx(760)).pack(anchor="w", pady=(0, 6))
+        if self.fixo:
+            texto = ("Clique nos postes / esquinas por onde o cabo passa, na ordem, de %s até %s. "
+                     % (self.origem["titulo"], self.destino["titulo"]))
+        else:
+            texto = "Clique fora da linha para continuar o traçado. "
+        texto += ("Arraste um ponto para movê-lo, clique em cima da linha para pôr um ponto no meio "
+                  "e clique com o botão direito num ponto para tirá-lo. "
+                  "Arrastar o mapa move; a roda do mouse dá zoom.")
+        ttk.Label(master, text=texto, wraplength=ppx(760)).pack(anchor="w", pady=(0, 6))
         self._icones = icones_do_mapa()
+        if self.fixo:
+            centro = (self.origem["lat"], self.origem["lon"])
+        else:
+            centro = tuple(self.meio[0]) if self.meio else None
         self.mapa = mapa.MapaWidget(master, TEMA, largura=ppx(780), altura=ppx(480), modo="rota",
-                                    ao_marcar=self._ponto, icones=self._icones.get, cores=COR_LOCAL,
-                                    centro=(self.origem["lat"], self.origem["lon"]))
+                                    ao_marcar=self._ponto, ao_vertice=self._vertice,
+                                    icones=self._icones.get, cores=COR_LOCAL, centro=centro)
         self.mapa.pack(fill="both", expand=True)
-        self.mapa.definir_marcadores([dict(self.origem, id="origem"), dict(self.destino, id="destino")])
+        fixos = [dict(self.origem, id="origem"), dict(self.destino, id="destino")] if self.fixo else []
+        self.mapa.definir_marcadores(self.outros + fixos, enquadrar=False)
         barra = ttk.Frame(master)
         barra.pack(fill="x", pady=(6, 0))
         self.lbl = ttk.Label(barra, text="")
         self.lbl.pack(side="left")
         ttk.Button(barra, text="Limpar", command=self._limpar).pack(side="right", padx=4)
-        ttk.Button(barra, text="Desfazer ponto", command=self._desfazer).pack(side="right", padx=4)
+        ttk.Button(barra, text="Desfazer", command=self._desfazer).pack(side="right", padx=4)
         self._atualizar()
+        if self.meio:                 # alterando um tracado pronto: mostra ele inteiro
+            self.after_idle(self._enquadrar_rota)
         return self.mapa
 
+    def _enquadrar_rota(self):
+        pts = self._pontos()
+        lats, lons = [p[0] for p in pts], [p[1] for p in pts]
+        self.mapa.mostrar_area([min(lats), min(lons), max(lats), max(lons)], margem=60)
+
     def _pontos(self):
+        if not self.fixo:
+            return list(self.meio)
         return [(self.origem["lat"], self.origem["lon"])] + list(self.meio) + \
                [(self.destino["lat"], self.destino["lon"])]
 
     def _atualizar(self):
         pts = self._pontos()
-        metros = distancia_rota(pts)
-        self.mapa.definir_linhas([{"id": "rota", "pontos": pts, "largura": 4, "vertices": True}])
-        self.lbl.config(text=("%s  |  %s  |  perda do cabo %.2f dB"
-                              % (("%.2f km" % (metros / 1000)) if metros >= 1000 else "%.0f m" % metros,
-                                 quantos(len(self.meio), "ponto"), perda_do_enlace(metros))).replace(".", ","))
+        metros = distancia_rota(pts) if len(pts) >= 2 else 0.0
+        linha = {"id": "rota", "pontos": pts, "largura": 4, "vertices": True if self.fixo else "todos"}
+        if self.cor:
+            linha["cor"] = self.cor
+        self.mapa.definir_linhas([linha])
+        partes = [("%.2f km" % (metros / 1000)) if metros >= 1000 else "%.0f m" % metros,
+                  quantos(len(self.meio) if self.fixo else len(pts), "ponto")]
+        if self.fixo:
+            partes.append("perda do cabo %.2f dB" % perda_do_enlace(metros))
+        self.lbl.config(text="  |  ".join(partes).replace(".", ","))
+
+    def _guardar(self):
+        self._historico.append(list(self.meio))
+        del self._historico[:-200]
 
     def _ponto(self, lat, lon):
+        self._guardar()
         self.meio.append((lat, lon))
         self._atualizar()
 
+    def _vertice(self, acao, i, lat, lon):
+        """B0.90: i e o indice na linha desenhada (com as pontas fixas, se houver)."""
+        j = i - 1 if self.fixo else i
+        if acao in ("mover", "soltar"):
+            if not 0 <= j < len(self.meio):
+                return
+            if not self._movendo:
+                self._guardar()
+            self._movendo = acao == "mover"
+            self.meio[j] = (lat, lon)
+        elif acao == "tirar":
+            if not 0 <= j < len(self.meio):
+                return
+            self._guardar()
+            del self.meio[j]
+        elif acao == "inserir":
+            self._guardar()
+            self.meio.insert(max(0, min(j, len(self.meio))), (lat, lon))
+        self._atualizar()
+
     def _desfazer(self):
-        if self.meio:
-            self.meio.pop()
+        if self._historico:
+            self.meio = self._historico.pop()
+            self._movendo = False
             self._atualizar()
 
     def _limpar(self):
-        self.meio = []
-        self._atualizar()
+        if self.meio:
+            self._guardar()
+            self.meio = []
+            self._atualizar()
+
+    def validate(self):
+        if not self.fixo and len(self.meio) < 2:
+            messagebox.showwarning("Traçado", "O traçado precisa de pelo menos 2 pontos.", parent=self)
+            return False
+        return True
 
     def apply(self):
         pts = self._pontos()
@@ -7037,9 +7101,70 @@ class TelaInicio(tk.Frame):
                                                              ("%.2f km" % (m / 1000)) if m >= 1000 else "%.0f m" % m),
                          state="disabled")
         menu.add_separator()
+        menu.add_command(label="Alterar traçado...", command=lambda: self.alterar_rota_cabo(lid))
+        menu.add_separator()
         menu.add_command(label="Abrir %s" % ta, command=lambda: self.app.abrir_diagrama(self.cidade, da))
         menu.add_command(label="Abrir %s" % tb, command=lambda: self.app.abrir_diagrama(self.cidade, db))
         menu.tk_popup(x, y)
+
+    def _marcadores_da_cidade(self, menos=()):
+        """B0.90: os locais da cidade, pra servir de referencia ao alterar um tracado."""
+        return [{"id": i["id"], "lat": i.get("lat"), "lon": i.get("lon"), "tipo": i["tipo"],
+                 "titulo": i["titulo"]} for i in getattr(self, "_itens_mapa", None) or []
+                if i["id"] not in menos and i.get("lat") is not None and i.get("lon") is not None]
+
+    def alterar_rota_cabo(self, lid):
+        """B0.90: mexer na rota de um cabo entre locais direto do mapa da cidade.
+        Grava a rota (e a metragem) nos dois diagramas, como ao ligar o cabo."""
+        info = getattr(self, "_cabos_mapa", {}).get(lid)
+        if not info or not self.cidade:
+            return False
+        da, ta, db, tb, cabo, enl = info
+        cid = self.cidade["id"]
+        ok, docs = self._chamar(lambda: (self.conexao.abrir(cid, da), self.conexao.abrir(cid, db)),
+                                "Alterar traçado")
+        if not ok:
+            return False
+        doc_a, doc_b = docs
+
+        def enlace_de(doc, cabo_id):
+            eq = next((e for e in doc["conteudo"].get("equipamentos") or [] if e.get("id") == cabo_id), None)
+            return (eq or {}).get("enlace")
+
+        enl_a, enl_b = enlace_de(doc_a, cabo.get("id")), enlace_de(doc_b, enl.get("cabo"))
+        if not enl_a or not enl_b:
+            messagebox.showwarning("Alterar traçado", "Este cabo não está mais ligado nos dois locais. "
+                                   "Abra o diagrama e ligue o cabo de novo.")
+            return False
+        la, lb = doc_a["conteudo"].get("local") or {}, doc_b["conteudo"].get("local") or {}
+        if la.get("lat") is None or lb.get("lat") is None:
+            messagebox.showwarning("Alterar traçado", "Os dois locais precisam estar marcados no mapa.")
+            return False
+        origem = {"lat": la["lat"], "lon": la["lon"], "tipo": la.get("tipo"), "titulo": la.get("nome") or ta}
+        destino = {"lat": lb["lat"], "lon": lb["lon"], "tipo": lb.get("tipo"), "titulo": lb.get("nome") or tb}
+        rota = [tuple(p) for p in enl_a.get("rota") or []]
+        # a rota de A comeca em A; se veio ao contrario (dado antigo), desvira
+        if len(rota) >= 2 and distancia_rota([rota[0], (origem["lat"], origem["lon"])]) > \
+                distancia_rota([rota[-1], (origem["lat"], origem["lon"])]):
+            rota.reverse()
+        d = DialogRotaCabo(self.app, origem, destino, rota,
+                           titulo="Alterar traçado: %s (%s → %s)" % (cabo.get("nome") or "cabo",
+                                                                     origem["titulo"], destino["titulo"]),
+                           marcadores=self._marcadores_da_cidade(menos=(da, db)))
+        if not d.resultado:
+            return False
+        pontos, metros = d.resultado
+        enl_b.update(rota=[list(p) for p in reversed(pontos)], metros=metros)
+        enl_a.update(rota=pontos, metros=metros)
+
+        def gravar():
+            self.conexao.salvar(cid, db, doc_b["conteudo"], doc_b["versao"])
+            self.conexao.salvar(cid, da, doc_a["conteudo"], doc_a["versao"])
+
+        ok, _ = self._chamar(gravar, "Alterar traçado")
+        if ok:
+            self.listar_diagramas()
+        return ok
 
     def _atualizar_mapa(self, itens):
         self._itens_mapa = itens
@@ -7486,11 +7611,28 @@ class TelaInicio(tk.Frame):
         if tr.get("obs"):
             menu.add_command(label=tr["obs"].splitlines()[0][:70], state="disabled")
         menu.add_separator()
+        menu.add_command(label="Alterar traçado...", command=lambda: self.alterar_tracado(tr))
         menu.add_command(label="Renomear...", command=lambda: self.renomear_tracado(tr))
         if self._admin():
             menu.add_command(label="Excluir traçado", command=lambda: self.excluir_tracados([tr]))
         menu.add_command(label="Todos os traçados...", command=self.abrir_tracados)
         menu.tk_popup(x, y)
+
+    def alterar_tracado(self, tr):
+        """B0.90: mexer no desenho do tracado (pontos) no mapa."""
+        d = DialogRotaCabo(self.app, None, None, tr["pontos"], titulo="Alterar traçado: %s" % tr["nome"],
+                           cor=tr.get("cor") or kml.COR_TRACADO, marcadores=self._marcadores_da_cidade())
+        if not d.resultado:
+            return False
+        pontos = d.resultado[0]
+        if pontos == [list(p) for p in tr["pontos"]]:
+            return False
+        ok, lista = self._chamar(lambda: self.conexao.alterar_tracado(self.cidade["id"], tr["id"],
+                                                                      pontos=pontos), "Alterar traçado")
+        if ok:
+            self.tracados = lista
+            self._atualizar_mapa(self.itens)
+        return ok
 
     def renomear_tracado(self, tr):
         nome = perguntar_texto("Renomear traçado", "Nome do traçado:", self.app, tr["nome"])

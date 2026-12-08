@@ -176,6 +176,10 @@ object Api {
     suspend fun adicionarTracados(cidadeId: String, lista: JSONArray): JSONObject =
         pedir("POST", "/api/cidades/${q(cidadeId)}/tracados", JSONObject().put("tracados", lista))
 
+    /** M0.39: muda nome / cor / obs / pontos de um tracado */
+    suspend fun alterarTracado(cidadeId: String, tracadoId: String, dados: JSONObject): JSONObject =
+        pedir("PUT", "/api/cidades/${q(cidadeId)}/tracados/${q(tracadoId)}", dados)
+
     fun cidadeDeJson(c: JSONObject) = cidadeDe(c)
 
     fun itemDe(d: JSONObject): ItemDiagrama {

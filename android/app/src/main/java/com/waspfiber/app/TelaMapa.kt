@@ -98,6 +98,8 @@ import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
              aoEquipamento: (ItemDiagrama?, GeoPoint?) -> Unit,
              aoFusoes: (ItemDiagrama) -> Unit,
+             aoAlterarTracado: (Tracado) -> Unit = {},
+             aoAlterarCabo: (ItemDiagrama, CaboLigado) -> Unit = { _, _ -> },
              tratar: (ErroServidor) -> String) {
     val ctx = LocalContext.current
     val escopo = rememberCoroutineScope()
@@ -108,6 +110,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var recarregar by remember { mutableStateOf(0) }
     // ---------------- M0.38: tracados e KML/KMZ ----------------
     var tracados by remember { mutableStateOf<List<Tracado>>(emptyList()) }
+    var tracadoEscolhido by remember { mutableStateOf<Tracado?>(null) }     // M0.39
     var menuAberto by remember { mutableStateOf(false) }
     var kmlLido by remember { mutableStateOf<Pair<String, Kml.Lido>?>(null) }
     var importando by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
@@ -176,8 +179,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
                     // 1o toque fecha o que estiver aberto; num mapa "limpo", marca o ponto
                     // pra cadastrar um equipamento ali
-                    if (escolhido != null || grupo.isNotEmpty() || pontoNovo != null || caboEscolhido != null) {
-                        escolhido = null; grupo = emptyList(); pontoNovo = null; caboEscolhido = null
+                    if (escolhido != null || grupo.isNotEmpty() || pontoNovo != null || caboEscolhido != null ||
+                        tracadoEscolhido != null) {
+                        escolhido = null; grupo = emptyList(); pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
                     } else pontoNovo = p
                     return true
                 }
@@ -259,19 +263,18 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         }.sortedWith(compareBy({ it.id != item.id }, { it.tipo }, { it.titulo }))
     }
 
-    LaunchedEffect(itens, escolhido, pontoNovo, caboEscolhido, tracados) {
+    LaunchedEffect(itens, escolhido, pontoNovo, caboEscolhido, tracados, tracadoEscolhido) {
         mapa.overlays.removeAll { it is Marker || it is Polyline }
         // M0.38: tracados do KML por baixo de tudo
         for (tr in tracados) mapa.overlays.add(Polyline(mapa).apply {
             setPoints(tr.pontos.map { GeoPoint(it.first, it.second) })
             outlinePaint.color = try { android.graphics.Color.parseColor(tr.cor.ifEmpty { Kml.COR_TRACADO }) }
                                  catch (e: IllegalArgumentException) { 0xFFE2702A.toInt() }
-            outlinePaint.strokeWidth = 6f
+            outlinePaint.strokeWidth = if (tracadoEscolhido?.id == tr.id) 12f else 6f
             setOnClickListener { _, _, _ ->
-                val m: Double = Enlaces.distancia(tr.pontos)
-                val dist: String = if (m >= 1000) String.format("%.2f km", m / 1000) else String.format("%.0f m", m)
-                val pasta: String = if (tr.pasta.isNotEmpty()) "\n" + tr.pasta else ""
-                toast(tr.nome + " · " + dist + pasta)
+                // M0.39: tocar no tracado abre o cartao (com "Alterar traçado")
+                escolhido = null; grupo = emptyList(); pontoNovo = null; caboEscolhido = null
+                tracadoEscolhido = tr
                 true
             }
         })
@@ -307,7 +310,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo, item.id == escolhido?.id))
                     title = item.titulo
                     setOnMarkerClickListener { _, _ ->
-                        pontoNovo = null; caboEscolhido = null
+                        pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
                         val perto = vizinhos(item)
                         if (perto.size > 1) { grupo = perto; escolhido = null }
                         else { grupo = emptyList(); escolhido = item }
@@ -343,7 +346,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         if (id.isEmpty()) return@LaunchedEffect
         val novo = itens?.firstOrNull { it.id == id } ?: return@LaunchedEffect
         EstadoOffline.recemCriado = ""
-        grupo = emptyList(); pontoNovo = null; caboEscolhido = null
+        grupo = emptyList(); pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
         escolhido = novo
         if (novo.lat != null && novo.lon != null) {
             enquadrado = true
@@ -438,7 +441,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 for (achado in achados.take(6)) Row(
                     Modifier.fillMaxWidth().clickable {
                         buscando = false; termo = ""
-                        grupo = emptyList(); pontoNovo = null; caboEscolhido = null
+                        grupo = emptyList(); pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
                         escolhido = achado
                         val la = achado.lat; val lo = achado.lon
                         if (la != null && lo != null)
@@ -532,6 +535,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                         Text("${origemItem.titulo}  ↔  ${outroItem?.titulo ?: cabo.enlace.optString("titulo")}",
                              fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
+                        Button(onClick = { caboEscolhido = null; aoAlterarCabo(origemItem, cabo) },
+                               modifier = Modifier.fillMaxWidth()) { Text("Alterar traçado") }
+                        Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(onClick = { caboEscolhido = null; aoFusoes(origemItem) },
                                            modifier = Modifier.weight(1f)) { Text(origemItem.titulo, maxLines = 1) }
@@ -541,6 +547,27 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                             }, modifier = Modifier.weight(1f)) {
                                 Text(outroItem?.titulo ?: cabo.enlace.optString("titulo"), maxLines = 1)
                             }
+                        }
+                    }
+                }
+            }
+            tracadoEscolhido?.takeIf { escolhido == null && caboEscolhido == null && pontoNovo == null }?.let { tr ->
+                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(tr.nome, fontSize = 17.sp)
+                        val info: String = "Traçado  •  " + formatarMetros(Enlaces.distancia(tr.pontos)) +
+                            (if (tr.pasta.isNotEmpty()) "  •  " + tr.pasta else "")
+                        Text(info, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (tr.obs.isNotEmpty()) Text(tr.obs, fontSize = 13.sp, maxLines = 3,
+                                                      color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { tracadoEscolhido = null }, modifier = Modifier.weight(1f)) {
+                                Text("Fechar")
+                            }
+                            Button(onClick = { tracadoEscolhido = null; aoAlterarTracado(tr) },
+                                   modifier = Modifier.weight(1f)) { Text("Alterar traçado") }
                         }
                     }
                 }

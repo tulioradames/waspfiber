@@ -1049,6 +1049,72 @@ _sem_loc = len([i for i in tela.itens if not i["tem_coordenada"]])
 checar(len(_volta["pontos"]) == len(tela.itens) - _sem_loc, "sem localizacao fica de fora do KMZ")
 mb.askyesno = lambda *a, **k: True
 checar(tela.excluir_tracados(tela.tracados[:1]) and len(tela.tracados) == 1, "admin exclui tracados")
+
+print("== alterar o tracado no mapa (B0.90) ==")
+_ev_at = lambda x, y: type("E", (), {"x": int(x), "y": int(y), "x_root": 0, "y_root": 0})()
+_roteiro = {}
+
+
+class _RotaRoteiro(fttx.DialogRotaCabo):
+    """O dialogo de verdade, mexido com eventos de mouse falsos e OK no fim."""
+
+    def body(self, master):
+        r = super().body(master)
+        self.after(300, self._roteiro)
+        return r
+
+    def _roteiro(self):
+        m = self.mapa
+        n0 = len(self.meio)
+        _roteiro["inicial"] = list(self.meio)
+        x0, y0 = m.tela_do_ponto(*self.meio[0])
+        m._press(_ev_at(x0, y0))                       # arrasta o 1o ponto 40 px pra direita
+        m._motion(_ev_at(x0 + 20, y0))
+        m._motion(_ev_at(x0 + 40, y0))
+        m._release(_ev_at(x0 + 40, y0))
+        _roteiro["movido"] = self.meio[0]
+        xa, ya = m.tela_do_ponto(*self.meio[0])
+        xb, yb = m.tela_do_ponto(*self.meio[1])
+        m._press(_ev_at((xa + xb) / 2, (ya + yb) / 2))  # clique no meio da linha: ponto novo
+        m._release(_ev_at((xa + xb) / 2, (ya + yb) / 2))
+        _roteiro["inserido"] = len(self.meio) == n0 + 1
+        xi, yi = m.tela_do_ponto(*self.meio[1])
+        m._direito(_ev_at(xi, yi))                     # botao direito tira o ponto
+        _roteiro["tirado"] = len(self.meio) == n0
+        m._press(_ev_at(4, 4))                         # clique longe da linha: continua
+        m._release(_ev_at(4, 4))
+        _roteiro["continuou"] = len(self.meio) == n0 + 1
+        self._desfazer()                               # desfaz o ultimo
+        _roteiro["desfez"] = len(self.meio) == n0
+        self.ok()
+
+
+_orig_rc = fttx.DialogRotaCabo
+fttx.DialogRotaCabo = _RotaRoteiro
+_tr0 = dict(tela.tracados[0])
+_ok_tr = tela.alterar_tracado(_tr0)
+fttx.DialogRotaCabo = _orig_rc
+app.update()
+_tr1 = next(t for t in app.conexao.tracados(tela.cidade["id"]) if t["id"] == _tr0["id"])
+checar(_roteiro.get("inserido") and _roteiro.get("tirado") and _roteiro.get("continuou") and _roteiro.get("desfez"),
+       "dialogo: clique na linha poe ponto, direito tira, fora continua, desfazer volta", _roteiro)
+checar(_ok_tr and len(_tr1["pontos"]) == len(_tr0["pontos"]) and _tr1["pontos"][0][1] > _tr0["pontos"][0][1]
+       and _tr1["pontos"][1:] == _tr0["pontos"][1:] and _tr1["nome"] == _tr0["nome"],
+       "arrastar o ponto altera o tracado no servidor (resto igual)", (_tr0["pontos"], _tr1["pontos"]))
+checar(tela.tracados[0]["pontos"] == _tr1["pontos"] and
+       next(l for l in tela.mapa_cidade.linhas if l["id"] == "tr|" + _tr0["id"])["pontos"][0] == tuple(_tr1["pontos"][0]),
+       "mapa da cidade redesenha o tracado alterado")
+_menu_tr = []
+_orig_menu = fttx.tk.Menu.add_command
+fttx.tk.Menu.add_command = lambda self, **k: _menu_tr.append(k.get("label"))
+_orig_popup = fttx.tk.Menu.tk_popup
+fttx.tk.Menu.tk_popup = lambda self, *a: None
+tela._escolheu_cabo("tr|" + _tr0["id"], 0, 0)
+fttx.tk.Menu.add_command, fttx.tk.Menu.tk_popup = _orig_menu, _orig_popup
+checar("Alterar traçado..." in _menu_tr, "clicar no tracado mostra Alterar traçado", _menu_tr)
+fttx.DialogRotaCabo = type("Cancela", (), {"__init__": lambda self, *a, **k: setattr(self, "resultado", None)})
+checar(tela.alterar_tracado(tela.tracados[0]) is False, "cancelar nao muda nada")
+fttx.DialogRotaCabo = _orig_rc
 fttx.DialogImportarKml, mb.showinfo, mb.showwarning = _orig
 for _n in ("CTO-101", "CEO 07 emenda", "POP Centro", "Rompimento Av. Ana Costa"):
     if _n in _por_nome and _por_nome[_n]["id"] != _pop["id"]:
@@ -1146,6 +1212,37 @@ tela.atualizar()
 app.update()
 checar(len(tela.mapa_cidade.linhas) == 1 and len(tela.mapa_cidade.linhas[0]["pontos"]) == 3,
        "mapa da cidade desenha o cabo pela rota", tela.mapa_cidade.linhas)
+# B0.90: alterar o tracado do cabo direto do mapa da cidade
+_lid = tela.mapa_cidade.linhas[0]["id"]
+_novos = [[-23.960, -46.330], [-23.962, -46.333], [-23.965, -46.334], [-23.966, -46.336]]
+_rota_args = {}
+
+
+class _RotaNova:
+    def __init__(self, parent, origem, destino, inicial=None, **k):
+        _rota_args.update(origem=origem, destino=destino, inicial=inicial, titulo=k.get("titulo"))
+        self.resultado = (_novos, fttx.distancia_rota(_novos))
+
+
+_orig_rc = fttx.DialogRotaCabo
+fttx.DialogRotaCabo = _RotaNova
+_ok_rc = tela.alterar_rota_cabo(_lid)
+fttx.DialogRotaCabo = _orig_rc
+app.update()
+_ea = [e for e in fttx.Rede.from_dict(app.conexao.abrir("santos-sp", _pop_e["id"])["conteudo"]).equipamentos.values()
+       if e.enlace][0].enlace
+_eb = [e for e in fttx.Rede.from_dict(app.conexao.abrir("santos-sp", _cto_e["id"])["conteudo"]).equipamentos.values()
+       if e.enlace][0].enlace
+_ini_pop = _rota_args.get("origem", {}).get("titulo") == "POP Enlace"
+checar(_ok_rc and [list(p) for p in _rota_args["inicial"]] == _pts and _rota_args["destino"]["titulo"] == "CTO Enlace"
+       if _ini_pop else _ok_rc and [list(p) for p in _rota_args["inicial"]] == _pts[::-1],
+       "alterar tracado do cabo abre com a rota atual", _rota_args)
+_esperado_a = _novos if _ini_pop else _novos[::-1]
+checar([list(p) for p in _ea["rota"]] == _esperado_a and [list(p) for p in _eb["rota"]] == _esperado_a[::-1]
+       and abs(_ea["metros"] - fttx.distancia_rota(_novos)) < 0.01 and abs(_eb["metros"] - _ea["metros"]) < 0.01,
+       "rota e metragem novas gravadas nos dois locais", (_ea["rota"], _eb["rota"]))
+checar(len(tela.mapa_cidade.linhas) == 1 and len(tela.mapa_cidade.linhas[0]["pontos"]) == 4,
+       "mapa da cidade mostra o cabo com o tracado novo", tela.mapa_cidade.linhas)
 _orig_ask = fttx.messagebox.askyesno
 fttx.messagebox.askyesno = lambda *a, **k: True
 app.abrir_diagrama(tela.cidade, _pop_e["id"])

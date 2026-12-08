@@ -185,6 +185,16 @@ object Repo {
         return r.optJSONArray("adicionados")?.length() ?: 0
     }
 
+    /** M0.39: novo desenho do tracado (so com internet). Devolve a lista nova */
+    suspend fun alterarTracado(cid0: String, tid: String, pontos: List<Pair<Double, Double>>): List<Tracado> {
+        val cid = resolver(cid0)
+        if (cidadeLocal(cid)) throw ErroServidor("A cidade ainda não subiu para o servidor.", semConexao = true)
+        val r = Api.alterarTracado(cid, tid, JSONObject().put("pontos", Enlaces.rotaJson(pontos)))
+        val a: JSONArray = r.optJSONArray("tracados") ?: JSONArray()
+        gravar(arqTracados(cid), JSONObject().put("tracados", a))
+        return Tracado.lista(a)
+    }
+
     /** com internet: deixa todos os diagramas da cidade guardados (so os que mudaram) */
     private fun baixarCidade(cid: String, lista: JSONArray) {
         escopo.launch {

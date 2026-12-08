@@ -74,7 +74,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.89"
+VERSAO_SERVIDOR = "B0.90"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -812,6 +812,8 @@ class Armazem:
                 t["cor"] = cor.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", cor) else ""
             if "obs" in dados:
                 t["obs"] = str(dados.get("obs") or "").replace("\r\n", "\n").strip()[:MAX_OBSERVACAO]
+            if "pontos" in dados:    # B0.90: alterar o desenho do tracado no mapa
+                t["pontos"] = self._limpar_tracado({"pontos": dados.get("pontos")}, por, "")["pontos"]
             t.update(por=por, quando=time.strftime("%Y-%m-%d %H:%M"))
             _gravar_json(caminho, {"tracados": todos})
         return {"tracados": todos}

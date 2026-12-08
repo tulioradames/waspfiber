@@ -550,7 +550,7 @@ class MapaWidget(tk.Canvas):
     def __init__(self, pai, tema, largura=620, altura=440, ao_marcar=None,
                  baixador=None, fonte=None, centro=None, zoom=None, modo="marcar",
                  ao_escolher=None, ao_abrir=None, icones=None, cores=None,
-                 ao_escolher_linha=None, **kw):
+                 ao_escolher_linha=None, ao_vertice=None, **kw):
         self.tema = tema
         super().__init__(pai, width=largura, height=altura, bg=tema.get("fundo", "#1c1b19"),
                          highlightthickness=1, highlightbackground=tema.get("ui_borda", "#333"),
@@ -573,6 +573,11 @@ class MapaWidget(tk.Canvas):
         # e modo "rota": cada clique e um ponto da rota (ao_marcar), sem pino
         self.linhas = []
         self.ao_escolher_linha = ao_escolher_linha
+        # B0.90: alterar um tracado no modo "rota" - a linha com "vertices"
+        # (True = so os do meio; "todos" = inclusive as pontas) e editavel:
+        # ao_vertice(acao, indice, lat, lon) com acao mover/soltar/tirar/inserir
+        self.ao_vertice = ao_vertice
+        self._vertice = None
         self.escolhido = None
         self._sobre = None
         self.baixador = baixador or baixar_tile
@@ -598,6 +603,7 @@ class MapaWidget(tk.Canvas):
         self.bind("<B1-Motion>", self._motion)
         self.bind("<ButtonRelease-1>", self._release)
         self.bind("<Double-Button-1>", self._duplo)
+        self.bind("<Button-3>", self._direito)
         self.bind("<Motion>", self._mover)
         self.bind("<MouseWheel>", self._roda)
         self.bind("<Button-4>", lambda e: self.aplicar_zoom(+1, (e.x, e.y)))
@@ -758,6 +764,9 @@ class MapaWidget(tk.Canvas):
     def _press(self, evento):
         self._inicio_arraste = (evento.x, evento.y, self.lat, self.lon)
         self._arrastou = False
+        # B0.90: pegar um ponto da rota arrasta o ponto, nao o mapa
+        self._vertice = (self.vertice_em(evento.x, evento.y)
+                         if self.modo == "rota" and self.ao_vertice else None)
 
     def _motion(self, evento):
         if not self._inicio_arraste:
@@ -766,6 +775,10 @@ class MapaWidget(tk.Canvas):
         dx, dy = evento.x - x0, evento.y - y0
         if abs(dx) + abs(dy) > 4:
             self._arrastou = True
+        if self._arrastou and self._vertice is not None:
+            lat, lon = self.ponto_da_tela(evento.x, evento.y)
+            self.ao_vertice("mover", self._vertice, round(lat, 7), round(lon, 7))
+            return
         if self._arrastou:
             cx, cy = latlon_para_pixel(lat0, lon0, self.zoom)
             self.lat, self.lon = pixel_para_latlon(cx - dx, cy - dy, self.zoom)
@@ -785,12 +798,28 @@ class MapaWidget(tk.Canvas):
                         self.ao_escolher_linha(linha["id"], evento.x_root, evento.y_root)
             elif self.modo == "rota":
                 lat, lon = self.ponto_da_tela(evento.x, evento.y)
-                if self.ao_marcar:
+                seg = self.segmento_em(evento.x, evento.y) if self.ao_vertice else None
+                if self._vertice is not None:
+                    pass                     # clique num ponto: nada (arrastar move)
+                elif seg is not None:        # B0.90: clique na linha poe um ponto no meio
+                    self.ao_vertice("inserir", seg + 1, round(lat, 7), round(lon, 7))
+                elif self.ao_marcar:
                     self.ao_marcar(round(lat, 7), round(lon, 7))
             else:
                 lat, lon = self.ponto_da_tela(evento.x, evento.y)
                 self.marcar(round(lat, 7), round(lon, 7), avisar=True)
+        elif self._inicio_arraste and self._vertice is not None:
+            lat, lon = self.ponto_da_tela(evento.x, evento.y)
+            self.ao_vertice("soltar", self._vertice, round(lat, 7), round(lon, 7))
+        self._vertice = None
         self._inicio_arraste = None
+
+    def _direito(self, evento):
+        """B0.90: botao direito num ponto da rota tira o ponto."""
+        if self.modo == "rota" and self.ao_vertice:
+            i = self.vertice_em(evento.x, evento.y)
+            if i is not None:
+                self.ao_vertice("tirar", i, None, None)
 
     # ---------------- varios equipamentos (B0.44) ----------------
     def definir_marcadores(self, marcadores, enquadrar=True):
@@ -818,6 +847,39 @@ class MapaWidget(tk.Canvas):
                 d = (x1 + t * dx - x) ** 2 + (y1 + t * dy - y) ** 2
                 if d <= dist:
                     melhor, dist = l, d
+        return melhor
+
+    def _linha_editavel(self):
+        return next((l for l in self.linhas if l.get("vertices")), None)
+
+    def vertice_em(self, x, y, tolerancia=9.0):
+        """B0.90: indice (em pontos) do ponto editavel debaixo do mouse, ou None."""
+        l = self._linha_editavel()
+        if not l:
+            return None
+        n = len(l["pontos"])
+        indices = range(n) if l.get("vertices") == "todos" else range(1, n - 1)
+        melhor, dist = None, tolerancia ** 2
+        for i in indices:
+            px, py = self.tela_do_ponto(*l["pontos"][i])
+            d = (px - x) ** 2 + (py - y) ** 2
+            if d <= dist:
+                melhor, dist = i, d
+        return melhor
+
+    def segmento_em(self, x, y, tolerancia=7.0):
+        """B0.90: i do trecho pontos[i]-pontos[i+1] da linha editavel perto do mouse."""
+        l = self._linha_editavel()
+        if not l:
+            return None
+        pts = [self.tela_do_ponto(la, lo) for la, lo in l["pontos"]]
+        melhor, dist = None, tolerancia ** 2
+        for i, ((x1, y1), (x2, y2)) in enumerate(zip(pts, pts[1:])):
+            dx, dy = x2 - x1, y2 - y1
+            t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)))
+            d = (x1 + t * dx - x) ** 2 + (y1 + t * dy - y) ** 2
+            if d <= dist:
+                melhor, dist = i, d
         return melhor
 
     def mostrar_area(self, bbox, margem=30):
@@ -882,6 +944,10 @@ class MapaWidget(tk.Canvas):
                 self.ao_abrir(achado["id"])
 
     def _mover(self, evento):
+        if self.modo == "rota" and self.ao_vertice and not self._inicio_arraste:
+            sobre = self.vertice_em(evento.x, evento.y) is not None
+            self.configure(cursor="hand2" if sobre else "fleur")
+            return
         if self.modo != "ver" or self._inicio_arraste:
             return
         achado = self.marcador_em(evento.x, evento.y)
@@ -987,15 +1053,19 @@ class MapaWidget(tk.Canvas):
                              capstyle="round", joinstyle="round")
             self.create_line(*plano, fill=l.get("cor", t.get("ui_acento", "#4dd0e1")),
                              width=l.get("largura", 4), capstyle="round", joinstyle="round")
-            if l.get("vertices"):
-                for px, py in pts[1:-1]:
-                    self.create_oval(px - 4, py - 4, px + 4, py + 4, fill="#f8fbfa",
-                                     outline="#243530", width=1)
         if self.modo in ("ver", "rota"):
             # os equipamentos da cidade; o escolhido por cima de todos
             for m in sorted(self.marcadores, key=lambda m: (m["id"] == self.escolhido,
                                                              m["id"] == self._sobre)):
                 self._desenhar_marcador(m, w, h)
+        # os pontos da rota por cima dos icones (B0.90: senao o ponto que fica
+        # numa caixa some e nao da pra ver que pode arrastar)
+        for l in self.linhas if self.modo in ("ver", "rota") else ():
+            if l.get("vertices"):
+                pts = [self.tela_do_ponto(la, lo) for la, lo in l["pontos"]]
+                for px, py in (pts if l.get("vertices") == "todos" else pts[1:-1]):
+                    self.create_oval(px - 5, py - 5, px + 5, py + 5, fill="#f8fbfa",
+                                     outline="#243530", width=2)
         if self.marcador:
             self._desenhar_alvo(*self.tela_do_ponto(*self.marcador))
         if self.modo == "marcar":
