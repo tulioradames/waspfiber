@@ -22,7 +22,9 @@ PALETAS = {
 
 MOLDE = """<?xml version="1.0" encoding="UTF-8"?>
 <!-- WaspFiber: mapa de ruas limpo pro trabalho de campo (gerado por gerar_tema_mapa.py).
-     Sem icones de pontos de interesse; vias neutras; so nomes de ruas e lugares. -->
+     Sem icones de pontos de interesse; vias neutras; so nomes de ruas e bairros.
+     M0.40 (despoluir): sem manchas de terreno, predios so no zoom 19+, sem caminhos de pedestre,
+     nomes de rua repetidos menos, sem nome de rio/acude, cidade so de longe. -->
 <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5"
     map-background="{fundo}" map-background-outside="{fundo}">
 
@@ -30,10 +32,9 @@ MOLDE = """<?xml version="1.0" encoding="UTF-8"?>
     <rule e="way" k="natural" v="nosea"><area fill="{fundo}" stroke="{fundo}" stroke-width="1.0" /></rule>
     <rule e="way" k="natural" v="land"><area fill="{fundo}" /></rule>
 
-    <rule e="way" k="landuse" v="residential|commercial|retail|industrial|railway|garages|construction" zoom-min="12">
-        <area fill="{terreno}" />
-    </rule>
-    <rule e="way" k="landuse|leisure|natural" v="park|garden|grass|forest|wood|meadow|recreation_ground|village_green|nature_reserve|pitch|golf_course|cemetery|scrub|heath|farmland|orchard">
+    <!-- M0.40: sem manchas de uso do solo (residencial/comercial/gramado/quadra):
+         so os parques e matas grandes ficam verdes -->
+    <rule e="way" k="landuse|leisure|natural" v="park|forest|wood|nature_reserve|golf_course|cemetery">
         <area fill="{verde}" />
     </rule>
     <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock">
@@ -46,16 +47,18 @@ MOLDE = """<?xml version="1.0" encoding="UTF-8"?>
         <line stroke="{rio}" stroke-width="0.5" stroke-linecap="round" />
     </rule>
 
-    <rule e="way" k="building" v="*" zoom-min="16">
-        <area fill="{predio}" stroke="{predio_borda}" stroke-width="0.1" />
+    <!-- M0.40: predios so no zoom maximo e sem contorno -->
+    <rule e="way" k="building" v="*" zoom-min="19">
+        <area fill="{predio}" />
     </rule>
 
     <!-- vias: contorno primeiro, miolo depois -->
     <rule e="way" k="area" v="~|no|false">
-        <rule e="way" k="highway" v="footway|path|steps|cycleway|track|bridleway|pedestrian" zoom-min="15">
-            <line stroke="{caminho}" stroke-width="0.35" stroke-dasharray="6,3" stroke-linecap="butt" />
+        <!-- M0.40: sem caminhos de pedestre / trilhas (poluiam pracas e quarteiroes) -->
+        <rule e="way" k="highway" v="service|living_street" zoom-min="17">
+            <line stroke="{borda}" stroke-width="0.75" stroke-linecap="round" />
         </rule>
-        <rule e="way" k="highway" v="service|living_street|unclassified|residential|road" zoom-min="14">
+        <rule e="way" k="highway" v="unclassified|residential|road" zoom-min="14">
             <line stroke="{borda}" stroke-width="1.05" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="tertiary|tertiary_link|secondary|secondary_link|primary|primary_link" zoom-min="10">
@@ -64,7 +67,7 @@ MOLDE = """<?xml version="1.0" encoding="UTF-8"?>
         <rule e="way" k="highway" v="motorway|motorway_link|trunk|trunk_link">
             <line stroke="{via_grande_borda}" stroke-width="2.0" stroke-linecap="round" />
         </rule>
-        <rule e="way" k="highway" v="service|living_street" zoom-min="15">
+        <rule e="way" k="highway" v="service|living_street" zoom-min="17">
             <line stroke="{via_menor}" stroke-width="0.6" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="unclassified|residential|road" zoom-min="14">
@@ -83,18 +86,16 @@ MOLDE = """<?xml version="1.0" encoding="UTF-8"?>
 
     <!-- nomes -->
     <rule e="way" k="highway" v="motorway|trunk|primary|secondary" zoom-min="13">
-        <pathText k="name" font-size="11" font-style="bold" fill="{texto}" stroke="{texto_halo}" stroke-width="2.5" priority="-5" />
+        <pathText k="name" font-size="11" font-style="bold" fill="{texto}" stroke="{texto_halo}" stroke-width="2.5" priority="-5" repeat-gap="600" />
     </rule>
     <rule e="way" k="highway" v="tertiary|unclassified|residential|road|living_street" zoom-min="15">
-        <pathText k="name" font-size="10" fill="{texto}" stroke="{texto_halo}" stroke-width="2.5" priority="-7" />
+        <pathText k="name" font-size="10" fill="{texto}" stroke="{texto_halo}" stroke-width="2.5" priority="-7" repeat-gap="600" />
     </rule>
-    <rule e="way" k="natural|waterway|landuse" v="water|river|reservoir|riverbank" zoom-min="14">
-        <caption k="name" font-size="10" font-style="italic" fill="{rio}" stroke="{texto_halo}" stroke-width="2" priority="-20" />
-    </rule>
-    <rule e="node" k="place" v="city">
+    <!-- M0.40: nome da cidade so de longe (de perto ele caia no meio das ruas) -->
+    <rule e="node" k="place" v="city" zoom-max="13">
         <caption k="name" font-size="17" font-style="bold" fill="{lugar}" stroke="{lugar_halo}" stroke-width="3" priority="100" />
     </rule>
-    <rule e="node" k="place" v="town" zoom-min="9">
+    <rule e="node" k="place" v="town" zoom-min="9" zoom-max="14">
         <caption k="name" font-size="14" font-style="bold" fill="{lugar}" stroke="{lugar_halo}" stroke-width="3" priority="80" />
     </rule>
     <rule e="node" k="place" v="village|suburb" zoom-min="12">
