@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/portfolio-banner.svg" alt="WaspFiber — Documentação de redes ópticas" width="100%"></p>
 
-![Status](https://img.shields.io/badge/status-beta-d97706)
+![Status](https://img.shields.io/badge/status-1.0-16a34a)
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
 ![FTTx](https://img.shields.io/badge/Redes-FTTx-0f766e)
@@ -87,7 +87,7 @@ xvfb-run -a python teste_gui.py   # interface (Linux) ou: python teste_gui.py
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versão atual: **B0.32** (beta).
+Versão atual: **B1.0** (PC) / **M1.0** (Android).
 
 ---
 
