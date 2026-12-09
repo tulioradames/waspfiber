@@ -2,6 +2,7 @@ package com.waspfiber.app
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -221,7 +222,143 @@ object Api {
     }
 
     /** baixa /api/mapas/<id> pra `parte`, continuando de onde parou (Range) */
-    suspend fun baixarMapa(id: String, parte: File, progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+    /** M0.41: o servidor antigo nao entende "bytes=N-M": volta pra uma conexao so */
+    private class SemFaixas : Exception()
+
+    const val CONEXOES_MAPA = 4
+
+    /** faixas do arquivo: [inicio, fim (exclusivo), ja baixado ate] - uma por linha */
+    fun lerFaixas(arq: File, total: Long): MutableList<LongArray>? {
+        if (!arq.exists()) return null
+        return try {
+            val r = ArrayList<LongArray>()
+            for (l in arq.readLines()) {
+                val p = l.trim().split(" ")
+                if (p.size != 3) continue
+                val f = longArrayOf(p[0].toLong(), p[1].toLong(), p[2].toLong())
+                if (f[0] < 0L || f[1] > total || f[2] < f[0] || f[2] > f[1]) return null
+                r.add(f)
+            }
+            if (r.isEmpty()) null else r
+        } catch (e: Exception) { null }
+    }
+
+    /** quanto do mapa ja chegou (pra mostrar a barra antes de continuar) */
+    fun feitoDasFaixas(arq: File, total: Long): Long? {
+        val fs = lerFaixas(arq, total) ?: return null
+        var falta = 0L
+        for (f in fs) falta += f[1] - f[2]
+        return total - falta
+    }
+
+    private fun gravarFaixas(arq: File, fs: List<LongArray>) {
+        val sb = StringBuilder()
+        for (f in fs) sb.append(f[0]).append(' ').append(f[1]).append(' ').append(f[2]).append('\n')
+        val tmp = File(arq.path + ".tmp")
+        tmp.writeText(sb.toString())
+        if (!tmp.renameTo(arq)) { arq.delete(); tmp.renameTo(arq) }
+    }
+
+    /**
+     * M0.41: baixa o mapa em CONEXOES_MAPA faixas ao mesmo tempo, gravando direto
+     * no lugar certo do arquivo (o Funnel limita cada conexao; 4 juntas ~3x mais
+     * rapido). Retoma de onde parou ("parte.faixas" guarda onde cada uma esta).
+     */
+    suspend fun baixarMapa(id: String, parte: File, total: Long, progresso: (Long, Long) -> Unit) {
+        if (total <= 0L) { baixarMapaUmaConexao(id, parte, progresso); return }
+        val marcas = File(parte.path + ".faixas")
+        try {
+            withContext(Dispatchers.IO) { baixarEmFaixas(id, parte, marcas, total, progresso) }
+        } catch (e: SemFaixas) {
+            marcas.delete(); parte.delete()
+            baixarMapaUmaConexao(id, parte, progresso)
+        }
+    }
+
+    private suspend fun baixarEmFaixas(id: String, parte: File, marcas: File, total: Long,
+                                       progresso: (Long, Long) -> Unit) {
+        var fs: MutableList<LongArray>? = lerFaixas(marcas, total)
+        if (fs == null || !parte.exists()) {
+            // continua um download antigo (de uma conexao so): o comeco ja esta pronto
+            val ja: Long = if (parte.exists() && !marcas.exists()) minOf(parte.length(), total) else 0L
+            val novas = ArrayList<LongArray>()
+            val resto: Long = total - ja
+            val n: Int = if (resto < 4L * 1024 * 1024) 1 else CONEXOES_MAPA
+            for (i in 0 until n) {
+                val a: Long = ja + resto * i / n
+                val b: Long = ja + resto * (i + 1) / n
+                novas.add(longArrayOf(a, b, a))
+            }
+            fs = novas
+        }
+        val faixas: MutableList<LongArray> = fs
+        java.io.RandomAccessFile(parte, "rw").use { if (it.length() != total) it.setLength(total) }
+        gravarFaixas(marcas, faixas)
+        val trava = Any()
+        var ultimo = 0L
+        fun avisar(forcar: Boolean) {
+            var falta = 0L
+            synchronized(trava) {
+                for (f in faixas) falta += f[1] - f[2]
+                val feito: Long = total - falta
+                if (forcar || feito - ultimo > (1L shl 20)) {
+                    ultimo = feito
+                    gravarFaixas(marcas, faixas)
+                    progresso(feito, total)
+                }
+            }
+        }
+        avisar(true)
+        kotlinx.coroutines.coroutineScope {
+            for (f in faixas) {
+                if (f[2] >= f[1]) continue
+                launch(Dispatchers.IO) { baixarFaixa(id, parte, f, total, trava) { avisar(false) } }
+            }
+        }
+        avisar(true)
+        marcas.delete()
+    }
+
+    private suspend fun baixarFaixa(id: String, parte: File, f: LongArray, total: Long, trava: Any,
+                                    andou: () -> Unit) = withContext(Dispatchers.IO) {
+        val c = try { URL(servidor + "/api/mapas/" + q(id)).openConnection() as HttpURLConnection }
+                catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true) }
+        try {
+            c.connectTimeout = 20000; c.readTimeout = 60000
+            token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            c.setRequestProperty("Range", "bytes=${f[2]}-${f[1] - 1}")
+            val st = c.responseCode
+            if (st == 200 && (f[2] > 0L || f[1] < total)) throw SemFaixas()
+            if (st != 200 && st != 206) {
+                val txt = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                val j = try { JSONObject(txt) } catch (e: Exception) { JSONObject() }
+                throw ErroServidor(j.optString("erro").ifBlank { "O servidor respondeu $st." }, st)
+            }
+            java.io.RandomAccessFile(parte, "rw").use { sai ->
+                sai.seek(f[2])
+                c.inputStream.use { ent ->
+                    val buf = ByteArray(1 shl 16)
+                    while (true) {
+                        ensureActive()
+                        val pos: Long = synchronized(trava) { f[2] }
+                        val quer: Int = minOf(buf.size.toLong(), f[1] - pos).toInt()
+                        if (quer <= 0) break
+                        val n = ent.read(buf, 0, quer)
+                        if (n < 0) break
+                        sai.write(buf, 0, n)
+                        synchronized(trava) { f[2] = pos + n }
+                        andou()
+                    }
+                }
+            }
+            if (f[2] < f[1]) throw ErroServidor("Download incompleto.", semConexao = true)
+        } catch (e: ErroServidor) { throw e
+        } catch (e: SemFaixas) { throw e
+        } catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true)
+        } finally { c.disconnect() }
+    }
+
+    suspend fun baixarMapaUmaConexao(id: String, parte: File, progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         val inicio = if (parte.exists()) parte.length() else 0L
         val c = try { URL(servidor + "/api/mapas/" + q(id)).openConnection() as HttpURLConnection }
                 catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true) }

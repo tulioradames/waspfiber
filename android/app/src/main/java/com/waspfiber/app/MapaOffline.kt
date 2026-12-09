@@ -93,9 +93,11 @@ object MapaOffline {
             val marca = File(dir(app), "${m.id}.map.parte.versao")
             try {
                 // parte de outra versao do mapa nao serve
-                if (marca.exists() && marca.readText() != m.versao) parte.delete()
+                if (marca.exists() && marca.readText() != m.versao) {
+                    parte.delete(); File(parte.path + ".faixas").delete()
+                }
                 marca.writeText(m.versao)
-                Api.baixarMapa(m.id, parte) { feito, total ->
+                Api.baixarMapa(m.id, parte, m.bytes) { feito, total ->
                     val p = if (total > 0) feito.toFloat() / total else 0f
                     launch(Dispatchers.Main) { progresso = p }
                 }
@@ -125,13 +127,19 @@ object MapaOffline {
     fun apagar(ctx: Context, id: String) {
         File(dir(ctx), "$id.map").delete()
         File(dir(ctx), "$id.map.parte").delete()
+        File(dir(ctx), "$id.map.parte.faixas").delete()
         val j = try { JSONObject(meta(ctx).readText()) } catch (e: Exception) { JSONObject() }
         j.remove(id); meta(ctx).writeText(j.toString())
         carregar(ctx)
     }
 
     fun bytesNoCelular(ctx: Context, id: String) = File(dir(ctx), "$id.map").takeIf { it.exists() }?.length() ?: 0L
-    fun bytesParte(ctx: Context, id: String) = File(dir(ctx), "$id.map.parte").takeIf { it.exists() }?.length() ?: 0L
+    fun bytesParte(ctx: Context, id: String): Long {
+        val parte = File(dir(ctx), "$id.map.parte")
+        if (!parte.exists()) return 0L
+        // M0.41: em faixas o arquivo ja nasce do tamanho final; o que chegou esta em .faixas
+        return Api.feitoDasFaixas(File(parte.path + ".faixas"), parte.length()) ?: parte.length()
+    }
 
     /**
      * Poe no MapView o mapa certo (M0.13): com internet, o mapa online escolhido

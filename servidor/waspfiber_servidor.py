@@ -74,7 +74,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.90"
+VERSAO_SERVIDOR = "B0.91"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -1205,38 +1205,46 @@ class Manipulador(BaseHTTPRequestHandler):
         return False
 
     def _enviar_arquivo(self, caminho, versao, tipo=None, nome=None):
-        """Manda o arquivo em pedacos; com "Range: bytes=N-" continua de onde parou."""
+        """Manda o arquivo em pedacos; com "Range: bytes=N-" continua de onde parou.
+        B0.91: tambem "bytes=N-M" (o celular baixa o mapa em varias faixas ao
+        mesmo tempo - o Funnel limita a velocidade de cada conexao)."""
         total = os.path.getsize(caminho)
-        inicio = 0
+        inicio, fim = 0, total - 1
         faixa = self.headers.get("Range") or ""
-        m = re.fullmatch(r"bytes=(\d+)-", faixa.strip())
+        m = re.fullmatch(r"bytes=(\d+)-(\d*)", faixa.strip())
+        parcial = False
         if m:
             inicio = int(m.group(1))
-            if inicio >= total:
+            if m.group(2):
+                fim = min(int(m.group(2)), total - 1)
+            if inicio >= total or fim < inicio:
                 self.send_response(416)
                 self.send_header("Content-Range", "bytes */%d" % total)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-        self.send_response(206 if inicio else 200)
+            parcial = inicio > 0 or fim < total - 1
+        self.send_response(206 if parcial else 200)
         self.send_header("Content-Type", tipo or "application/octet-stream")
-        self.send_header("Content-Length", str(total - inicio))
+        self.send_header("Content-Length", str(fim - inicio + 1))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("ETag", '"%s"' % versao)
         if nome:
             self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
-        if inicio:
-            self.send_header("Content-Range", "bytes %d-%d/%d" % (inicio, total - 1, total))
+        if parcial:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (inicio, fim, total))
         self.end_headers()
         if self.command == "HEAD":
             return
+        falta = fim - inicio + 1
         with open(caminho, "rb") as arq:
             arq.seek(inicio)
-            while True:
-                bloco = arq.read(1 << 20)
+            while falta > 0:
+                bloco = arq.read(min(1 << 20, falta))
                 if not bloco:
                     break
                 self.wfile.write(bloco)
+                falta -= len(bloco)
 
     def _sessao(self):
         cab = self.headers.get("Authorization") or ""

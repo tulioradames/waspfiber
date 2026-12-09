@@ -282,6 +282,24 @@ _st, _h, _dados = _baixar(1000000)
 checar(_st == 206 and _dados == _conteudo[1000000:] and
        _h.get("Content-Range") == "bytes 1000000-%d/%d" % (len(_conteudo) - 1, len(_conteudo)),
        "continua de onde parou (Range)")
+# B0.91: faixas fechadas (o celular baixa em 4 conexoes)
+def _faixa(cab):
+    r = _ur.Request(url + "/api/mapas/nordeste", headers={"Authorization": "Bearer " + c.token, "Range": cab})
+    try:
+        with _ur.urlopen(r) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, b""
+import urllib.error
+_n = len(_conteudo)
+_cortes = [0, _n // 4, _n // 2, 3 * _n // 4, _n]
+_pedacos = [_faixa("bytes=%d-%d" % (a, b - 1)) for a, b in zip(_cortes, _cortes[1:])]
+checar(all(p[0] == 206 for p in _pedacos[1:]) and b"".join(p[2] for p in _pedacos) == _conteudo
+       and _pedacos[1][1].get("Content-Range") == "bytes %d-%d/%d" % (_cortes[1], _cortes[2] - 1, _n),
+       "B0.91: 4 faixas fechadas juntas dao o mapa inteiro", [p[0] for p in _pedacos])
+_st, _h, _dados = _faixa("bytes=10-%d" % (_n + 500))
+checar(_st == 206 and _dados == _conteudo[10:], "B0.91: faixa alem do fim e cortada no fim")
+checar(_faixa("bytes=%d-" % _n)[0] == 416 and _faixa("bytes=50-10")[0] == 416, "B0.91: faixa invalida = 416")
 checar(erro_de(lambda: c.pedir("GET", "/api/mapas/..%2fsessoes")) is not None, "nome de mapa invalido: recusa")
 _sem = nuvem.Conexao(url)
 checar(erro_de(lambda: _sem.pedir("GET", "/api/mapas")) is not None, "sem login nao baixa mapa")
