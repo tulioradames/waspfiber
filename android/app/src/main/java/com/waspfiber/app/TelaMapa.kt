@@ -461,7 +461,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             FaixaOffline()
         } },
         floatingActionButton = {
-            if (escolhido == null && grupo.isEmpty() && pontoNovo == null && caboEscolhido == null) Column(horizontalAlignment = Alignment.End,
+            // M1.1: o cartao do tracado tambem esconde os botoes (cobriam o "Alterar traçado")
+            if (escolhido == null && grupo.isEmpty() && pontoNovo == null && caboEscolhido == null &&
+                tracadoEscolhido == null) Column(horizontalAlignment = Alignment.End,
                                           verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SmallFloatingActionButton(onClick = {
                     val p = minhaPosicao()
