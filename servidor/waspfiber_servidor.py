@@ -43,9 +43,9 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     GET  /api/cidades/<c>/diagramas/<d>
     PUT  /api/cidades/<c>/diagramas/<d>      {conteudo, versao_base, forcar?}
     POST /api/cidades/<c>/renomear           {nome, uf}
-    DELETE /api/cidades/<c>                  (admin; vai pra lixeira)
+    DELETE /api/cidades/<c>                  (B0.92: qualquer usuario; vai pra lixeira)
     POST /api/cidades/<c>/diagramas/<d>/renomear   {nome}
-    DELETE /api/cidades/<c>/diagramas/<d>    (admin; vai pra lixeira)
+    DELETE /api/cidades/<c>/diagramas/<d>    (B0.92: qualquer usuario; vai pra lixeira)
 
 Site e atualizacao automatica (B0.84, publicos):
     GET  /  ou  /baixar                      pagina de download (PC e celular)
@@ -74,7 +74,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B0.91"
+VERSAO_SERVIDOR = "B0.92"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -1354,8 +1354,6 @@ class Manipulador(BaseHTTPRequestHandler):
                     raise ErroApi(404, "O mapa dessa cidade ainda nao esta pronto.", {"mapa": est})
                 return self._enviar_arquivo(a.caminho_mapa_cidade(est["id"]), est["versao"])
             if len(rota) == 2 and rota[0] == "cidades" and metodo == "DELETE":
-                if not admin:
-                    raise ErroApi(403, "So os gestores da empresa excluem cidades.")
                 return self._responder(200, a.excluir_cidade(emp, rota[1], por))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "renomear" \
                     and metodo == "POST":
@@ -1378,8 +1376,6 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._responder(200, a.alterar_tracado(emp, rota[1], rota[3], self._corpo(), por))
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "tracados" \
                     and rota[3] == "remover" and metodo == "POST":
-                if not admin:
-                    raise ErroApi(403, "So os gestores da empresa excluem traçados.")
                 return self._responder(200, a.remover_tracados(emp, rota[1], self._corpo().get("ids"), por))
             # B0.88: observacao do local (PUT {"texto": "..."})
             if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
@@ -1397,8 +1393,6 @@ class Manipulador(BaseHTTPRequestHandler):
                                                                remover=rota[5]))
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and metodo == "DELETE":
-                if not admin:
-                    raise ErroApi(403, "So os gestores da empresa excluem diagramas.")
                 return self._responder(200, a.excluir_diagrama(emp, rota[1], rota[3], por))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "diagramas":
                 if metodo == "GET":

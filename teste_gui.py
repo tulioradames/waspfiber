@@ -1309,9 +1309,9 @@ app.conexao = _tmp_c
 tela.escolher_cidade(_tmp_c.cidades()[0])
 app.update()
 _l2 = next(iter(tela.linhas_diagrama.values()))
-checar(tela.bt_excluir_cidade.winfo_manager() == "" and tela.bt_editar_cidade.winfo_manager() == "pack"
-       and [b.nome_icone for b in _l2.botoes_acao] == ["image", "pencil"],
-       "usuaria comum: fotos e lapis (sem lixeira)")
+checar(tela.bt_excluir_cidade.winfo_manager() == "pack" and tela.bt_editar_cidade.winfo_manager() == "pack"
+       and [b.nome_icone for b in _l2.botoes_acao] == ["image", "pencil", "trash-2"],
+       "B0.92: usuaria comum tambem exclui (fotos, lapis e lixeira)")
 app.conexao = _salva
 tela.cidade = None
 form.campos["senha"].insert(0, "senha-teste-123")

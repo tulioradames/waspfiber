@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B0.90"
+VERSAO = "B0.92"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -5402,7 +5402,7 @@ class DialogTracados(DialogoBase):
         botoes.pack(fill="x", pady=(8, 0))
         ttk.Button(botoes, text="Ver no mapa", command=self._ver).pack(side="left")
         ttk.Button(botoes, text="Renomear", command=self._renomear).pack(side="left", padx=(6, 0))
-        if self.tela._admin():
+        if self.tela._pode_excluir():
             ttk.Button(botoes, text="Excluir", command=self._excluir).pack(side="left", padx=(6, 0))
         self._encher()
         return self.lista
@@ -6393,7 +6393,7 @@ class DialogPedidos(tk.Toplevel):
         tk.Label(self, text="Pedidos de acesso", bg=t["ui_fundo"], fg=t["ui_texto"],
                  font=(app.fonte_titulo, 13)).pack(anchor="w", padx=18, pady=(16, 2))
         tk.Label(self, text="Contas criadas com o e-mail da empresa. Gestor: cuida da empresa "
-                            "(libera acessos, exclui). T\u00e9cnico: documenta.",
+                            "(libera acessos). T\u00e9cnico: documenta e tamb\u00e9m exclui.",
                  bg=t["ui_fundo"], fg=t["ui_texto_fraco"], font=(app.fonte_ui, 9)).pack(
             anchor="w", padx=18)
         self.lista = ListaRolavel(self, t)
@@ -6858,7 +6858,7 @@ class TelaInicio(tk.Frame):
             linha.marcar(chave == cidade["id"])
         self._esconder_aviso()
         self.lbl_cidade.configure(text=cidade["titulo"])
-        if self._admin():
+        if self._pode_excluir():
             self.bt_excluir_cidade.pack(side="left", pady=(6, 0))
         else:
             self.bt_excluir_cidade.pack_forget()
@@ -6986,12 +6986,16 @@ class TelaInicio(tk.Frame):
         # B0.51: gestor liberado no programa pode o mesmo que o admin
         return bool(self.conexao and self.conexao.info.get("papel") in ("admin", "gestor"))
 
+    def _pode_excluir(self):
+        # B0.92: todo usuario da empresa exclui cidade, local e tracado (vai pra lixeira)
+        return bool(self.conexao)
+
     def _acoes_diagrama(self, item):
         acoes = [("image", "Fotos e observação", lambda i=item: self.abrir_fotos(i))]
         if sem_diagrama(item):
             acoes.append(("map-pin", "Marcar no mapa", lambda i=item: self.marcar_no_mapa(i)))
         acoes.append(("pencil", "Renomear", lambda i=item: self.renomear_diagrama(i)))
-        if self._admin():
+        if self._pode_excluir():
             acoes.append(("trash-2", "Excluir", lambda i=item: self.excluir_diagrama(i)))
         return acoes
 
@@ -7613,7 +7617,7 @@ class TelaInicio(tk.Frame):
         menu.add_separator()
         menu.add_command(label="Alterar traçado...", command=lambda: self.alterar_tracado(tr))
         menu.add_command(label="Renomear...", command=lambda: self.renomear_tracado(tr))
-        if self._admin():
+        if self._pode_excluir():
             menu.add_command(label="Excluir traçado", command=lambda: self.excluir_tracados([tr]))
         menu.add_command(label="Todos os traçados...", command=self.abrir_tracados)
         menu.tk_popup(x, y)
@@ -7646,7 +7650,7 @@ class TelaInicio(tk.Frame):
         return ok
 
     def excluir_tracados(self, lista):
-        if not lista or not self._admin():
+        if not lista or not self._pode_excluir():
             return False
         texto = ("Excluir o traçado \"%s\"?" % lista[0]["nome"]) if len(lista) == 1 else \
             "Excluir %d traçados?" % len(lista)

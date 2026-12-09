@@ -205,18 +205,14 @@ checar(c.abrir(cid2["id"], d_tmp["id"])["conteudo"]["local"]["nome"] == "CTO Nov
 comum_e = nuvem.Conexao.criar_conta("Comum", "comum@juniortelecom.com.br", "senha-comum-1", url)
 adm.decidir_pedido("comum@juniortelecom.com.br", True)
 comum = nuvem.Conexao.entrar_email("comum@juniortelecom.com.br", "senha-comum-1", url)
-e = erro_de(lambda: comum.excluir_diagrama(cid2["id"], d_tmp["id"]))
-checar(e and e.status == 403, "quem nao e admin nao exclui diagrama")
-e = erro_de(lambda: comum.excluir_cidade(cid2["id"]))
-checar(e and e.status == 403, "quem nao e admin nao exclui cidade")
 checar(comum.renomear_diagrama(cid2["id"], d_tmp["id"], "CTO Nova 02")["titulo"] == "CTO Nova 02",
        "quem nao e admin renomeia")
-adm.excluir_diagrama(cid2["id"], d_tmp["id"])
+comum.excluir_diagrama(cid2["id"], d_tmp["id"])     # B0.92: qualquer usuario exclui
 checar(c.diagramas(cid2["id"]) == [] and erro_de(lambda: c.abrir(cid2["id"], d_tmp["id"])).status == 404,
        "diagrama excluido some")
 lix_d = os.path.join(dados, "empresas", "junior-telecom", "cidades", cid2["id"], "lixeira")
 checar(os.path.isdir(lix_d) and len(os.listdir(lix_d)) == 1, "diagrama vai pra lixeira (nao apaga)")
-adm.excluir_cidade(cid2["id"])
+comum.excluir_cidade(cid2["id"])                     # B0.92: qualquer usuario exclui
 checar(cid2["id"] not in [x["id"] for x in c.cidades()], "cidade excluida some da lista")
 lix_c = os.path.join(dados, "empresas", "junior-telecom", "lixeira")
 checar(os.path.isdir(lix_c) and any(n.startswith(cid2["id"]) for n in os.listdir(lix_c)),
@@ -578,13 +574,10 @@ checar(e and e.status == 400 and len(c6.tracados(cid6["id"])[1]["pontos"]) == 3,
        "B0.90: desenho com 1 ponto e recusado e nao estraga o tracado")
 a6.definir_usuario("img", "tec", "Tecnico", "senha-tec-123456", "tecnico")
 _ana6 = nuvem.Conexao.entrar(url6, "img", "tec", "senha-tec-123456")
-e = erro_de(lambda: _ana6.remover_tracados(cid6["id"], [tr[0]["id"]]))
-checar(e and e.status == 403 and len(_ana6.tracados(cid6["id"])) == 2,
-       "tecnico ve os tracados mas nao exclui")
-tr = c6.remover_tracados(cid6["id"], [tr[0]["id"]])
+tr = _ana6.remover_tracados(cid6["id"], [tr[0]["id"]])     # B0.92: tecnico tambem exclui
 lixo_t = ws._ler_json(os.path.join(a6._p_cidade("img", cid6["id"]), "tracados-lixeira.json"), {})
-checar(len(tr) == 1 and len(lixo_t["tracados"]) == 1 and lixo_t["tracados"][0]["removido_por"] == "Chefe",
-       "excluir leva o tracado pra lixeira da cidade")
+checar(len(tr) == 1 and len(lixo_t["tracados"]) == 1 and lixo_t["tracados"][0]["removido_por"] == "Tecnico",
+       "B0.92: tecnico exclui o tracado e ele vai pra lixeira da cidade")
 srv6.shutdown()
 
 print("== B0.84: site de download e atualizacao automatica ==")
