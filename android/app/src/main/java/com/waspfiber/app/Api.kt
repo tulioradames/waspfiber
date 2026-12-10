@@ -69,6 +69,9 @@ object Api {
      *  o APK de teste usa um servidor de teste */
     var servidor: String = BuildConfig.SERVIDOR
     var token: String? = null
+    /** token de dispositivo: quem ja entrou deste celular nao e travado por um
+     *  estranho errando a senha de proposito (o servidor conta os erros a parte) */
+    var dispositivo: String? = null
 
     private suspend fun pedir(metodo: String, caminho: String, corpo: JSONObject? = null,
                               tempo: Int = 20000): JSONObject = withContext(Dispatchers.IO) {
@@ -122,8 +125,11 @@ object Api {
     }
 
     suspend fun entrar(email: String, senha: String): Sessao {
-        val r = pedir("POST", "/api/entrar", JSONObject().put("email", email).put("senha", senha))
+        val corpo = JSONObject().put("email", email).put("senha", senha)
+        dispositivo?.let { corpo.put("dispositivo", it) }
+        val r = pedir("POST", "/api/entrar", corpo)
         token = r.getString("token")
+        r.optString("dispositivo").takeIf { it.isNotEmpty() }?.let { dispositivo = it }
         return Sessao(r.getString("token"), r.optString("usuario", email), r.optString("nome"),
                       r.optString("papel", "usuario"), r.optString("empresa"),
                       r.optString("empresa_nome"))

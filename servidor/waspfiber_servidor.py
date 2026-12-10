@@ -8,6 +8,7 @@ Organizacao em disco (pasta de dados):
 
     dados/
         sessoes.json
+        dispositivos.json                aparelhos que ja entraram (so o hash do token)
         empresas/<empresa>/
             empresa.json                 nome da empresa
             usuarios.json                usuarios (senha guardada com PBKDF2)
@@ -81,10 +82,17 @@ EXTENSAO = ".wasp.json"
 MAX_CORPO = 25 * 1024 * 1024
 DIAS_SESSAO = 30
 MAX_HISTORICO = 30
-# bloqueio de senha errada (B0.40): 5 erros em 15 min travam aquele login por 15 min
+# bloqueio de senha errada (B0.40): 5 erros em 15 min travam aquele login por 15 min.
+# Os erros contam separados por "dispositivo": quem ja entrou daquele PC/celular
+# recebe um token de dispositivo e tem a sua propria conta de erros - assim um
+# estranho errando a senha de proposito trava so as tentativas sem dispositivo,
+# nunca o dono da conta no aparelho de sempre.
 MAX_ERROS_LOGIN = 5
 JANELA_ERROS_S = 15 * 60
 BLOQUEIO_S = 15 * 60
+DIAS_DISPOSITIVO = 180          # token de dispositivo sem uso por mais que isso vence
+MAX_DISPOSITIVOS_CONTA = 10     # por conta: os mais antigos saem
+_SAL_FALSO = secrets.token_hex(16)   # conta que nao existe gasta o mesmo PBKDF2
 # backup automatico (B0.40): um .tar.gz por dia, guarda os ultimos 14
 INTERVALO_BACKUP_S = 24 * 3600
 MAX_BACKUPS = 14
@@ -340,7 +348,9 @@ class Armazem:
         self.trava = threading.RLock()
         self.gerador = None          # B0.50: GeradorMapas (recorta o mapa de cada cidade)
         self.sessoes =_ler_json(os.path.join(self.pasta, "sessoes.json"), {}) or {}
-        self.erros_login = {}        # (empresa, login) -> [instantes dos erros]
+        self.erros_login = {}        # (grupo, empresa, login[, dispositivo]) -> [instantes]
+        # sha256(token de dispositivo) -> {empresa, login, usado}
+        self.dispositivos = _ler_json(os.path.join(self.pasta, "dispositivos.json"), {}) or {}
 
     # ---------------- mapas offline (B0.49) ----------------
     def listar_mapas(self):
@@ -512,7 +522,10 @@ class Armazem:
         with self.trava:
             usuarios = self._usuarios(empresa_id)
             if email in usuarios:
-                raise ErroApi(409, "Ja existe uma conta com esse e-mail. Use 'Entrar'.")
+                # mesma resposta (e o mesmo tempo) de um pedido novo: "criar conta"
+                # nao pode servir pra descobrir quais e-mails ja tem conta
+                hash_senha(senha, _SAL_FALSO)
+                return {"empresa_nome": empresa["nome"], "status": "pendente"}
             if len([u for u in usuarios.values() if u.get("status") == "pendente"]) >= 50:
                 raise ErroApi(429, "Muitos pedidos de acesso aguardando aprovacao nessa empresa.")
             self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente")
@@ -541,28 +554,68 @@ class Armazem:
             _gravar_json(caminho, usuarios)
         return {"ok": True}
 
-    def entrar_email(self, email, senha):
+    def entrar_email(self, email, senha, dispositivo=None):
         empresa_id, _ = self.empresa_do_email(email)
         if not empresa_id:
+            hash_senha(senha or "", _SAL_FALSO)   # mesmo tempo de uma conta que existe
             time.sleep(1.0)
             raise ErroApi(401, "E-mail ou senha incorretos.")
-        return self.entrar(empresa_id, email, senha)
+        return self.entrar(empresa_id, email, senha, dispositivo)
 
     def _bloqueado(self, chave):
         """Minutos que faltam pra liberar o login (0 = liberado)."""
         agora = time.time()
+        if len(self.erros_login) > 10000:      # logins inventados nao enchem a memoria
+            for k in [k for k, v in self.erros_login.items()
+                      if not v or agora - v[-1] > max(JANELA_ERROS_S, BLOQUEIO_S)]:
+                del self.erros_login[k]
         erros = [t for t in self.erros_login.get(chave, []) if agora - t < JANELA_ERROS_S]
         self.erros_login[chave] = erros
         if len(erros) >= MAX_ERROS_LOGIN and agora - erros[-1] < BLOQUEIO_S:
             return int((BLOQUEIO_S - (agora - erros[-1])) // 60) + 1
         return 0
 
-    def entrar(self, empresa_id, login, senha):
+    def _dispositivo_da_conta(self, dispositivo, empresa_id, login):
+        """Hash do token de dispositivo, se ele e mesmo desta conta (senao None)."""
+        if not isinstance(dispositivo, str) or not dispositivo:
+            return None
+        h = hashlib.sha256(dispositivo.encode("utf-8")).hexdigest()
+        d = self.dispositivos.get(h)
+        if d and d.get("empresa") == empresa_id and d.get("login") == login \
+                and time.time() - d.get("usado", 0) < DIAS_DISPOSITIVO * 86400:
+            return h
+        return None
+
+    def _lembrar_dispositivo(self, h_antigo, empresa_id, login):
+        """Depois de entrar: renova o dispositivo (ou cria um). Devolve o token
+        (None = continua o mesmo). Chamar com a trava."""
+        agora = time.time()
+        token = None
+        if h_antigo is None:
+            token = secrets.token_urlsafe(32)
+            h_antigo = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        self.dispositivos[h_antigo] = {"empresa": empresa_id, "login": login, "usado": agora}
+        da_conta = sorted((d["usado"], h) for h, d in self.dispositivos.items()
+                          if d.get("empresa") == empresa_id and d.get("login") == login)
+        for _, h in da_conta[:-MAX_DISPOSITIVOS_CONTA]:
+            del self.dispositivos[h]
+        for h in [h for h, d in self.dispositivos.items()
+                  if agora - d.get("usado", 0) > DIAS_DISPOSITIVO * 86400]:
+            del self.dispositivos[h]
+        _gravar_json(os.path.join(self.pasta, "dispositivos.json"), self.dispositivos)
+        return token
+
+    def entrar(self, empresa_id, login, senha, dispositivo=None):
         empresa_id = slug(empresa_id)
         login = (login or "").strip().lower()
-        chave = (empresa_id, login)
         with self.trava:
+            h_disp = self._dispositivo_da_conta(dispositivo, empresa_id, login)
+            chave = ("disp", empresa_id, login, h_disp) if h_disp else ("anon", empresa_id, login)
             minutos = self._bloqueado(chave)
+            if not minutos:
+                # reserva a tentativa ANTES de conferir a senha: pedidos em
+                # paralelo contam todos e nao passam do limite (sai no acerto)
+                self.erros_login.setdefault(chave, []).append(time.time())
         if minutos:
             raise ErroApi(429, "Muitas tentativas com senha errada. Tente de novo em %d minuto%s."
                           % (minutos, "" if minutos == 1 else "s"))
@@ -572,30 +625,31 @@ class Armazem:
         except ErroApi:
             empresa, usuarios = None, {}
         conta = (usuarios or {}).get(login)
-        ok = False
-        if conta:
-            _, h = hash_senha(senha or "", conta["sal"])
-            ok = hmac.compare_digest(h, conta["hash"])
+        # conta inexistente gasta o mesmo PBKDF2: o tempo da resposta nao
+        # revela quais e-mails tem conta
+        _, h = hash_senha(senha or "", conta["sal"] if conta else _SAL_FALSO)
+        ok = bool(conta) and hmac.compare_digest(h, conta["hash"])
         if not (empresa and ok):
-            with self.trava:
-                self.erros_login.setdefault(chave, []).append(time.time())
             time.sleep(1.0)          # freia tentativa de adivinhar senha
             raise ErroApi(401, "E-mail ou senha incorretos." if "@" in login
                           else "Empresa, usuario ou senha incorretos.")
         with self.trava:
             self.erros_login.pop(chave, None)
+            self.erros_login.pop(("anon", empresa_id, login), None)   # o dono provou quem e
         if conta.get("status") == "pendente":
             raise ErroApi(403, "Sua conta ainda aguarda a aprovacao do administrador da %s."
                           % empresa["nome"])
         papel = conta.get("papel", "usuario")
         token = secrets.token_urlsafe(32)
         with self.trava:
+            novo_disp = self._lembrar_dispositivo(h_disp, empresa_id, login)
             self._limpar_sessoes()
             self.sessoes[token] = {"empresa": empresa_id, "usuario": login, "papel": papel,
                                    "nome": conta["nome"], "expira": time.time() + DIAS_SESSAO * 86400}
             _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
         return {"token": token, "usuario": login, "nome": conta["nome"], "papel": papel,
-                "empresa": empresa_id, "empresa_nome": empresa["nome"]}
+                "empresa": empresa_id, "empresa_nome": empresa["nome"],
+                "dispositivo": novo_disp or dispositivo}
 
     def sair(self, token):
         with self.trava:
@@ -1147,13 +1201,31 @@ class Manipulador(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
         self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(corpo)
 
+    def _tamanho_corpo(self):
+        """Content-Length validado (ausente = 0). Chunked, negativo ou invalido:
+        a conexao fecha - senao rfile.read(-1) leria ate o fim da conexao."""
+        if self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            raise ErroApi(411, "Envie o tamanho do corpo (Content-Length).")
+        try:
+            tamanho = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            tamanho = -1
+        if tamanho < 0:
+            self.close_connection = True
+            raise ErroApi(400, "Content-Length invalido.")
+        return tamanho
+
     def _corpo(self):
-        tamanho = int(self.headers.get("Content-Length") or 0)
+        tamanho = self._tamanho_corpo()
         if tamanho > MAX_CORPO:
+            self.close_connection = True
             raise ErroApi(413, "Arquivo grande demais.")
         if not tamanho:
             return {}
@@ -1163,8 +1235,9 @@ class Manipulador(BaseHTTPRequestHandler):
             raise ErroApi(400, "JSON invalido.")
 
     def _corpo_bruto(self, maximo):
-        tamanho = int(self.headers.get("Content-Length") or 0)
+        tamanho = self._tamanho_corpo()
         if tamanho > maximo:
+            self.close_connection = True
             raise ErroApi(413, "Arquivo grande demais.")
         return self.rfile.read(tamanho) if tamanho else b""
 
@@ -1269,9 +1342,10 @@ class Manipulador(BaseHTTPRequestHandler):
             if rota == ["entrar"] and metodo == "POST":
                 d = self._corpo()
                 if d.get("email"):
-                    return self._responder(200, a.entrar_email(d.get("email"), d.get("senha")))
+                    return self._responder(200, a.entrar_email(d.get("email"), d.get("senha"),
+                                                               d.get("dispositivo")))
                 return self._responder(200, a.entrar(d.get("empresa"), d.get("usuario"),
-                                                     d.get("senha")))
+                                                     d.get("senha"), d.get("dispositivo")))
             if rota == ["empresas"] and metodo == "GET":
                 # tela de login (B0.42): escolher a empresa e o e-mail ja vem com o
                 # dominio dela. So nome e dominios - nada de usuarios ou dados.

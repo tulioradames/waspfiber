@@ -152,8 +152,10 @@ e = erro_de(lambda: nuvem.Conexao.criar_conta("Zé", "ze@gmail.com", "senha-do-z
 checar(e and e.status == 400 and "dominio" in str(e), "criar conta com dominio de fora: recusa")
 r = nuvem.Conexao.criar_conta("Zé Técnico", "Ze@JuniorTelecom.com.br", "senha-do-ze-1", url)
 checar(r["status"] == "pendente" and r["empresa_nome"] == "Junior Telecom LTDA", "conta criada pendente")
-e = erro_de(lambda: nuvem.Conexao.criar_conta("Zé", "ze@juniortelecom.com.br", "senha-do-ze-1", url))
-checar(e and e.status == 409, "e-mail repetido: 409")
+r2 = nuvem.Conexao.criar_conta("Outro Zé", "ze@juniortelecom.com.br", "senha-do-intruso", url)
+checar(r2 == r, "e-mail repetido: mesma resposta de conta nova (nao revela quem tem conta)", r2)
+checar(ws._ler_json(os.path.join(dados, "empresas", "junior-telecom", "usuarios.json"))
+       ["ze@juniortelecom.com.br"]["nome"] == "Zé Técnico", "e-mail repetido nao mexe na conta que existe")
 e = erro_de(lambda: nuvem.Conexao.entrar_email("ze@juniortelecom.com.br", "senha-do-ze-1", url))
 checar(e and e.status == 403 and "aprovacao" in str(e), "pendente nao entra (403)")
 arm.renomear_usuario("junior-telecom", "tulio", "tulio@juniortelecom.com.br")
@@ -230,6 +232,124 @@ checar(nuvem.Conexao.entrar_email("tulio@juniortelecom.com.br", "senha-forte-123
 time.sleep(2.1)
 checar(nuvem.Conexao.entrar(url, "outro-provedor", "ana", "outra-senha-456").token,
        "passado o tempo, entra de novo")
+_respostas = []
+_trava_r = threading.Lock()
+
+
+def _tentar_errado():
+    e = erro_de(lambda: nuvem.Conexao.entrar(url, "outro-provedor", "ana", "chute"))
+    with _trava_r:
+        _respostas.append(e.status if e else 200)
+
+
+_ths = [threading.Thread(target=_tentar_errado) for _ in range(30)]
+for _t in _ths:
+    _t.start()
+for _t in _ths:
+    _t.join()
+checar(_respostas.count(401) <= ws.MAX_ERROS_LOGIN and _respostas.count(429) >= 30 - ws.MAX_ERROS_LOGIN,
+       "30 senhas em paralelo: so %d sao conferidas" % ws.MAX_ERROS_LOGIN,
+       "401=%d 429=%d" % (_respostas.count(401), _respostas.count(429)))
+time.sleep(2.1)
+checar(nuvem.Conexao.entrar(url, "outro-provedor", "ana", "outra-senha-456").token,
+       "depois do bloqueio em paralelo, entra de novo")
+
+print("== travar a conta de proposito nao tira o dono (dispositivo) ==")
+_ok = arm.entrar("outro-provedor", "ana", "outra-senha-456")
+_disp = _ok["dispositivo"]
+checar(isinstance(_disp, str) and len(_disp) > 20, "quem entra recebe um token de dispositivo")
+with open(os.path.join(dados, "dispositivos.json"), encoding="utf-8") as _fp:
+    _guardado = _fp.read()
+checar(_disp not in _guardado and "ana" in _guardado, "servidor guarda so o hash do token de dispositivo")
+for _ in range(ws.MAX_ERROS_LOGIN):
+    erro_de_arm = None
+    try:
+        arm.entrar("outro-provedor", "ana", "chute-do-estranho")
+    except ws.ErroApi as _e:
+        erro_de_arm = _e
+try:
+    arm.entrar("outro-provedor", "ana", "outra-senha-456")
+    _st = 200
+except ws.ErroApi as _e:
+    _st = _e.status
+checar(_st == 429, "estranho errando 5x: sem dispositivo fica travado", _st)
+_r = arm.entrar("outro-provedor", "ana", "outra-senha-456", _disp)
+checar(_r["token"] and _r["dispositivo"] == _disp, "o dono, no aparelho de sempre, entra mesmo assim")
+_falso = "x" * 43
+for _ in range(ws.MAX_ERROS_LOGIN + 2):
+    try:
+        arm.entrar("outro-provedor", "ana", "chute", _falso)
+    except ws.ErroApi as _e:
+        _st = _e.status
+checar(_st == 429, "token de dispositivo inventado nao ganha tentativas a mais", _st)
+try:
+    arm.entrar("junior-telecom", "tulio@juniortelecom.com.br", "senha-forte-123", _disp)
+    _outra = True
+except ws.ErroApi:
+    _outra = False
+for _ in range(ws.MAX_ERROS_LOGIN):
+    try:
+        arm.entrar("outro-provedor", "ana", "chute-com-disp", _disp)
+    except ws.ErroApi as _e:
+        _st = _e.status
+try:
+    arm.entrar("outro-provedor", "ana", "outra-senha-456", _disp)
+    _st = 200
+except ws.ErroApi as _e:
+    _st = _e.status
+checar(_outra and _st == 429, "dispositivo tambem trava com 5 erros (e vale so pra sua conta)", _st)
+time.sleep(2.1)
+
+print("== tempo de resposta nao revela quem tem conta ==")
+
+
+def _tempo(f):
+    t = time.time()
+    try:
+        f()
+    except ws.ErroApi:
+        pass
+    return time.time() - t
+
+
+_existe = sorted(_tempo(lambda: arm.entrar_email("tulio@juniortelecom.com.br", "errada-%d" % i))
+                 for i in range(3))[1]
+_nao = sorted(_tempo(lambda: arm.entrar_email("ninguem-%d@juniortelecom.com.br" % i, "errada"))
+              for i in range(3))[1]
+_fora = sorted(_tempo(lambda: arm.entrar_email("x%d@dominio-qualquer.com" % i, "errada"))
+               for i in range(3))[1]
+checar(abs(_existe - _nao) < 0.1 and abs(_existe - _fora) < 0.1,
+       "conta que existe, que nao existe e de outro dominio: mesmo tempo",
+       "%.2f / %.2f / %.2f s" % (_existe, _nao, _fora))
+arm.erros_login.clear()
+import socket
+
+
+def _pedido_cru(texto, espera=3.0):
+    s = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=espera)
+    s.sendall(texto.encode("latin-1"))
+    recebido = b""
+    try:
+        while True:
+            bloco = s.recv(65536)
+            if not bloco:
+                break
+            recebido += bloco
+    except socket.timeout:
+        recebido += b"<<TIMEOUT>>"
+    s.close()
+    return recebido.decode("latin-1")
+
+
+_r = _pedido_cru("POST /api/entrar HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n")
+checar(" 400 " in _r.split("\r\n")[0] and "<<TIMEOUT>>" not in _r,
+       "Content-Length negativo: 400 e fecha (nao fica lendo)", _r.split("\r\n")[0])
+_r = _pedido_cru("POST /api/entrar HTTP/1.1\r\nHost: x\r\nContent-Length: abc\r\n\r\n")
+checar(" 400 " in _r.split("\r\n")[0], "Content-Length invalido: 400", _r.split("\r\n")[0])
+_r = _pedido_cru("POST /api/entrar HTTP/1.1\r\nHost: x\r\nContent-Length: 999999999\r\n\r\n"
+                 "GET /api/saude HTTP/1.1\r\nHost: x\r\n\r\n")
+checar(_r.count("HTTP/1.1 ") == 1 and " 413 " in _r and "<<TIMEOUT>>" not in _r,
+       "corpo grande demais: 413 e fecha (o resto nao vira outro pedido)", _r.count("HTTP/1.1 "))
 import tarfile
 pasta_bk = tempfile.mkdtemp(prefix="waspfiber_bk_")
 bk = ws.fazer_backup(dados, pasta_bk)

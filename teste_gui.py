@@ -502,7 +502,7 @@ print("== localizacao no mapa (B0.34) ==")
 # mapa sem internet nos testes: todo tile vira um quadrado PNG gerado aqui
 _png = fttx.tk.PhotoImage(master=app, width=256, height=256)
 _png.put("#3a6b4a", to=(0, 0, 256, 256))
-_bytes_png = _png.data(format="png")
+_bytes_png = _png.tk.call(_png.name, "data", "-format", "png")   # .data() so no 3.13+
 _bytes_png = _bytes_png if isinstance(_bytes_png, bytes) else __import__("base64").b64decode(_bytes_png)
 tiles_pedidos = []
 fttx.mapa.baixar_tile = lambda f, z, x, y, pasta=None: (tiles_pedidos.append((f, z, x, y)), _bytes_png)[1]

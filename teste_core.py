@@ -639,6 +639,40 @@ checar('(>>"C:\\WF\\WaspFiber.exe" (call ))' in _bat and _bat.index(":fechou") <
 _amb = _atu.ambiente_limpo()
 checar("PYINSTALLER_RESET_ENVIRONMENT" not in _amb, "fora do .exe o ambiente fica igual")
 
+
+print("== ids de fusao e de modulo nao repetem (arquivo sem contador) ==")
+z = Rede()
+zd1 = z.add_equipamento("DIO Z1", TIPO_DIO, 12)
+zd2 = z.add_equipamento("DIO Z2", TIPO_DIO, 12)
+for _n in (1, 2, 3):
+    z.criar_fusao(zd1.id, "T", _n, zd2.id, "T", _n)
+z.remover_fusao("FUS-0001")
+_dz = z.to_dict()
+del _dz["_contador_fusao"]                 # arquivo antigo / editado a mao
+z2 = Rede.from_dict(_dz)
+_fz = z2.criar_fusao(zd1.id, "T", 4, zd2.id, "T", 4)
+checar(len(z2.fusoes) == 3 and _fz.id not in ("FUS-0002", "FUS-0003"),
+       "fusao nova nao sobrescreve uma que ja existe", sorted(z2.fusoes))
+_dz2 = z2.to_dict()
+_dz2["_contador_fusao"] = 1                # contador defasado
+z3 = Rede.from_dict(_dz2)
+checar(len(z3.fusoes) == 3 and z3.criar_fusao(zd1.id, "T", 5, zd2.id, "T", 5).id not in _dz2["fusoes"]
+       and len(z3.fusoes) == 4, "contador defasado tambem nao repete id")
+za = z.add_equipamento("CTO Z", TIPO_ACOMODADOR)
+_s1 = za.add_splitter("1x8")
+_s2 = za.add_splitter("1x8")
+_s3 = za.add_splitter("1x8")
+z.remover_modulo(za.id, _s1.id)
+_dz = z.to_dict()
+for _e in _dz["equipamentos"]:
+    _e.pop("_contador_modulo", None)
+z4 = Rede.from_dict(_dz)
+_za4 = z4.equipamentos[za.id]
+_novo = _za4.add_splitter("1x2")
+checar(len(_za4.modulos) == 3 and _za4.modulos[_s3.id].num_portas == _s3.num_portas
+       and _novo.id not in (_s2.id, _s3.id),
+       "splitter novo nao substitui um que ja existe", sorted(_za4.modulos))
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))
