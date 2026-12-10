@@ -77,6 +77,30 @@ python teste_core.py          # modelo, rastreio, busca, exportações
 xvfb-run -a python teste_gui.py   # interface (Linux) ou: python teste_gui.py
 ```
 
+## Confirmação de e-mail no "Criar conta" (servidor B1.3)
+
+Com o e-mail configurado, quem pede acesso recebe um link. O pedido só aparece
+para o gestor aprovar depois que a pessoa abre o link e toca em **Confirmar**.
+Sem configuração, o "Criar conta" funciona como antes.
+
+No servidor, crie `~/waspfiber-email.json` (fora da pasta de dados, para o
+backup não levar a senha) e deixe só o seu usuário ler (`chmod 600`):
+
+```json
+{"host": "smtp.gmail.com", "porta": 587, "seguranca": "starttls",
+ "usuario": "waspfiber@empresa.com.br", "senha": "senha-de-app",
+ "remetente": "WaspFiber <waspfiber@empresa.com.br>",
+ "url_publica": "https://servidor.exemplo.ts.net"}
+```
+
+`seguranca`: `starttls` (porta 587), `ssl` (465) ou `nenhuma` (25).
+`url_publica` é o endereço que aparece no link do e-mail.
+
+```
+python3 waspfiber_servidor.py testar-email voce@empresa.com.br   # confere o envio
+systemctl --user restart waspfiber
+```
+
 ## Arquivos
 
 | Arquivo | O que é |
@@ -87,7 +111,7 @@ xvfb-run -a python teste_gui.py   # interface (Linux) ou: python teste_gui.py
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versão atual: **B1.2** (PC e servidor) / **M1.2** (Android).
+Versão atual: **B1.2** (PC) / **B1.3** (servidor) / **M1.2** (Android).
 
 ---
 

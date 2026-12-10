@@ -1024,6 +1024,147 @@ checar(_rs.status == 206 and _rs2.status == 206 and _rs3.status == 200,
        "If-Range: mesmo arquivo continua (206); arquivo trocado vem inteiro (200)",
        (_rs.status, _rs2.status, _rs3.status))
 srv.shutdown()
+
+print("== B1.3: confirmacao do e-mail no Criar conta ==")
+import re as _re
+import urllib.parse as _up
+dados = tempfile.mkdtemp(prefix="waspfiber_dados_email_")
+_cfg_email = os.path.join(tempfile.mkdtemp(prefix="waspfiber_email_"), "email.json")
+with open(_cfg_email, "w", encoding="utf-8") as _f:
+    _js.dump({"host": "smtp.exemplo", "remetente": "WaspFiber <wf@exemplo>",
+              "url_publica": "https://wasp.exemplo"}, _f)
+srv = ws.criar_servidor(dados, "127.0.0.1", 0, config_email=_cfg_email)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = "http://127.0.0.1:%d" % srv.server_address[1]
+nuvem.SERVIDOR_PADRAO = url
+arm = srv.RequestHandlerClass.armazem
+_caixa = []
+arm.correio.enviar_agora = lambda cfg, msg: _caixa.append(msg)
+arm.correio.em_segundo_plano = False
+arm.criar_empresa("correio", "Correio SA")
+arm.definir_dominio("correio", "correio.com")
+arm.definir_usuario("correio", "chefe@correio.com", "Chefe", "senha-do-chefe", "admin")
+arm.definir_usuario("correio", "velho@correio.com", "Velho", "senha-do-velho", "tecnico")
+chefe = nuvem.Conexao.entrar_email("chefe@correio.com", "senha-do-chefe", url)
+
+
+def _pagina(metodo, caminho, corpo=None):
+    con = _hc.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+    cab = {"Content-Type": "application/x-www-form-urlencoded"} if corpo is not None else {}
+    con.request(metodo, caminho, body=corpo, headers=cab)
+    r = con.getresponse()
+    texto = r.read().decode("utf-8")
+    con.close()
+    return r.status, texto
+
+
+def _link(msg):
+    m = _re.search(r"https://wasp\.exemplo/confirmar\?t=([A-Za-z0-9_-]+)", msg.get_content())
+    return m.group(1) if m else ""
+
+
+def _confirmar(token):
+    return _pagina("POST", "/confirmar", "t=" + _up.quote(token))
+
+
+checar(ws.Correio(None).config() is None, "sem arquivo de configuracao o e-mail fica desligado")
+_ruim = os.path.join(os.path.dirname(_cfg_email), "ruim.json")
+with open(_ruim, "w", encoding="utf-8") as _f:
+    _js.dump({"host": "smtp.exemplo", "remetente": "x@y"}, _f)
+checar(ws.Correio(_ruim).config() is None, "configuracao sem url_publica fica desligada")
+
+r = nuvem.Conexao.criar_conta("Nova Pessoa", "nova@correio.com", "senha-da-nova", url)
+checar(r.get("confirmar_email") is True and "nova@correio.com" in r.get("mensagem", ""),
+       "Criar conta avisa que o link foi enviado", r)
+checar("confirme o link" in r.get("empresa_nome", ""),
+       "programas antigos tambem mostram o aviso (no nome da empresa)", r.get("empresa_nome"))
+checar(len(_caixa) == 1 and _caixa[0]["To"] == "nova@correio.com"
+       and "Confirme" in _caixa[0]["Subject"] and _link(_caixa[0]),
+       "o e-mail de confirmacao sai com o link", [m["Subject"] for m in _caixa])
+_tok1 = _link(_caixa[0]) if _caixa else ""
+checar("nova@correio.com" not in [p["email"] for p in chefe.pedidos()],
+       "pedido sem o e-mail confirmado nao aparece para o gestor")
+checar(erro_de(lambda: chefe.decidir_pedido("nova@correio.com", True)) is not None,
+       "pedido sem o e-mail confirmado nao pode ser aprovado")
+checar(erro_de(lambda: nuvem.Conexao.entrar_email("nova@correio.com", "senha-da-nova", url)) is not None,
+       "conta sem confirmar nao entra")
+
+_st, _txt = _pagina("GET", "/confirmar?t=" + _tok1)
+checar(_st == 200 and 'method="post"' in _txt and _tok1 in _txt,
+       "abrir o link so mostra o botao Confirmar", _st)
+checar("nova@correio.com" not in [p["email"] for p in chefe.pedidos()],
+       "so abrir o link (antivirus do e-mail) nao confirma")
+_st, _txt = _pagina("GET", "/confirmar?t=<script>")
+checar(_st == 200 and "<script>" not in _txt, "link quebrado mostra aviso, sem refletir o texto")
+_st, _txt = _confirmar("x" * 43)
+checar(_st == 200 and "inválido" in _txt, "token errado nao confirma", _st)
+
+# pedir de novo antes de confirmar: link novo, o antigo deixa de valer
+nuvem.Conexao.criar_conta("Nova Pessoa", "nova@correio.com", "senha-da-nova-2", url)
+_tok2 = _link(_caixa[-1])
+checar(len(_caixa) == 2 and _tok2 and _tok2 != _tok1, "pedir de novo manda outro link")
+_st, _txt = _confirmar(_tok1)
+checar("inválido" in _txt, "o link antigo deixa de valer")
+_st, _txt = _confirmar(_tok2)
+checar(_st == 200 and "E-mail confirmado" in _txt and "Correio SA" in _txt, "o link novo confirma", _txt[-300:])
+checar("nova@correio.com" in [p["email"] for p in chefe.pedidos()],
+       "depois de confirmar o pedido aparece para o gestor")
+_st, _txt = _confirmar(_tok2)
+checar("inválido" in _txt, "o mesmo link nao serve duas vezes")
+chefe.decidir_pedido("nova@correio.com", True, "tecnico")
+checar(nuvem.Conexao.entrar_email("nova@correio.com", "senha-da-nova-2", url) is not None,
+       "aprovado, entra com a senha do ultimo pedido")
+
+# e-mail que ja tem conta: mesma resposta, a conta fica como esta, o dono e avisado
+_antes = len(_caixa)
+r2 = nuvem.Conexao.criar_conta("Intruso", "velho@correio.com", "senha-do-intruso", url)
+checar(set(r2) == set(r) and r2["empresa_nome"] == r["empresa_nome"],
+       "e-mail que ja tem conta recebe a mesma resposta", r2)
+checar(len(_caixa) == _antes + 1 and "Pedido de acesso" in _caixa[-1]["Subject"]
+       and not _link(_caixa[-1]) and "já tem uma conta" in _caixa[-1].get_content(),
+       "o dono da conta recebe so um aviso, sem link")
+checar(nuvem.Conexao.entrar_email("velho@correio.com", "senha-do-velho", url) is not None
+       and erro_de(lambda: nuvem.Conexao.entrar_email("velho@correio.com", "senha-do-intruso", url)),
+       "a conta que ja existia continua com a senha dela")
+
+# limite de envios por endereco (3 por hora)
+_antes = len(_caixa)
+for _ in range(4):
+    nuvem.Conexao.criar_conta("Spam", "alvo@correio.com", "senha-qualquer", url)
+checar(len(_caixa) - _antes == 3, "no maximo 3 e-mails por hora para o mesmo endereco",
+       len(_caixa) - _antes)
+
+# link vencido
+_tok3 = _link(_caixa[-1])
+_arq = os.path.join(dados, "empresas", "correio", "usuarios.json")
+with open(_arq, encoding="utf-8") as _f:
+    _us = _js.load(_f)
+_us["alvo@correio.com"]["confirmar_ate"] = time.time() - 1
+with open(_arq, "w", encoding="utf-8") as _f:
+    _js.dump(_us, _f)
+_st, _txt = _confirmar(_tok3)
+checar("inválido" in _txt, "link com mais de 48 h nao vale")
+nuvem.Conexao.criar_conta("Outro", "outro@correio.com", "senha-qualquer", url)
+with open(_arq, encoding="utf-8") as _f:
+    checar("alvo@correio.com" not in _js.load(_f), "pedido vencido sem confirmar e apagado")
+
+# o envio nao segura a resposta
+arm.correio.em_segundo_plano = True
+arm.correio.enviar_agora = lambda cfg, msg: (time.sleep(3), _caixa.append(msg))
+_t = time.time()
+nuvem.Conexao.criar_conta("Lenta", "lenta@correio.com", "senha-qualquer", url)
+checar(time.time() - _t < 2.5, "a resposta nao espera o e-mail sair", round(time.time() - _t, 2))
+arm.correio.enviar_agora = lambda cfg, msg: (_ for _ in ()).throw(OSError("smtp fora do ar"))
+checar(nuvem.Conexao.criar_conta("Falha", "falha@correio.com", "senha-qualquer", url).get("status")
+       == "pendente", "SMTP fora do ar nao quebra o Criar conta")
+
+# sem e-mail configurado continua como antes (pedido direto para o gestor)
+os.remove(_cfg_email)
+r3 = nuvem.Conexao.criar_conta("Sem Email", "semmail@correio.com", "senha-qualquer", url)
+checar("confirmar_email" not in r3 and r3["empresa_nome"] == "Correio SA"
+       and "semmail@correio.com" in [p["email"] for p in chefe.pedidos()],
+       "sem configuracao de e-mail, o pedido vai direto para o gestor", r3)
+srv.shutdown()
 srv4.shutdown()
 
 print()
