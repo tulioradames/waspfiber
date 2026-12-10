@@ -36,6 +36,12 @@ object Preferencias {
 
     fun esquecerToken(ctx: Context) = prefs(ctx).edit().remove("token").apply()
 
+    /** token de dispositivo do servidor: fica mesmo depois de sair da conta */
+    fun dispositivo(ctx: Context): String? = prefs(ctx).getString("dispositivo", null)
+    fun guardarDispositivo(ctx: Context, token: String?) {
+        if (!token.isNullOrEmpty()) prefs(ctx).edit().putString("dispositivo", token).apply()
+    }
+
     fun ultimoEmail(ctx: Context): String = prefs(ctx).getString("email", "") ?: ""
 
     fun fonteMapa(ctx: Context): String = prefs(ctx).getString("fonte", "mapa") ?: "mapa"

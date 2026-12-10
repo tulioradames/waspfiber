@@ -205,6 +205,25 @@ def orientacao_padrao(tipo):
     return "vertical" if tipo in (TIPO_DIO, "OLT") else "horizontal"
 
 
+def _inteiro(valor):
+    """int de um contador lido do arquivo (ausente/invalido = 0)."""
+    try:
+        return max(0, int(valor))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _maior_sufixo(ids):
+    """Maior numero no fim dos ids ("FUS-0012" -> 12, "CTO-SPLIT-03" -> 3):
+    o contador comeca dai, pra o proximo id nao repetir um que ja existe."""
+    maior = 0
+    for i in ids:
+        m = re.search(r"(\d+)$", str(i))
+        if m:
+            maior = max(maior, int(m.group(1)))
+    return maior
+
+
 class Equipamento:
     """DIO (portas soltas) ou ACOMODADOR/OLT/SWITCH/RB (portas em modulos).
 
@@ -274,8 +293,13 @@ class Equipamento:
         return "direita" if self.tipo in TIPOS_COM_LADOS else "esquerda"
 
     def _novo_id_modulo(self, prefixo):
-        self._contador_modulo += 1
-        return "%s-%s-%02d" % (self.id, prefixo, self._contador_modulo)
+        # pula id ja usado (arquivo antigo/editado sem _contador_modulo):
+        # repetir o id substituiria o modulo que ja existe
+        while True:
+            self._contador_modulo += 1
+            novo = "%s-%s-%02d" % (self.id, prefixo, self._contador_modulo)
+            if novo not in self.modulos:
+                return novo
 
     def add_placa(self, tipo_placa, nome=None):
         if self.tipo != "OLT":
@@ -373,7 +397,8 @@ class Equipamento:
                 if mod is not None and int(n) in mod.portas:
                     mod.portas[int(n)] = Porta(int(n), pd.get("tipo_gbic", SIMPLEX),
                                                pd.get("conector"), pd.get("polimento"))
-        eq._contador_modulo = d.get("_contador_modulo", len(eq.modulos))
+        eq._contador_modulo = max(_inteiro(d.get("_contador_modulo")),
+                                  _maior_sufixo(eq.modulos))
         return eq
 
 
@@ -950,6 +975,8 @@ class Rede:
                 raise ValueError("A porta %s já atingiu o limite de %s."
                                  % (self.nome_porta(eq_id, mod_id, num), quantos(limite, "fusão", "fusões")))
         self._contador_fusao += 1
+        while "FUS-%04d" % self._contador_fusao in self.fusoes:
+            self._contador_fusao += 1       # nunca reaproveita id de fusao existente
         f = Fusao("FUS-%04d" % self._contador_fusao, eq_a, modulo_a, porta_a,
                   eq_b, modulo_b, porta_b, rotulo)
         self.fusoes[f.id] = f
@@ -985,7 +1012,7 @@ class Rede:
             f.modulo_b = r.lado_padrao(f.eq_b, f.modulo_b)
             r.fusoes[f.id] = f
         r._contador = d.get("_contador", len(r.equipamentos))
-        r._contador_fusao = d.get("_contador_fusao", len(r.fusoes))
+        r._contador_fusao = max(_inteiro(d.get("_contador_fusao")), _maior_sufixo(r.fusoes))
         r._contador_ordem = d.get("_contador_ordem",
                                   max([e.ordem for e in r.equipamentos.values()], default=0))
         r.reindexar()
@@ -4953,7 +4980,8 @@ def miniatura_png(bruto, mestre, lado=LADO_MINIATURA):
     fator = max(1, -(-max(foto.width(), foto.height()) // lado))
     if fator > 1:
         foto = foto.subsample(fator)
-    dados = foto.data(format="png")
+    # PhotoImage.data() so existe no Python 3.13+: o comando Tcl funciona em todos
+    dados = foto.tk.call(foto.name, "data", "-format", "png")
     return dados if isinstance(dados, bytes) else base64.b64decode(dados)
 
 
@@ -5502,7 +5530,7 @@ def ler_fotos_escolhidas(janela, titulo):
             continue
         try:
             mini = miniatura_png(bruto, janela) if tipo == "png" else None
-        except tk.TclError:
+        except (tk.TclError, ValueError):     # PNG que o Tk nao le: segue sem miniatura
             mini = None
         lidos.append((nome, bruto, tipo, mini))
     return lidos

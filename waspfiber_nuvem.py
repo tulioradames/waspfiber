@@ -164,21 +164,29 @@ class Conexao:
     @classmethod
     def entrar(cls, url, empresa, usuario, senha):
         c = cls(url)
-        r = c.pedir("POST", "/api/entrar", {"empresa": empresa, "usuario": usuario, "senha": senha})
+        salvo = ler_sessao()
+        r = c.pedir("POST", "/api/entrar", {"empresa": empresa, "usuario": usuario, "senha": senha,
+                                            "dispositivo": salvo.get("dispositivo")})
         c.token = r["token"]
         c.info = {k: r.get(k, "") for k in CAMPOS_INFO}
-        gravar_sessao(dict(ler_sessao(), **dict(c.info, url=c.url, token=c.token)))
+        gravar_sessao(dict(salvo, **dict(c.info, url=c.url, token=c.token,
+                                         dispositivo=r.get("dispositivo") or salvo.get("dispositivo"))))
         return c
 
     @classmethod
     def entrar_email(cls, email, senha, url=None):
         """Login do programa (B0.41): e-mail + senha; a empresa sai do dominio."""
         c = cls(url or SERVIDOR_PADRAO)
-        r = c.pedir("POST", "/api/entrar", {"email": (email or "").strip(), "senha": senha})
+        salvo = ler_sessao()
+        # o token de dispositivo (B1.0): quem ja entrou deste PC nao e travado
+        # por um estranho errando a senha de proposito
+        r = c.pedir("POST", "/api/entrar", {"email": (email or "").strip(), "senha": senha,
+                                            "dispositivo": salvo.get("dispositivo")})
         c.token = r["token"]
         c.info = {k: r.get(k, "") for k in CAMPOS_INFO}
-        gravar_sessao(dict(ler_sessao(), **dict(c.info, url=c.url, token=c.token,
-                                                 email=(email or "").strip().lower())))
+        gravar_sessao(dict(salvo, **dict(c.info, url=c.url, token=c.token,
+                                         email=(email or "").strip().lower(),
+                                         dispositivo=r.get("dispositivo") or salvo.get("dispositivo"))))
         return c
 
     @classmethod

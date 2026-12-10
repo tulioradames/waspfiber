@@ -146,6 +146,7 @@ fun App() {
     val ctx = LocalContext.current
     var sessao by remember { mutableStateOf(Preferencias.sessao(ctx)) }
     Api.token = sessao?.token
+    if (Api.dispositivo == null) Api.dispositivo = Preferencias.dispositivo(ctx)
     // a copia local e a fila do modo offline sao por empresa
     remember(sessao?.empresa) { sessao?.let { Repo.iniciar(ctx, it.empresa); Repo.enviarDepois() } }
     val pilha = remember {
@@ -194,6 +195,7 @@ fun App() {
     when (val tela = pilha.last()) {
         Tela.Login -> TelaLogin(aviso) { nova ->
             Preferencias.guardar(ctx, nova)
+            Preferencias.guardarDispositivo(ctx, Api.dispositivo)
             sessao = nova
             aviso = ""
             pilha.clear()
