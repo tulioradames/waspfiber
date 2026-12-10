@@ -487,7 +487,7 @@ COMO USAR
                     CONTROLE (4 portas, simplex ou duplex por porta).
    - SWITCH/RB   -> grupamento SFP ou QSFP com a quantidade de portas que
                     voce definir (GBIC livre por porta).
-   - ACOMODADOR  -> splitter 1x2, 1x4, 1x8 ou 1x16.
+   - ACOMODADOR  -> splitter 1x2, 1x4, 1x8, 1x16, 1x32 ou 1x64.
    O lapis e a lixeira ao lado editam/excluem o modulo escolhido na lista.
 
 4. PRA FUNDIR: clique numa porta no diagrama e depois clique na outra.
@@ -552,7 +552,7 @@ paleta: Ctrl+K > "autoteste".
 
 VALORES DE PERDA USADOS NO RASTREIO
 -----------------------------------
-Fusao/cordao 0,1 dB; conector do DIO 0,5 dB; splitter 1x2 = 3,5 / 1x4 = 7,2 / 1x8 = 10,5 / 1x16 = 13,7 dB.
+Fusao/cordao 0,1 dB; conector do DIO 0,5 dB; splitter 1x2 = 3,7 / 1x4 = 7,3 / 1x8 = 10,5 / 1x16 = 13,7 / 1x32 = 17,1 / 1x64 = 20,5 dB.
 Sensibilidade da ONU considerada: -28 dBm (alerta a partir de -25 dBm).
 NAO inclui a atenuacao do cabo (0,35 dB/km tipico), porque este cadastro
 nao guarda a metragem da rota. Pra usar valores medidos (OTDR), edite

@@ -673,6 +673,115 @@ checar(len(_za4.modulos) == 3 and _za4.modulos[_s3.id].num_portas == _s3.num_por
        and _novo.id not in (_s2.id, _s3.id),
        "splitter novo nao substitui um que ja existe", sorted(_za4.modulos))
 
+print("== PDF: linha maior que a pagina nao some ==")
+import waspfiber as _wf
+_pgs = _wf._paginas_de_tabela("T", COLUNAS_PENDENCIAS,
+                              [["AVISO", "Gigante", "Z" * 6000, "fim"], ["INFO", "Seguinte", "b", "c"]])
+_txt = "\n".join("\n".join(p.ops) for p in _pgs)
+checar("Gigante" in _txt and "..." in _txt and "Seguinte" in _txt,
+       "linha alta demais sai cortada com '...', e a seguinte tambem sai", len(_pgs))
+_rr = Rede()
+for _i in range(250):
+    _rr.add_equipamento("CTO", TIPO_ACOMODADOR)
+_rep = [l for l in linhas_pendencias(_rr) if l[1] == "Nome repetido"]
+checar(_rep and "+240" in _rep[0][3] and _rep[0][3].count(",") == 9,
+       "'Nome repetido' lista so 10 ids + o resto", _rep and _rep[0][3][-40:])
+_txt = "\n".join("\n".join(p.ops) for p in
+                 _wf._paginas_de_tabela("P", COLUNAS_PENDENCIAS, linhas_pendencias(_rr)))
+checar("Nome repetido" in _txt, "'Nome repetido' aparece no PDF")
+
+print("== duplicar copia tudo de cada porta ==")
+_rd = Rede()
+_d = _rd.add_equipamento("DIO-01", TIPO_DIO, 4)
+_rd.definir_tipo_porta(_d.id, "F", 2, DUPLEX)
+_rd.definir_conector(_d.id, "F", 3, "LC", "UPC")
+_a = _rd.add_equipamento("CTO-01", TIPO_ACOMODADOR)
+_sp = _a.add_splitter("1x8")
+_rd.definir_conector(_a.id, _sp.id, 2, "LC", "UPC")
+_o = _rd.add_equipamento("OLT-01", "OLT")
+_pl = _o.add_placa("GPON-16")
+_rd.definir_conector(_o.id, _pl.id, 1, "SC", "APC")
+_pl.portas[2].potencia = 5.0
+_dif = []
+for _eq in (_d, _a, _o):
+    _cp = _rd.duplicar_equipamento(_eq.id)
+    for _m0, _m1 in zip(_eq.modulos.values(), _cp.modulos.values()):
+        for _n, _p0 in _m0.portas.items():
+            for _at in ("tipo_gbic", "conector", "polimento", "potencia"):
+                if getattr(_p0, _at) != getattr(_m1.portas[_n], _at):
+                    _dif.append((_eq.nome, _m0.nome, _n, _at))
+checar(not _dif, "copia leva duplex, conector, polimento e potencia de todas as portas", _dif[:5])
+
+print("== coordenadas: links e formatos que faltavam ==")
+lc = mapa.ler_coordenada
+checar(lc("https://www.google.com/maps/place/-23.5505,-46.6333/@-23.5480,-46.6400,15z")
+       == (-23.5505, -46.6333), "link /place/lat,lon vale mais que o centro (@)")
+_p = lc("https://www.google.com/maps/place/23%C2%B033'01.8%22S+46%C2%B038'00.0%22W/@-23.6,-46.7,17z")
+checar(_p and abs(_p[0] + 23.5505) < 1e-4 and abs(_p[1] + 46.633333) < 1e-4,
+       "link /place/ com DMS vale mais que o @", _p)
+checar(lc("https://www.google.com/maps/dir/-23.0,-46.0/-23.5505,-46.6333/@-23.3,-46.3,10z") is None,
+       "link de rota (/maps/dir/) nao devolve o centro da tela")
+checar(lc("https://www.google.com/maps?q=loc:-23.5505,-46.6333") == (-23.5505, -46.6333), "?q=loc:")
+checar(lc("geo:-23.5505,-46.6333") == (-23.5505, -46.6333), "geo:lat,lon")
+checar(lc("\u221223.5505, \u221246.6333") == (-23.5505, -46.6333), "sinal de menos U+2212")
+checar(lc("-23.550520°, -46.633308°") == (-23.55052, -46.633308), "decimal com ° no fim")
+checar(lc("-23,5505, -46,6333") == (-23.5505, -46.6333), "virgula decimal separada por virgula")
+checar(lc("-23,5505 -46,6333") == (-23.5505, -46.6333), "virgula decimal separada por espaco")
+_p = lc("23°33.03'S 46°38.0'W")
+checar(_p and abs(_p[0] + 23.5505) < 1e-6 and abs(_p[1] + 46.633333) < 1e-5, "DMS com minutos decimais", _p)
+_p = lc("S 23° 33' 01.8\" W 46° 38' 00.0\"")
+checar(_p and abs(_p[0] + 23.5505) < 1e-6 and abs(_p[1] + 46.633333) < 1e-5, "hemisferio antes do numero", _p)
+checar(lc("23 75 99 S 46 38 0 W") is None and lc("23°33'75\"S 46°38'00\"W") is None,
+       "minutos/segundos >= 60 nao valem")
+checar(lc("-95, 10") is None and lc("10, 190") is None, "lat/lon fora da faixa nao valem")
+
+print("== potencia: entrada, formato e perdas ==")
+import types as _types
+_ler_pot = lambda txt: DialogRastreio._potencia_informada(
+    _types.SimpleNamespace(e_potencia=_types.SimpleNamespace(get=lambda: txt)))
+checar([_ler_pot(t) for t in ("nan", "inf", "-inf", "99", "-41")] == [None] * 5,
+       "potencia: nan, inf e fora de -40..+30 nao valem")
+checar(_ler_pot("\u22123,5") == -3.5 and _ler_pot("+5 DBM") == 5.0 and _ler_pot("2,5dBm") == 2.5,
+       "potencia: aceita U+2212, virgula e 'dBm' em qualquer caixa")
+checar(formatar_dbm(-0.04) == "+0,0 dBm" and formatar_dbm(-6.44) == "-6,4 dBm",
+       "formatar_dbm nao mostra '-0,0'", formatar_dbm(-0.04))
+checar(classificar_potencia(float("nan")) is None, "nan nao e classificado como ok")
+checar(PERDA_SPLITTER_DB["1x2"] == 3.7 and PERDA_SPLITTER_DB["1x4"] == 7.3
+       and PERDA_SPLITTER_DB.get("1x32") == 17.1 and PERDA_SPLITTER_DB.get("1x64") == 20.5,
+       "perdas tipicas de splitter, com 1x32 e 1x64")
+_ac = Rede().add_equipamento("CTO-32", TIPO_ACOMODADOR)
+try:
+    _ok32 = _ac.add_splitter("1x32").num_portas == 33 and _ac.add_splitter("1x64").num_portas == 65
+except ValueError as _erro:
+    _ok32 = False
+checar(_ok32, "splitter 1x32 e 1x64 com ENT + saidas")
+
+print("== SVG com caractere de controle no nome ==")
+import xml.etree.ElementTree as _ET
+_rs = Rede()
+_rs.add_equipamento("Cabo\x0bvt\x01", TIPO_CABO, 2)
+exportar_svg(montar_cena(_rs), PASTA_TESTE + "/t_controle.svg")
+try:
+    _ET.parse(PASTA_TESTE + "/t_controle.svg")
+    _ok_svg = True
+except _ET.ParseError as _erro:
+    _ok_svg = _erro
+checar(_ok_svg is True, "SVG continua XML valido com \\x0b no nome", _ok_svg)
+
+print("== cores ABNT com mais de 12 fibras por tubo / 12 tubos ==")
+checar(cor_fibra(13, 24)[0] == "verde (anel)" and cor_fibra(1, 24)[0] == "verde"
+       and cor_fibra(13, 24)[1] == cor_fibra(1, 24)[1], "fibra 13 de tubo de 24 = verde (anel)",
+       cor_fibra(13, 24))
+checar(tubo_da_fibra(145)[:2] == (13, "verde (anel)") and tubo_da_fibra(1)[1] == "verde",
+       "tubo 13 = verde (anel)", tubo_da_fibra(145))
+_rc = Rede()
+_cb = _rc.add_equipamento("CABO-48", TIPO_CABO, 48, fibras_por_tubo=24)
+checar(_rc.nome_porta(_cb.id, "A", 37) == "CABO-48 fibra 37 (tubo 2 amarelo, verde (anel)) ponta A",
+       "nome da fibra diz o tubo e o anel", _rc.nome_porta(_cb.id, "A", 37))
+_cb12 = _rc.add_equipamento("CABO-12", TIPO_CABO, 12)
+checar(_rc.nome_porta(_cb12.id, "A", 5) == "CABO-12 fibra 5 (vermelho) ponta A",
+       "cabo de um tubo so continua com o nome curto", _rc.nome_porta(_cb12.id, "A", 5))
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

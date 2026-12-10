@@ -74,6 +74,22 @@ def gravar_sessao(dados):
     _gravar_json(os.path.join(_pasta_programa(), "servidor.json"), dados)
 
 
+def _dispositivo_de(sessao, url):
+    """Token de dispositivo deste PC PARA ESTE servidor (nunca manda o de um
+    servidor pra outro)."""
+    por_url = sessao.get("dispositivos")
+    return por_url.get(url) if isinstance(por_url, dict) else None
+
+
+def _com_dispositivo(sessao, url, token):
+    por_url = dict(sessao.get("dispositivos") or {}) if isinstance(sessao.get("dispositivos"), dict) else {}
+    if token:
+        por_url[url] = token
+    sessao = dict(sessao, dispositivos=por_url)
+    sessao.pop("dispositivo", None)      # formato da B1.1 (um token so, sem servidor)
+    return sessao
+
+
 def normalizar_url(url):
     url = (url or "").strip().rstrip("/")
     if url and "://" not in url:
@@ -166,11 +182,11 @@ class Conexao:
         c = cls(url)
         salvo = ler_sessao()
         r = c.pedir("POST", "/api/entrar", {"empresa": empresa, "usuario": usuario, "senha": senha,
-                                            "dispositivo": salvo.get("dispositivo")})
+                                            "dispositivo": _dispositivo_de(salvo, c.url)})
         c.token = r["token"]
         c.info = {k: r.get(k, "") for k in CAMPOS_INFO}
-        gravar_sessao(dict(salvo, **dict(c.info, url=c.url, token=c.token,
-                                         dispositivo=r.get("dispositivo") or salvo.get("dispositivo"))))
+        salvo = _com_dispositivo(salvo, c.url, r.get("dispositivo"))
+        gravar_sessao(dict(salvo, **dict(c.info, url=c.url, token=c.token)))
         return c
 
     @classmethod
@@ -178,15 +194,15 @@ class Conexao:
         """Login do programa (B0.41): e-mail + senha; a empresa sai do dominio."""
         c = cls(url or SERVIDOR_PADRAO)
         salvo = ler_sessao()
-        # o token de dispositivo (B1.1): quem ja entrou deste PC nao e travado
+        # o token de dispositivo (B1.1, por servidor na B1.2): quem ja entrou deste PC nao e travado
         # por um estranho errando a senha de proposito
         r = c.pedir("POST", "/api/entrar", {"email": (email or "").strip(), "senha": senha,
-                                            "dispositivo": salvo.get("dispositivo")})
+                                            "dispositivo": _dispositivo_de(salvo, c.url)})
         c.token = r["token"]
         c.info = {k: r.get(k, "") for k in CAMPOS_INFO}
+        salvo = _com_dispositivo(salvo, c.url, r.get("dispositivo"))
         gravar_sessao(dict(salvo, **dict(c.info, url=c.url, token=c.token,
-                                         email=(email or "").strip().lower(),
-                                         dispositivo=r.get("dispositivo") or salvo.get("dispositivo"))))
+                                         email=(email or "").strip().lower())))
         return c
 
     @classmethod

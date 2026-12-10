@@ -157,6 +157,15 @@ app.update()
 copia = [e for e in app.rede.equipamentos.values() if e.nome == "OLT-COPIA"]
 checar(len(app.rede.equipamentos) == antes + 1 and copia, "duplicou pela interface")
 checar(copia and len(copia[0].modulos) == len(alvo.modulos), "copia trouxe os modulos")
+# nome repetido: pergunta como no cadastro; "nao" cancela a copia
+fttx.perguntar_texto = lambda *a, **k: alvo.nome
+_perguntas = []
+mb.askyesno = lambda *a, **k: (_perguntas.append(a[0] if a else ""), False)[1]
+antes = len(app.rede.equipamentos)
+app.acao_duplicar_equipamento()
+mb.askyesno = lambda *a, **k: True
+checar(len(app.rede.equipamentos) == antes and "Nome repetido" in _perguntas,
+       "duplicar com nome repetido pergunta e respeita o 'nao'", _perguntas)
 fttx.perguntar_texto = lambda *a, **k: "TESTE"
 
 print("== organizar layout (novo) ==")
@@ -1359,6 +1368,102 @@ checar(_m.zoom == 19, "no mapa de ruas da pra ir ate o 19")
 _m.trocar_fonte("satelite")
 checar(_m.zoom == 18, "voltando pro satelite, o zoom desce pro 18")
 _t.destroy()
+
+print("== atalhos globais nao vazam pros dialogos ==")
+app.acao_exemplo()
+app.update()
+app._snapshot()                                   # um passo anterior no historico
+app.rede.equipamentos["DIO-02"].pos_x += 5
+app._marcar_alterado()
+_passos0 = len(app._historico)
+_eqs0 = len(app.rede.equipamentos)
+app._sel_eq_id = "DIO-01"
+_dlg_res = {}
+
+
+def _dentro_da_porta():
+    dlg = [x for x in app.winfo_children() if isinstance(x, fttx.DialogPorta)][0]
+    dlg.lista.focus_force()
+    dlg.update()
+    dlg.lista.event_generate("<Control-z>")
+    dlg.update()
+    _dlg_res["rede_trocada"] = dlg.rede is not app.rede
+    dlg.rede.criar_fusao("DIO-02", "T", 1, "DIO-02", "T", 2, "NOVA")
+    for tecla in ("<KeyPress-i>", "<KeyPress-p>"):
+        dlg.lista.event_generate(tecla)
+    dlg.lista.event_generate("<Control-d>")
+    dlg.update()
+    _dlg_res["eqs_ctrl_d"] = len(app.rede.equipamentos)
+    dlg.lista.event_generate("<Delete>")
+    dlg.update()
+    _dlg_res["eqs_delete"] = len(app.rede.equipamentos)
+    _sel = {"eq_id": "DIO-01", "modulo_id": "T", "porta_num": 1}
+    app.porta_selecionada = _sel
+    app._tecla_esc(types.SimpleNamespace(widget=dlg.lista))
+    _dlg_res["sel_depois_esc"] = app.porta_selecionada is _sel
+    app.porta_selecionada = None
+    _dlg_res["potencia"] = app.mostrar_potencia
+    dlg.ok()
+
+
+_pot0 = app.mostrar_potencia
+app.after(300, _dentro_da_porta)
+app.abrir_porta(("DIO-02", "T", 1))
+app.update()
+checar(_dlg_res.get("rede_trocada") is False, "Ctrl+Z num dialogo nao troca a rede por tras dele")
+checar(any(f.rotulo == "NOVA" for f in app.rede.fusoes.values()),
+       "fusao feita no dialogo fica na rede")
+checar(_dlg_res.get("eqs_ctrl_d") == _eqs0, "Ctrl+D no dialogo nao duplica por tras",
+       _dlg_res.get("eqs_ctrl_d"))
+checar(_dlg_res.get("eqs_delete") == _dlg_res.get("eqs_ctrl_d"),
+       "Delete no dialogo nao exclui o equipamento", _dlg_res.get("eqs_delete"))
+checar(_dlg_res.get("potencia") == _pot0, "P no dialogo nao liga a potencia")
+checar(_dlg_res.get("sel_depois_esc") is True, "Esc do dialogo nao limpa a selecao")
+checar(len(app._historico) == _passos0 + 1, "abrir a porta guarda so um passo", len(app._historico))
+# Delete nas fotos para ali: nao chega no 'excluir equipamento'
+_fotos = fttx.DialogImagens(types.SimpleNamespace(app=app, cidade={"id": "x"}),
+                            {"id": "d", "tipo": "CTO", "titulo": "t", "imagens": []})
+_fotos.update()
+app._selecionar_equipamento("DIO-01")
+_fotos.focus_force()
+_fotos.event_generate("<Delete>")
+_fotos.update()
+checar(len(app.rede.equipamentos) == _eqs0, "Delete nas fotos nao apaga equipamento")
+_fotos.destroy()
+
+print("== Ctrl+K / Ctrl+O num campo nao editam o texto ==")
+_cidade_orig = fttx.App._cidade_em_uso
+fttx.App._cidade_em_uso = lambda self: None
+_campo = fttx.tk.Entry(app)
+_campo.place(x=0, y=0)
+_campo.insert(0, "texto importante")
+_campo.icursor(5)
+_txt = fttx.tk.Text(app, height=2)
+_txt.place(x=0, y=30)
+_txt.insert("1.0", "linha um")
+_txt.mark_set("insert", "1.2")
+app.update()
+if app.paleta is not None:
+    app.fechar_paleta()
+_campo.focus_force()
+app.update()
+_campo.event_generate("<Control-k>")
+app.update()
+checar(_campo.get() == "texto importante", "Ctrl+K no campo nao apaga o texto", repr(_campo.get()))
+checar(app.paleta is not None, "Ctrl+K no campo abre a paleta")
+app.fechar_paleta()
+_txt.focus_force()
+app.update()
+_txt.event_generate("<Control-o>")
+_txt.event_generate("<Control-k>")
+app.update()
+checar(_txt.get("1.0", "end-1c") == "linha um", "Ctrl+O / Ctrl+K no texto nao mexem nele",
+       repr(_txt.get("1.0", "end-1c")))
+if app.paleta is not None:
+    app.fechar_paleta()
+_campo.destroy()
+_txt.destroy()
+fttx.App._cidade_em_uso = _cidade_orig
 
 print("== rede vazia ==")
 app.rede = fttx.Rede()

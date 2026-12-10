@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.1"
+VERSAO = "B1.2"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -70,17 +70,30 @@ CORES_ABNT = [("verde", "#2e9e44"), ("amarelo", "#f2d200"), ("branco", "#f0f0f0"
 FIBRAS_POR_TUBO_PADRAO = 12
 
 
+def _cor_abnt(posicao):
+    """(nome, cor) da posicao (0, 1, 2...) na sequencia ABNT. Passando de 12
+    as cores se repetem com marcacao (anel); sem ela no nome, a fibra 13 e
+    a 1 (ou o tubo 13 e o 1) ficavam com o mesmo nome."""
+    nome, cor = CORES_ABNT[posicao % 12]
+    volta = posicao // 12
+    if volta == 1:
+        nome += " (anel)"
+    elif volta > 1:
+        nome += " (%d anéis)" % volta
+    return nome, cor
+
+
 def cor_fibra(numero, fibras_por_tubo=FIBRAS_POR_TUBO_PADRAO):
     """(nome, cor) da fibra: a sequencia de 12 cores recomeca a cada tubo."""
     fpt = max(1, int(fibras_por_tubo or FIBRAS_POR_TUBO_PADRAO))
-    return CORES_ABNT[((numero - 1) % fpt) % 12]
+    return _cor_abnt((numero - 1) % fpt)
 
 
 def tubo_da_fibra(numero, fibras_por_tubo=FIBRAS_POR_TUBO_PADRAO):
     """(numero do tubo, nome da cor, cor) - o tubo tambem segue a ABNT."""
     fpt = max(1, int(fibras_por_tubo or FIBRAS_POR_TUBO_PADRAO))
     tubo = (numero - 1) // fpt + 1
-    nome, cor = CORES_ABNT[(tubo - 1) % 12]
+    nome, cor = _cor_abnt(tubo - 1)
     return tubo, nome, cor
 
 SIMPLEX = "SIMPLEX"
@@ -119,7 +132,7 @@ TIPOS_PLACA_OLT = {
 
 # Splitters de acomodador: porta 1 = entrada (ENT), demais = saidas (S1, S2...)
 # "- CTO" = splitter de atendimento da CTO (saidas pros clientes) (B0.46)
-TIPOS_SPLITTER = {"1x2": 2, "1x4": 4, "1x8": 8, "1x16": 16,
+TIPOS_SPLITTER = {"1x2": 2, "1x4": 4, "1x8": 8, "1x16": 16, "1x32": 32, "1x64": 64,
                   "1x8 - CTO": 8, "1x16 - CTO": 16}
 MAX_SPLITTERS_POR_ACOMODADOR = 12
 
@@ -591,10 +604,21 @@ class Rede:
             elif original.tipo == TIPO_ACOMODADOR:
                 copia.add_splitter(mod.tipo, mod.nome)
             else:
-                novo = copia.add_grupamento(mod.tipo, mod.num_portas, mod.nome)
-                for numero, porta in mod.portas.items():
-                    if numero in novo.portas:
-                        novo.portas[numero].tipo_gbic = porta.tipo_gbic
+                copia.add_grupamento(mod.tipo, mod.num_portas, mod.nome)
+        # porta a porta: duplex, conector, polimento e potencia (antes so o
+        # duplex dos grupamentos ia; DIO, splitter e placa voltavam ao padrao)
+        pares = (zip(original.modulos.values(), copia.modulos.values())
+                 if not original.tem_lados() else
+                 ((m, copia.modulos[k]) for k, m in original.modulos.items()
+                  if k in copia.modulos))
+        for mod, novo in pares:
+            for numero, porta in mod.portas.items():
+                destino = novo.portas.get(numero)
+                if destino is not None:
+                    destino.tipo_gbic = porta.tipo_gbic
+                    destino.conector = porta.conector
+                    destino.polimento = porta.polimento
+                    destino.potencia = porta.potencia
         return copia
 
     def criar_em_lote(self, nome_base, tipo, quantidade, inicio=1,
@@ -936,9 +960,12 @@ class Rede:
             return "%s porta %s (%s)" % (eq.nome, porta_num,
                                          "traseira" if modulo_id == "T" else "frente")
         if eq.is_cabo():
-            return "%s fibra %s (%s) ponta %s" % (eq.nome, porta_num,
-                                                  cor_fibra(porta_num, eq.fibras_por_tubo)[0],
-                                                  modulo_id)
+            cor = cor_fibra(porta_num, eq.fibras_por_tubo)[0]
+            if eq.num_portas > (eq.fibras_por_tubo or FIBRAS_POR_TUBO_PADRAO):
+                # mais de um tubo: so a cor da fibra se repete em cada tubo
+                tubo, nome_t, _ = tubo_da_fibra(porta_num, eq.fibras_por_tubo)
+                cor = "tubo %d %s, %s" % (tubo, nome_t, cor)
+            return "%s fibra %s (%s) ponta %s" % (eq.nome, porta_num, cor, modulo_id)
         mod = eq.modulos.get(modulo_id)
         return "%s / %s porta %s" % (eq.nome, mod.nome if mod else modulo_id,
                                      self.rotulo_porta(eq_id, modulo_id, porta_num))
@@ -1165,10 +1192,15 @@ def pendencias(rede):
         por_nome.setdefault(sem_acento(eq.nome), []).append(eq)
     for lista in por_nome.values():
         if len(lista) > 1:
+            # so os 10 primeiros ids: centenas deles viravam uma linha
+            # maior que a pagina do PDF
+            ids = ", ".join(e.id for e in lista[:10])
+            if len(lista) > 10:
+                ids += " +%d" % (len(lista) - 10)
             itens.append({"gravidade": "aviso", "tipo": "Nome repetido",
                           "item": lista[0].nome,
                           "detalhe": "%d equipamentos com o mesmo nome (ids: %s)"
-                                     % (len(lista), ", ".join(e.id for e in lista)),
+                                     % (len(lista), ids),
                           "chave": None})
 
     for eq in sorted(rede.equipamentos.values(), key=lambda e: (e.nome or "").lower()):
@@ -1265,7 +1297,9 @@ def resumo_capacidade(rede):
 # valores medidos (OTDR), e so trocar aqui.
 PERDA_FUSAO_DB = 0.1
 PERDA_CONECTOR_DB = 0.5          # par de conectores no adaptador do DIO
-PERDA_SPLITTER_DB = {"1x2": 3.5, "1x4": 7.2, "1x8": 10.5, "1x16": 13.7,
+# splitter PLC balanceado: perda de insercao tipica (com uniformidade)
+PERDA_SPLITTER_DB = {"1x2": 3.7, "1x4": 7.3, "1x8": 10.5, "1x16": 13.7,
+                     "1x32": 17.1, "1x64": 20.5,
                      "1x8 - CTO": 10.5, "1x16 - CTO": 13.7}
 SENSIBILIDADE_ONU_DBM = -28.0    # abaixo disso: critico (tipico GPON)
 LIMIAR_ALERTA_DBM = -25.0        # entre o limiar e a sensibilidade: alerta
@@ -1275,7 +1309,7 @@ MAX_PROFUNDIDADE_RASTREIO = 14
 
 
 def classificar_potencia(dbm):
-    if dbm is None:
+    if dbm is None or dbm != dbm:      # nan nao e "ok"
         return None
     if dbm < SENSIBILIDADE_ONU_DBM:
         return "critico"
@@ -1521,7 +1555,8 @@ def montar_rede_composta(conteudo_atual, did_atual, carregar, max_diagramas=MAX_
 
 def formatar_dbm(dbm):
     """-6.4 -> '-6,4 dBm' (virgula, como se escreve aqui)."""
-    return ("%+.1f dBm" % dbm).replace(".", ",")
+    # arredonda antes: -0.04 virava "-0,0 dBm" (o + 0.0 tira o zero negativo)
+    return ("%+.1f dBm" % (round(dbm, 1) + 0.0)).replace(".", ",")
 
 
 def pontas_finais(no, acumulado=None):
@@ -2327,7 +2362,7 @@ def _desenhar_cabo(cena, rede, eq, x0, y0, info):
     b_dir = eq.lado_efetivo() == "direita"
     y = y0 + ALT_TITULO + 8.0
     for tubo, fibras in _tubos_do_cabo(eq):
-        nome_t, cor_t = CORES_ABNT[(tubo - 1) % 12]
+        nome_t, cor_t = _cor_abnt(tubo - 1)
         cena.ret(x0 + 12, y + 4, 12, 8, fill=cor_t, outline=t["adaptador_borda"], largura=0.6,
                  tags=(tag_eq,))
         cena.texto(x0 + 30, y + 8, "TUBO %d  ·  %s" % (tubo, nome_t.upper()), 6.2,
@@ -2716,7 +2751,9 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
 # ============================================================================
 
 def _xml_escape(s):
-    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    # caractere de controle (ex.: \x0b colado num nome) deixa o SVG invalido
+    s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(s))
+    return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace('"', "&quot;"))
 
 
@@ -3168,7 +3205,14 @@ def _pagina_tabela(titulo, colunas, linhas, numero, total, tema=None):
                   for (_, _, larg), v in zip(colunas, dados)]
         alt = max(len(b) for b in blocos) * 9.0 + 3.0
         if y - alt < 30:
-            break
+            if usadas:
+                break
+            # linha mais alta que a pagina inteira: antes ela sumia do PDF;
+            # agora sai cortada no que cabe, com "..." no fim
+            cabem = max(1, int((y - 30 - 3.0) // 9.0))
+            blocos = [b if len(b) <= cabem else b[:cabem - 1] + [b[cabem - 1][:-3] + "..."]
+                      for b in blocos]
+            alt = max(len(b) for b in blocos) * 9.0 + 3.0
         for (_, x, _), bloco in zip(colunas, blocos):
             for i, parte in enumerate(bloco):
                 pag.texto(x, y - i * 9.0, parte, 7.5, t["porta_cor"])
@@ -4664,10 +4708,15 @@ class DialogRastreio(DialogoBase):
         return self.e_potencia
 
     def _potencia_informada(self):
+        texto = (self.e_potencia.get().strip().replace("\u2212", "-").replace(",", ".")
+                 .replace("+", ""))
+        texto = re.sub(r"\s*dbm\s*$", "", texto, flags=re.IGNORECASE)
         try:
-            return float(self.e_potencia.get().replace(",", "."))
+            valor = float(texto)
         except ValueError:
             return None
+        # float() aceita "nan" e "inf"; e fora de -40..+30 e erro de digitacao
+        return valor if -40.0 <= valor <= 30.0 else None
 
     @staticmethod
     def _num(v):
@@ -5070,7 +5119,8 @@ class DialogImagens(tk.Toplevel):
         self.bt_abrir = ttk.Button(rodape, text="Abrir", style="Acento.TButton", command=self.abrir)
         self.bt_abrir.pack(side="right", padx=(0, 6))
         self.bind("<Escape>", lambda _e: self.destroy())
-        self.bind("<Delete>", lambda _e: self.remover())
+        # "break": sem ele o Delete seguia pro bind_all e apagava o equipamento
+        self.bind("<Delete>", lambda _e: (self.remover(), "break")[1])
         self.bind("<Return>", lambda _e: self.abrir())
         self.atualizar()
 
@@ -8070,12 +8120,29 @@ class App(tk.Tk):
         inicio = getattr(self, "tela_inicio", None)
         return not (inicio is not None and inicio.visivel())
 
+    def _evento_na_principal(self, evento):
+        """bind_all pega a tecla em qualquer janela: dentro de um dialogo
+        (porta, rota, fotos) o atalho mexeria no diagrama por tras dele -
+        o Ctrl+Z trocaria a rede e o dialogo perderia o que fez."""
+        try:
+            pega = self.grab_current()
+            if pega is not None and pega.winfo_toplevel() is not self:
+                return False
+        except (KeyError, tk.TclError):
+            return False
+        if evento is None:
+            return True
+        try:
+            return evento.widget.winfo_toplevel() is self
+        except (AttributeError, KeyError, tk.TclError):
+            return False             # widget interno do Tk (ex.: lista do combobox)
+
     def _atalho(self, funcao, fora_de_campo=False):
         """B0.55: atalhos do editor so valem com o diagrama na tela; os de
         edicao (desfazer, refazer, duplicar) nao disparam enquanto se digita
         num campo - la o Ctrl+Z e do campo, nao do diagrama."""
         def tratar(evento=None):
-            if not self._no_editor():
+            if not self._no_editor() or not self._evento_na_principal(evento):
                 return None
             if fora_de_campo and evento is not None:
                 try:
@@ -8095,7 +8162,7 @@ class App(tk.Tk):
             ("o", self._atalho(self.acao_abrir)),
             ("z", self._atalho(self.acao_desfazer, fora_de_campo=True)),
             ("y", self._atalho(self.acao_refazer, fora_de_campo=True)),
-            ("k", lambda _: (self.abrir_paleta(), "break")[1] if self._no_editor() else None),
+            ("k", self._atalho(self.abrir_paleta)),
             ("f", self._atalho(self.acao_buscar)),          # B0.55: Ctrl+F = buscar
             ("l", self._atalho(self.acao_buscar)),
             ("r", self._atalho(self.acao_rastrear)),        # B0.55: Ctrl+R = rastrear
@@ -8104,7 +8171,15 @@ class App(tk.Tk):
         for letra, funcao in pares:
             self.bind_all("<Control-%s>" % letra, funcao)
             self.bind_all("<Control-%s>" % letra.upper(), funcao)
-        self.bind_all("<Control-comma>", lambda _: (self.acao_configuracoes(), "break")[1])
+            # o bind_all roda depois da classe do campo: o Ctrl+K do Entry
+            # apagava ate o fim e o Ctrl+O do Text quebrava a linha antes
+            # do atalho. Na classe, o atalho vem primeiro e para ali.
+            if letra in "kof":
+                for classe in self.CLASSES_DE_CAMPO:
+                    self.bind_class(classe, "<Control-%s>" % letra, funcao)
+                    self.bind_class(classe, "<Control-%s>" % letra.upper(), funcao)
+        self.bind_all("<Control-comma>", lambda e: (self.acao_configuracoes(), "break")[1]
+                      if self._evento_na_principal(e) else None)
         self.bind_all("<F1>", lambda _: self.acao_ajuda())
         self.bind_all("<F5>", self._atalho(self.acao_pendencias))
         self.bind_all("<KeyPress-i>", self._tecla_atalho(self.acao_inverter_lado))
@@ -8817,6 +8892,8 @@ class App(tk.Tk):
 
     def _tecla_esc(self, _evento=None):
         """Esc fecha, nesta ordem: paleta, menu, porta escolhida, destaque."""
+        if not self._evento_na_principal(_evento):
+            return                       # Esc de um dialogo e do dialogo
         if self.paleta is not None:
             self.fechar_paleta()
         elif self.menu_principal.aberto():
@@ -9982,7 +10059,9 @@ class App(tk.Tk):
         nome = perguntar_texto("Duplicar equipamento",
                                       "Nome da cópia de '%s':" % eq.nome,
                                       initialvalue=sugestao, parent=self)
-        if not nome:
+        if not nome or not nome.strip():
+            return
+        if not self._nome_livre(nome.strip()):   # como no cadastro normal
             return
         self._snapshot()
         try:
@@ -10202,12 +10281,16 @@ class App(tk.Tk):
         """Dialogo da porta: conector, simplex/duplex, potencia e fusoes."""
         eq_id, mod_id, num = chave
         self._snapshot()
+        rede = self.rede
+        topo = self._historico[-1] if self._historico else None
         antes = json.dumps(self.rede.to_dict())
         DialogPorta(self, self.rede, eq_id, mod_id, num, lambda: None,
                     ao_rastrear=self._rastrear_chave)
-        if json.dumps(self.rede.to_dict()) != antes:
+        if self.rede is not rede:
+            pass                           # a rede foi trocada: o passo do topo nao e o nosso
+        elif json.dumps(self.rede.to_dict()) != antes:
             self._marcar_alterado()
-        elif self._historico:
+        elif self._historico and self._historico[-1] is topo:
             self._historico.pop()          # nada mudou: nao suja o historico
         self.atualizar_tudo()
 
@@ -10321,7 +10404,7 @@ class App(tk.Tk):
             classe = evento.widget.winfo_class() if hasattr(evento.widget, "winfo_class") else ""
             if classe in ("Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox"):
                 return
-            if not self._no_editor():
+            if not self._no_editor() or not self._evento_na_principal(evento):
                 return
             funcao()
         return tratar
