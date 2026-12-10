@@ -178,7 +178,7 @@ class Conexao:
         """Login do programa (B0.41): e-mail + senha; a empresa sai do dominio."""
         c = cls(url or SERVIDOR_PADRAO)
         salvo = ler_sessao()
-        # o token de dispositivo (B1.0): quem ja entrou deste PC nao e travado
+        # o token de dispositivo (B1.1): quem ja entrou deste PC nao e travado
         # por um estranho errando a senha de proposito
         r = c.pedir("POST", "/api/entrar", {"email": (email or "").strip(), "senha": senha,
                                             "dispositivo": salvo.get("dispositivo")})

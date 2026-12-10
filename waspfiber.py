@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.0"
+VERSAO = "B1.1"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
