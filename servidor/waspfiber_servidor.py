@@ -57,6 +57,8 @@ Site e atualizacao automatica (B0.84, publicos):
 """
 
 import argparse
+import email.message
+import email.utils
 import getpass
 import hashlib
 import hmac
@@ -65,6 +67,8 @@ import math
 import os
 import re
 import secrets
+import smtplib
+import ssl
 import sys
 import tarfile
 import threading
@@ -76,7 +80,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.2"
+VERSAO_SERVIDOR = "B1.3"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -99,6 +103,116 @@ _SAL_FALSO = secrets.token_hex(16)   # conta que nao existe gasta o mesmo PBKDF2
 _VAGAS_HASH = threading.BoundedSemaphore(4)
 LIMITE_DESCARTE = 64 * 1024 * 1024   # corpo nao lido: descarta ate isso antes de fechar
 MAX_PROFUNDIDADE_JSON = 64
+# B1.3: confirmacao do e-mail no "Criar conta"
+CONFIRMAR_VALIDADE_S = 48 * 3600     # o link do e-mail vale 48 h
+ENVIOS_POR_EMAIL_HORA = 3            # o mesmo endereco nao recebe mais que isso
+ENVIOS_POR_HORA = 30                 # nem o servidor manda mais que isso no total
+CONFIG_EMAIL_PADRAO = "~/waspfiber-email.json"
+
+
+class Correio:
+    """B1.3: os e-mails do servidor (por enquanto, so a confirmacao do 'Criar
+    conta'). Configuracao num JSON fora da pasta de dados (o backup nao leva
+    a senha do e-mail):
+
+        {"host": "smtp.empresa.com.br", "porta": 587, "seguranca": "starttls",
+         "usuario": "waspfiber@empresa.com.br", "senha": "...",
+         "remetente": "WaspFiber <waspfiber@empresa.com.br>",
+         "url_publica": "https://servidor.exemplo.ts.net"}
+
+    seguranca: "starttls" (porta 587), "ssl" (465) ou "nenhuma" (25).
+    Sem o arquivo (ou com ele incompleto) fica desligado: o "Criar conta"
+    funciona como antes, sem confirmar o e-mail."""
+
+    def __init__(self, caminho=None, enviar=None):
+        self.caminho = os.path.abspath(os.path.expanduser(caminho)) if caminho else None
+        self.enviar_agora = enviar or self._smtp     # os testes trocam por uma lista
+        self.em_segundo_plano = True
+        self._trava = threading.Lock()
+        self._envios = []                # instantes dos envios (limite geral)
+        self._por_email = {}             # endereco -> instantes
+
+    def config(self):
+        if not self.caminho:
+            return None
+        cfg = _ler_json(self.caminho, None)
+        if not isinstance(cfg, dict):
+            return None
+        textos = ("host", "remetente", "url_publica", "usuario", "senha", "seguranca")
+        if any(not isinstance(cfg.get(c, ""), str) for c in textos):
+            return None
+        if not cfg.get("host") or not cfg.get("remetente"):
+            return None
+        if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?", cfg.get("url_publica", "").rstrip("/")):
+            return None
+        if cfg.get("seguranca", "starttls") not in ("starttls", "ssl", "nenhuma"):
+            return None
+        return cfg
+
+    def _cabe_no_limite(self, para):
+        agora = time.time()
+        with self._trava:
+            self._envios = [t for t in self._envios if agora - t < 3600]
+            if len(self._por_email) > 5000:
+                self._por_email = {k: v for k, v in self._por_email.items()
+                                   if v and agora - v[-1] < 3600}
+            meus = [t for t in self._por_email.get(para, []) if agora - t < 3600]
+            if len(self._envios) >= ENVIOS_POR_HORA or len(meus) >= ENVIOS_POR_EMAIL_HORA:
+                return False
+            self._envios.append(agora)
+            self._por_email[para] = meus + [agora]
+            return True
+
+    def pode_enviar(self, para):
+        """Reserva um envio pra esse endereco (False = passou do limite)."""
+        return self.config() is not None and self._cabe_no_limite(para)
+
+    def enviar(self, para, assunto, texto):
+        """Manda sem segurar o pedido HTTP (e sem o tempo de resposta revelar
+        nada). Chamar depois de pode_enviar()."""
+        cfg = self.config()
+        if cfg is None:
+            return
+        msg = email.message.EmailMessage()
+        msg["From"] = cfg["remetente"]
+        msg["To"] = para
+        msg["Subject"] = assunto
+        msg["Date"] = email.utils.formatdate(localtime=True)
+        msg["Message-ID"] = email.utils.make_msgid(domain="waspfiber")
+        msg["Auto-Submitted"] = "auto-generated"
+        msg.set_content(texto)
+
+        def _vai():
+            try:
+                self.enviar_agora(cfg, msg)
+            except Exception as erro:            # rede, senha errada, recusa...
+                print("Falha ao enviar e-mail para %s: %s" % (para, erro), flush=True)
+        if self.em_segundo_plano:
+            threading.Thread(target=_vai, daemon=True).start()
+        else:
+            _vai()
+
+    @staticmethod
+    def _smtp(cfg, msg):
+        seguranca = cfg.get("seguranca", "starttls")
+        porta = int(cfg.get("porta") or {"ssl": 465, "nenhuma": 25}.get(seguranca, 587))
+        contexto = ssl.create_default_context()
+        if seguranca == "ssl":
+            conexao = smtplib.SMTP_SSL(cfg["host"], porta, timeout=30, context=contexto)
+        else:
+            conexao = smtplib.SMTP(cfg["host"], porta, timeout=30)
+        with conexao:
+            if seguranca == "starttls":
+                conexao.starttls(context=contexto)
+            if cfg.get("usuario"):
+                conexao.login(cfg["usuario"], cfg.get("senha", ""))
+            conexao.send_message(msg)
+
+
+def _hash_token(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
 MSG_LOGIN = ("E-mail ou senha incorretos. Se voce acabou de criar a conta, ela ainda "
              "aguarda a aprovacao do administrador.")
 # backup automatico (B0.40): um .tar.gz por dia, guarda os ultimos 14
@@ -412,6 +526,7 @@ class Armazem:
         self.erros_login = {}        # (grupo, empresa, login[, dispositivo]) -> [instantes]
         # sha256(token de dispositivo) -> {empresa, login, usado}
         self.dispositivos = _ler_json(os.path.join(self.pasta, "dispositivos.json"), {}) or {}
+        self.correio = Correio(None)     # B1.3: desligado ate criar_servidor configurar
 
     # ---------------- mapas offline (B0.49) ----------------
     def listar_mapas(self):
@@ -536,7 +651,7 @@ class Armazem:
 
     # ---------------- usuarios ----------------
     def definir_usuario(self, empresa_id, login, nome, senha, papel="usuario", status="ativo",
-                        _hash=None):
+                        _hash=None, _extra=None):
         self.empresa(empresa_id)
         login = (login or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9._%+@-]{2,80}", login):
@@ -550,6 +665,7 @@ class Armazem:
             ja_tinha = login in usuarios
             usuarios[login] = {"nome": nome or login, "sal": sal, "hash": h, "papel": papel,
                                "status": status, "criado_em": time.strftime("%Y-%m-%d %H:%M:%S")}
+            usuarios[login].update(_extra or {})
             _gravar_json(caminho, usuarios)
             if ja_tinha:
                 self._esquecer_acessos(empresa_id, login)
@@ -603,23 +719,101 @@ class Armazem:
         # PBKDF2 sempre e sempre fora da trava: e-mail novo ou que ja tem conta
         # levam o mesmo tempo e o servidor nao para enquanto isso
         sal_hash = hash_senha(senha)
+        confirmar = self.correio.config() is not None      # B1.3
+        aviso = None
         with self.trava:
             usuarios = self._usuarios(empresa_id)
+            agora = time.time()
+            vencidos = [login for login, u in usuarios.items() if u.get("status") == "pendente"
+                        and u.get("confirmar_hash") and u.get("confirmar_ate", 0) < agora]
+            if vencidos:                 # link nao confirmado em 48 h: o pedido some
+                for login in vencidos:
+                    del usuarios[login]
+                _gravar_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"), usuarios)
             # o limite vem ANTES de olhar se o e-mail existe: senao o 429 so
             # aparece pra e-mail novo e revela quem ja tem conta
             if len([u for u in usuarios.values() if u.get("status") == "pendente"]) >= 50:
                 raise ErroApi(429, "Muitos pedidos de acesso aguardando aprovacao nessa empresa.")
-            if email not in usuarios:
-                # e-mail que ja tem conta: mesma resposta de um pedido novo (nao
-                # revela quem tem conta) e a conta que existe fica como esta
-                self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
-                                     _hash=sal_hash)
-        return {"empresa_nome": empresa["nome"], "status": "pendente"}
+            conta = usuarios.get(email)
+            if not confirmar:
+                if conta is None:
+                    # e-mail que ja tem conta: mesma resposta de um pedido novo (nao
+                    # revela quem tem conta) e a conta que existe fica como esta
+                    self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
+                                         _hash=sal_hash)
+            elif self.correio.pode_enviar(email):
+                if conta is None or conta.get("confirmar_hash"):
+                    # pedido novo, ou um que ainda nao foi confirmado (o link antigo
+                    # deixa de valer: quem tem a caixa de e-mail decide)
+                    token = secrets.token_urlsafe(32)
+                    self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
+                                         _hash=sal_hash, _extra={
+                                             "confirmar_hash": _hash_token(token),
+                                             "confirmar_ate": agora + CONFIRMAR_VALIDADE_S})
+                    aviso = ("confirmar", token)
+                else:
+                    # ja tem conta (ou pedido confirmado): nada muda, so avisa o dono
+                    aviso = ("ja_tem", conta.get("status"))
+        resposta = {"empresa_nome": empresa["nome"], "status": "pendente"}
+        if confirmar:
+            if aviso:
+                self._mandar_aviso(email, empresa["nome"], *aviso)
+            resposta["confirmar_email"] = True
+            resposta["mensagem"] = ("Enviamos um link para %s. Abra o e-mail e confirme; depois "
+                                    "o administrador da %s libera o acesso." % (email, empresa["nome"]))
+            # programas antigos (B1.2/M1.2) so mostram o nome da empresa na
+            # mensagem "Pedido enviado para a ...": o aviso vai junto
+            resposta["empresa_nome"] = "%s (antes, confirme o link enviado ao seu e-mail)" % empresa["nome"]
+        return resposta
+
+    def _mandar_aviso(self, email_, empresa_nome, tipo, valor):
+        if tipo == "confirmar":
+            link = "%s/confirmar?t=%s" % (self.correio.config()["url_publica"].rstrip("/"), valor)
+            self.correio.enviar(email_, "Confirme seu e-mail no WaspFiber", (
+                "Olá,\n\n"
+                "Recebemos um pedido de acesso ao WaspFiber da %s com este e-mail.\n"
+                "Para confirmar que o e-mail é seu, abra o link abaixo e toque em "
+                "\"Confirmar\" (vale por 48 horas):\n\n%s\n\n"
+                "Depois disso, o administrador da %s libera o seu acesso.\n\n"
+                "Se não foi você, ignore esta mensagem: sem a confirmação o pedido não vale.\n"
+                % (empresa_nome, link, empresa_nome)))
+        else:
+            situacao = (" e ela ainda aguarda a aprovação do administrador"
+                        if valor == "pendente" else "")
+            self.correio.enviar(email_, "Pedido de acesso ao WaspFiber", (
+                "Olá,\n\n"
+                "Alguém pediu acesso ao WaspFiber da %s com este e-mail, mas ele já tem "
+                "uma conta%s. Nada foi alterado.\n\n"
+                "Se foi você e esqueceu a senha, fale com o administrador da empresa. "
+                "Se não foi você, pode ignorar esta mensagem.\n" % (empresa_nome, situacao)))
+
+    def confirmar_email(self, token):
+        """B1.3: o link do e-mail. Devolve o nome da empresa, ou None se o link
+        nao vale (errado, usado ou vencido)."""
+        if not isinstance(token, str) or not 20 <= len(token) <= 100:
+            return None
+        h = _hash_token(token)
+        with self.trava:
+            for empresa_id, dados in self._empresas():
+                usuarios = self._usuarios(empresa_id)
+                for login, u in usuarios.items():
+                    if u.get("confirmar_hash") and hmac.compare_digest(u["confirmar_hash"], h):
+                        if u.get("confirmar_ate", 0) < time.time():
+                            return None
+                        del u["confirmar_hash"]
+                        u.pop("confirmar_ate", None)
+                        u["email_confirmado_em"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                        _gravar_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"),
+                                     usuarios)
+                        return dados.get("nome", empresa_id)
+        return None
 
     def pedidos(self, empresa_id):
         return sorted(({"email": login, "nome": u.get("nome", ""), "criado_em": u.get("criado_em", "")}
                        for login, u in self._usuarios(empresa_id).items()
-                       if u.get("status") == "pendente"), key=lambda p: p["criado_em"])
+                       # B1.3: pedido com o e-mail ainda nao confirmado nao aparece
+                       if u.get("status") == "pendente" and not u.get("confirmar_hash")),
+                      key=lambda p: p["criado_em"])
 
     def decidir_pedido(self, empresa_id, email, aprovar, papel="tecnico"):
         email = (email or "").strip().lower()
@@ -627,7 +821,7 @@ class Armazem:
         with self.trava:
             usuarios = self._usuarios(empresa_id)
             conta = usuarios.get(email)
-            if not conta or conta.get("status") != "pendente":
+            if not conta or conta.get("status") != "pendente" or conta.get("confirmar_hash"):
                 raise ErroApi(404, "Pedido de acesso nao encontrado.")
             if aprovar:
                 if papel not in PAPEIS_LIBERAR:
@@ -1446,6 +1640,37 @@ class Manipulador(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(corpo)
 
+    def _tratar_confirmar(self, metodo):
+        """B1.3: o link do e-mail do "Criar conta". O GET so mostra o botao:
+        antivirus e visualizadores de e-mail abrem os links sozinhos, e isso
+        nao pode confirmar no lugar da pessoa."""
+        if metodo == "POST":
+            bruto = self._corpo_bruto(4096)
+            try:
+                campos = urllib.parse.parse_qs(bruto.decode("ascii"))
+            except UnicodeDecodeError:
+                campos = {}
+            empresa = self.armazem.confirmar_email((campos.get("t") or [""])[0])
+            if empresa:
+                return self._enviar_pagina(site.pagina_aviso(
+                    "E-mail confirmado",
+                    "Pronto! O seu pedido de acesso foi para o administrador da %s. "
+                    "Assim que ele liberar, entre no WaspFiber com o seu e-mail e a senha." % empresa))
+            return self._enviar_pagina(site.pagina_aviso(
+                "Link inválido",
+                "Este link não vale mais: ele já foi usado, passou de 48 horas ou foi "
+                "trocado por um pedido mais novo. Se precisar, peça o acesso de novo "
+                "no WaspFiber (Criar conta)."))
+        consulta = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        token = (consulta.get("t") or [""])[0]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", token):
+            return self._enviar_pagina(site.pagina_aviso(
+                "Link inválido", "O link está incompleto. Abra de novo pelo e-mail."))
+        return self._enviar_pagina(site.pagina_aviso(
+            "Confirmar e-mail",
+            "Toque no botão para confirmar que este e-mail é seu e enviar o pedido de "
+            "acesso ao administrador da empresa.", botao=("Confirmar", token)))
+
     def _tratar_site(self, partes):
         """B0.84: site de download. True se a rota era do site."""
         if partes in ([], ["baixar"]):
@@ -1532,6 +1757,8 @@ class Manipulador(BaseHTTPRequestHandler):
             self._conferir_cabecalhos()
             partes = [p for p in self.path.split("?")[0].split("/") if p]
             if partes[:1] != ["api"]:
+                if partes == ["confirmar"] and metodo in ("GET", "HEAD", "POST"):
+                    return self._tratar_confirmar(metodo)
                 if metodo in ("GET", "HEAD") and self._tratar_site(partes):
                     return
                 raise ErroApi(404, "Nada aqui.")
@@ -1724,9 +1951,11 @@ class Manipulador(BaseHTTPRequestHandler):
 
 
 def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None,
-                   gerar_mapa=None, pasta_versoes=None):
-    """gerar_mapa(bbox, saida): troca o recorte de verdade (Java) - so nos testes."""
+                   gerar_mapa=None, pasta_versoes=None, config_email=None):
+    """gerar_mapa(bbox, saida): troca o recorte de verdade (Java) - so nos testes.
+    config_email: JSON do Correio (B1.3); sem ele, nao confirma o e-mail."""
     armazem = Armazem(pasta_dados, pasta_mapas)
+    armazem.correio = Correio(config_email)
     versoes = site.Versoes(pasta_versoes)
     # B0.51: o celular voltou a baixar o mapa do Nordeste inteiro, entao o
     # recorte por cidade fica desligado (liga com WASPFIBER_RECORTAR_MAPAS=1)
@@ -1751,6 +1980,8 @@ def main(argv=None):
         if nome in ("servir", "backup"):
             p.add_argument("--backups", default="~/waspfiber-backups")
         if nome == "servir":
+            p.add_argument("--email", default=CONFIG_EMAIL_PADRAO,
+                           help="JSON com o SMTP pra confirmar o e-mail do 'Criar conta'")
             p.add_argument("--endereco", default="0.0.0.0")
             p.add_argument("--porta", type=int, default=8765)
         if nome == "criar-empresa":
@@ -1768,6 +1999,9 @@ def main(argv=None):
             p.add_argument("empresa")
             p.add_argument("antigo")
             p.add_argument("novo")
+    p = sub.add_parser("testar-email", help="manda um e-mail de teste com a configuracao do SMTP")
+    p.add_argument("para")
+    p.add_argument("--email", default=CONFIG_EMAIL_PADRAO)
     p = sub.add_parser("publicar-versao", help="anuncia uma versao nova pro site e pros apps")
     p.add_argument("plataforma", choices=site.PLATAFORMAS)
     p.add_argument("versao")
@@ -1776,6 +2010,27 @@ def main(argv=None):
     p.add_argument("--codigo", type=int, help="versionCode do Android")
     p.add_argument("--versoes", default=None, help="pasta (padrao ~/waspfiber-versoes)")
     args = ap.parse_args(argv)
+    if args.comando == "testar-email":
+        correio = Correio(args.email)
+        if correio.config() is None:
+            sys.exit("Configuracao de e-mail ausente ou incompleta em %s (veja a classe Correio)."
+                     % correio.caminho)
+        erros = []
+        try:
+            msg = email.message.EmailMessage()
+            cfg = correio.config()
+            msg["From"], msg["To"], msg["Subject"] = cfg["remetente"], args.para, "Teste do WaspFiber"
+            msg["Date"] = email.utils.formatdate(localtime=True)
+            msg.set_content("Se você recebeu esta mensagem, o servidor WaspFiber consegue enviar "
+                            "e-mails.\nLink usado nas confirmações: %s/confirmar\n"
+                            % cfg["url_publica"].rstrip("/"))
+            Correio._smtp(cfg, msg)
+        except Exception as erro:
+            erros.append(erro)
+        if erros:
+            sys.exit("Falhou: %s" % erros[0])
+        print("Enviado para %s." % args.para)
+        return
     if args.comando == "publicar-versao":
         try:
             info = site.Versoes(args.versoes).publicar(args.plataforma, args.versao,
@@ -1788,7 +2043,9 @@ def main(argv=None):
         return
     armazem = Armazem(args.dados)
     if args.comando == "servir":
-        srv = criar_servidor(args.dados, args.endereco, args.porta)
+        srv = criar_servidor(args.dados, args.endereco, args.porta, config_email=args.email)
+        if srv.RequestHandlerClass.armazem.correio.config():
+            print("Criar conta: confirma o e-mail (configuracao em %s)" % args.email, flush=True)
         threading.Thread(target=backup_periodico, daemon=True, args=(
             armazem.pasta, os.path.abspath(os.path.expanduser(args.backups)))).start()
         print("WaspFiber %s servindo em %s:%d (dados em %s)"

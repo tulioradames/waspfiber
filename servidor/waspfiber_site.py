@@ -276,3 +276,56 @@ if (/Android/i.test(navigator.userAgent)) {
 </body>
 </html>
 """
+
+
+# B1.3: paginas curtas do servidor (o link de confirmacao do "Criar conta")
+PAGINA_AVISO = """<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WaspFiber: %(titulo)s</title>
+<link rel="icon" href="/site/icone.png">
+<style>
+:root{--fundo:#f8faf9;--painel:#fff;--borda:#dfe6e3;--texto:#202b2a;--fraco:#526562;
+--acento:#087f75;--acento-forte:#066a62}
+@media (prefers-color-scheme:dark){:root{--fundo:#0f1413;--painel:#161d1c;--borda:#26302e;--texto:#e7eeec;
+--fraco:#9bb0ac;--acento:#2bb3a5;--acento-forte:#3cc6b8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--texto);
+font:16px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+main{max-width:460px;margin:12vh auto 0;padding:28px 24px;background:var(--painel);
+border:1px solid var(--borda);border-radius:10px}
+.marca{display:flex;align-items:center;gap:10px;margin-bottom:18px;font-weight:650;font-size:18px}
+.marca img{width:32px;height:32px}
+h1{font-size:22px;margin:0 0 8px;font-weight:650}
+p{margin:0 0 18px;color:var(--fraco)}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 22px;cursor:pointer;
+background:var(--acento);color:#fff;width:100%%}
+button:hover{background:var(--acento-forte)}
+button:focus-visible{outline:3px solid var(--acento);outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+<div class="marca"><img src="/site/icone.png" alt="">WaspFiber</div>
+<h1>%(titulo)s</h1>
+<p>%(texto)s</p>
+%(form)s
+</main>
+</body>
+</html>
+"""
+
+
+def pagina_aviso(titulo, texto, botao=None):
+    """Pagina simples com um aviso; botao=(rotulo, token) poe o formulario
+    que confirma o e-mail (POST /confirmar)."""
+    form = ""
+    if botao:
+        form = ('<form method="post" action="/confirmar">'
+                '<input type="hidden" name="t" value="%s"><button type="submit">%s</button></form>'
+                % (html.escape(botao[1]), html.escape(botao[0])))
+    return (PAGINA_AVISO % {"titulo": html.escape(titulo), "texto": html.escape(texto),
+                            "form": form}).encode("utf-8")
