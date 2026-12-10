@@ -87,7 +87,7 @@ xvfb-run -a python teste_gui.py   # interface (Linux) ou: python teste_gui.py
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versão atual: **B1.2** (PC e servidor) / **M1.1** (Android).
+Versão atual: **B1.2** (PC e servidor) / **M1.2** (Android).
 
 ---
 
