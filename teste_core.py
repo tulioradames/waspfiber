@@ -782,6 +782,121 @@ _cb12 = _rc.add_equipamento("CABO-12", TIPO_CABO, 12)
 checar(_rc.nome_porta(_cb12.id, "A", 5) == "CABO-12 fibra 5 (vermelho) ponta A",
        "cabo de um tubo so continua com o nome curto", _rc.nome_porta(_cb12.id, "A", 5))
 
+print("== splitters desbalanceados 1x2 ==")
+_esperado = {"1x2 1/99": (20.0, 0.3), "1x2 5/95": (13.7, 0.4), "1x2 10/90": (10.5, 0.6),
+             "1x2 15/85": (8.7, 0.9), "1x2 20/80": (7.4, 1.1), "1x2 25/75": (6.4, 1.4),
+             "1x2 30/70": (5.6, 1.7), "1x2 35/65": (4.9, 2.1), "1x2 40/60": (4.3, 2.5),
+             "1x2 45/55": (3.8, 2.9)}
+_tipos = list(TIPOS_SPLITTER)
+checar(_tipos[:8] == ["1x2", "1x4", "1x8", "1x16", "1x32", "1x64", "1x8 - CTO", "1x16 - CTO"]
+       and _tipos[8:] == list(_esperado), "lista: balanceados primeiro, depois os desbalanceados",
+       _tipos)
+_ok_todos = True
+for _tipo, (_p1, _p2) in _esperado.items():
+    _rd = Rede()
+    _ad = _rd.add_equipamento("Acomodador", TIPO_ACOMODADOR)
+    _sd = _ad.add_splitter(_tipo)
+    _a, _b = PERCENTUAIS_SPLITTER[_tipo]
+    _ok_todos = _ok_todos and (
+        _sd.eh_splitter() and _sd.num_portas == 3 and _a < _b and _a + _b == 100
+        and _rd.rotulo_porta(_ad.id, _sd.id, 1) == "ENT"
+        and _rd.rotulo_porta(_ad.id, _sd.id, 2) == "S1 %d%%" % _a
+        and _rd.rotulo_porta(_ad.id, _sd.id, 3) == "S2 %d%%" % _b
+        and perda_splitter(_tipo, 2) == _p1 and perda_splitter(_tipo, 3) == _p2
+        and conector_padrao(TIPO_ACOMODADOR, _tipo) == ("SC", "APC"))
+checar(_ok_todos, "os 10 desbalanceados: ENT + 2 saidas, rotulos S1 x% / S2 y%, perda por saida")
+checar(perda_splitter("1x8", 5) == 10.5 and perda_splitter("1x2", 2) == 3.7
+       and perda_splitter("tipo-novo", 2) == 0.0 and perda_splitter("1x2 10/90", 1) == 0.0,
+       "perda_splitter: balanceado igual em toda saida, tipo desconhecido 0")
+checar(all(k in PERDA_SPLITTER_DB for k in ("1x2", "1x4", "1x8", "1x16", "1x32", "1x64"))
+       and not any(k in PERDA_SPLITTER_DB for k in _esperado),
+       "PERDA_SPLITTER_DB continua so com os balanceados")
+
+# rastreio: OLT 5 dBm -> DIO -> cabo -> 1x2 10/90; S1 (10%) e S2 (90%) perdem diferente
+_rd = Rede()
+_olt = _rd.add_equipamento("OLT", "OLT")
+_pl = _olt.add_placa("GPON-16")
+_cab = _rd.add_equipamento("Cabo", TIPO_CABO, 12)
+_ad = _rd.add_equipamento("Acomodador", TIPO_ACOMODADOR)
+_sd = _ad.add_splitter("1x2 10/90")
+_s8 = _ad.add_splitter("1x8")
+_rd.criar_fusao(_olt.id, _pl.id, 1, _cab.id, "A", 1)
+_rd.criar_fusao(_cab.id, "B", 1, _ad.id, _sd.id, 1)
+_rd.criar_fusao(_ad.id, _sd.id, 3, _ad.id, _s8.id, 1)        # passagem alimenta um 1x8
+_rd.definir_potencia(_olt.id, _pl.id, 1, 5.0)
+_arv = rastrear_caminho(_rd, (_olt.id, _pl.id, 1), 5.0)
+_por_chave = {}
+_pilha = [_arv]
+while _pilha:
+    _no = _pilha.pop()
+    _por_chave[_no["chave"]] = _no
+    _pilha.extend(_no["filhos"])
+_n1 = _por_chave.get((_ad.id, _sd.id, 2))
+_n2 = _por_chave.get((_ad.id, _sd.id, 3))
+checar(_n1 is not None and abs(_n1["perda"] - 10.5) < 1e-9 and abs(_n1["perda_acum"] - 10.7) < 1e-9,
+       "rastreio pela S1 (10%) perde 10,5 dB", _n1 and (_n1["perda"], _n1["perda_acum"]))
+checar(_n2 is not None and abs(_n2["perda"] - 0.6) < 1e-9 and abs(_n2["perda_acum"] - 0.8) < 1e-9,
+       "rastreio pela S2 (90%) perde 0,6 dB", _n2 and (_n2["perda"], _n2["perda_acum"]))
+_n8 = _por_chave.get((_ad.id, _s8.id, 9))
+checar(_n8 is not None and abs(_n8["perda_acum"] - (0.1 * 3 + 0.6 + 10.5)) < 1e-9,
+       "S2 -> 1x8 soma 0,6 + 10,5 dB", _n8 and _n8["perda_acum"])
+checar("S1 10%" in _n1["nome"] and "S2 90%" in _n2["nome"], "nome da porta no rastreio diz o %",
+       (_n1["nome"], _n2["nome"]))
+_pot = calcular_potencias(_rd)["portas"]
+checar(abs(_pot[(_ad.id, _sd.id, 2)] - (5.0 - 10.7)) < 1e-9
+       and abs(_pot[(_ad.id, _sd.id, 3)] - (5.0 - 0.8)) < 1e-9, "potencias calculadas por saida")
+# subindo: da S1 ate a ENT tambem vale a perda da S1
+_sobe = rastrear_caminho(_rd, (_ad.id, _sd.id, 2), None)
+_ent = [f for f in _sobe["filhos"] if f["chave"] == (_ad.id, _sd.id, 1)]
+checar(_ent and abs(_ent[0]["perda"] - 10.5) < 1e-9, "subindo pela S1 ate a ENT: 10,5 dB")
+checar(any(a.get("chave") == (_ad.id, _sd.id, 2) for a in buscar(_rd, "Acomodador 1")),
+       "busca 'Acomodador 1' acha a S1 do desbalanceado")
+
+# trocar o tipo: balanceado <-> desbalanceado (mesma regra de portas)
+_rd.editar_modulo(_ad.id, _sd.id, novo_tipo="1x2 30/70")
+checar(_sd.tipo == "1x2 30/70" and _sd.num_portas == 3
+       and _rd.rotulo_porta(_ad.id, _sd.id, 3) == "S2 70%" and len(_rd.fusoes) == 3,
+       "1x2 10/90 -> 1x2 30/70 mantem as fusoes")
+_rd.editar_modulo(_ad.id, _sd.id, novo_tipo="1x2")
+checar(_sd.tipo == "1x2" and _rd.rotulo_porta(_ad.id, _sd.id, 2) == "S1",
+       "desbalanceado -> 1x2 balanceado volta pro rotulo S1")
+_rd.editar_modulo(_ad.id, _s8.id, novo_tipo="1x2 20/80")      # so a ENT tem fusao
+checar(_s8.num_portas == 3 and _rd.rotulo_porta(_ad.id, _s8.id, 2) == "S1 20%",
+       "1x8 (so ENT fundida) -> 1x2 20/80")
+_rd.editar_modulo(_ad.id, _s8.id, novo_tipo="1x8")
+checar(_s8.num_portas == 9 and _rd.rotulo_porta(_ad.id, _s8.id, 9) == "S8", "e volta pra 1x8")
+_r4 = Rede()
+_a4 = _r4.add_equipamento("Acomodador", TIPO_ACOMODADOR)
+_x4 = _a4.add_splitter("1x4")
+_c4 = _r4.add_equipamento("Cabo", TIPO_CABO, 12)
+_r4.criar_fusao(_a4.id, _x4.id, 5, _c4.id, "A", 1)          # S4 ocupada
+try:
+    _r4.editar_modulo(_a4.id, _x4.id, novo_tipo="1x2 5/95")
+    checar(False, "1x4 com S4 fundida nao pode virar 1x2 5/95")
+except ValueError:
+    checar(True, "1x4 com S4 fundida nao pode virar 1x2 5/95")
+_rd.editar_modulo(_ad.id, _sd.id, novo_tipo="1x2 1/99")
+
+# salvar/abrir e exportacoes
+_rd.salvar(PASTA_TESTE + "/t_desbal.json")
+_volta = Rede.carregar(PASTA_TESTE + "/t_desbal.json")
+_m = _volta.equipamentos[_ad.id].modulos[_sd.id]
+checar(_m.tipo == "1x2 1/99" and _m.num_portas == 3 and _m.eh_splitter()
+       and _volta.rotulo_porta(_ad.id, _sd.id, 2) == "S1 1%", "desbalanceado sobrevive salvar/abrir")
+_cd = montar_cena(_volta)
+checar(any(i.get("s") == "S2 99%" for i in _cd.itens if i.get("t") == "texto"),
+       "desenho mostra 'S2 99%' na saida")
+exportar_svg(_cd, PASTA_TESTE + "/t_desbal.svg")
+_ET.parse(PASTA_TESTE + "/t_desbal.svg")
+escrever_pdf([pagina_do_diagrama(_cd)], PASTA_TESTE + "/t_desbal.pdf")
+exportar_relatorio_pdf(_volta, _cd, PASTA_TESTE + "/t_desbal_rel.pdf")
+exportar_relatorio_csv(_volta, PASTA_TESTE + "/t_desbal.csv")
+checar(os.path.getsize(PASTA_TESTE + "/t_desbal.pdf") > 1000
+       and os.path.getsize(PASTA_TESTE + "/t_desbal_rel.pdf") > 1000
+       and "S1 1%" in open(PASTA_TESTE + "/t_desbal.csv", encoding="utf-8-sig").read(),
+       "SVG, PDF, relatorio e CSV com desbalanceado")
+pendencias(_volta)
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

@@ -46,10 +46,16 @@ class Modelo(val json: JSONObject) {
         val LADOS = mapOf(DIO to listOf("T" to "Traseira (fusão)", "F" to "Frente (conector)"),
                           CABO to listOf("A" to "Ponta A", "B" to "Ponta B"))
         val LADO_PADRAO = mapOf(DIO to "F", CABO to "A")
-        /** "- CTO" = splitter de atendimento da CTO (o mesmo nome no PC) */
+        /** 1x2 desbalanceados (os mesmos nomes do PC): "1x2 10/90" -> (% da S1, % da S2).
+         *  S1 = derivacao (o menor percentual), S2 = passagem (o maior) */
+        val PERCENTUAIS_SPLITTER: Map<String, Pair<Int, Int>> =
+            listOf(1, 5, 10, 15, 20, 25, 30, 35, 40, 45).associate { "1x2 $it/${100 - it}" to (it to 100 - it) }
+        /** "- CTO" = splitter de atendimento da CTO (o mesmo nome no PC); os
+         *  desbalanceados vem depois dos balanceados, pra ficar no fim das listas */
         val SPLITTERS = linkedMapOf("1x2" to 2, "1x4" to 4, "1x8" to 8, "1x16" to 16,
                                     "1x32" to 32, "1x64" to 64,
                                     "1x8 - CTO" to 8, "1x16 - CTO" to 16)
+            .apply { for (t in PERCENTUAIS_SPLITTER.keys) put(t, 2) }
         val PLACAS_OLT = linkedMapOf("GPON-8" to 8, "GPON-16" to 16, "CONTROLE" to 4)
         val GRUPAMENTOS = linkedMapOf("SFP" to "Portas SFP+/SFP28", "QSFP" to "Portas QSFP (40/100GE)")
         const val MAX_SPLITTERS = 12
@@ -142,7 +148,15 @@ class Modelo(val json: JSONObject) {
     }
 
     fun rotuloPorta(tipoEq: String, tipoModulo: String, porta: Int): String = when {
-        tipoModulo in SPLITTERS -> if (porta == 1) "ENT" else "S${porta - 1}"
+        tipoModulo in SPLITTERS -> {
+            val pct = PERCENTUAIS_SPLITTER[tipoModulo]
+            when {
+                porta == 1 -> "ENT"
+                pct != null && porta == 2 -> "S1 ${pct.first}%"     // desbalanceado: derivacao
+                pct != null && porta == 3 -> "S2 ${pct.second}%"    // passagem
+                else -> "S${porta - 1}"
+            }
+        }
         tipoEq == "OLT" -> "PON ${porta - 1}"
         else -> "Porta $porta"
     }
@@ -510,13 +524,14 @@ class Modelo(val json: JSONObject) {
             val m = modulo(e, p.modulo)
             val mtipo = m?.optString("tipo") ?: ""
             if (mtipo in SPLITTERS) {
-                val perda = PERDA_SPLITTER_DB[mtipo] ?: 0.0
+                // a perda e a da SAIDA por onde o sinal passa (no desbalanceado a S1 perde mais)
                 if (p.porta == 1) {
                     if (viaEntrada != "splitter") {
                         val nums = m!!.optJSONObject("portas")?.keys()?.asSequence()?.map { it.toInt() }?.sorted()?.toList().orEmpty()
-                        for (n in nums) if (n != 1) r += Salto(Ponta(p.eq, p.modulo, n), "splitter", perda, mtipo, null)
+                        for (n in nums) if (n != 1)
+                            r += Salto(Ponta(p.eq, p.modulo, n), "splitter", perdaSplitter(mtipo, n), mtipo, null)
                     }
-                } else r += Salto(Ponta(p.eq, p.modulo, 1), "splitter", perda, mtipo, null)
+                } else r += Salto(Ponta(p.eq, p.modulo, 1), "splitter", perdaSplitter(mtipo, p.porta), mtipo, null)
             }
         }
         return r
@@ -575,6 +590,19 @@ const val PERDA_CONECTOR_DB = 0.5
 val PERDA_SPLITTER_DB = mapOf("1x2" to 3.7, "1x4" to 7.3, "1x8" to 10.5, "1x16" to 13.7,
                               "1x32" to 17.1, "1x64" to 20.5,
                               "1x8 - CTO" to 10.5, "1x16 - CTO" to 13.7)
+/** splitter desbalanceado 1x2: perda (dB) da S1 (derivacao) e da S2 (passagem), iguais ao PC */
+val PERDA_SPLITTER_DESBAL_DB = mapOf("1x2 1/99" to (20.0 to 0.3), "1x2 5/95" to (13.7 to 0.4),
+                                     "1x2 10/90" to (10.5 to 0.6), "1x2 15/85" to (8.7 to 0.9),
+                                     "1x2 20/80" to (7.4 to 1.1), "1x2 25/75" to (6.4 to 1.4),
+                                     "1x2 30/70" to (5.6 to 1.7), "1x2 35/65" to (4.9 to 2.1),
+                                     "1x2 40/60" to (4.3 to 2.5), "1x2 45/55" to (3.8 to 2.9))
+
+/** perda entre a ENT e a saida [porta] (numero da porta no modulo: 2 = S1, 3 = S2...),
+ *  como perda_splitter do PC: no balanceado e a mesma em todas; tipo desconhecido = 0 */
+fun perdaSplitter(tipo: String, porta: Int): Double {
+    val d = PERDA_SPLITTER_DESBAL_DB[tipo] ?: return PERDA_SPLITTER_DB[tipo] ?: 0.0
+    return when (porta) { 2 -> d.first; 3 -> d.second; else -> 0.0 }
+}
 const val SENSIBILIDADE_ONU_DBM = -28.0
 const val LIMIAR_ALERTA_DBM = -25.0
 private const val MAX_NOS = 600

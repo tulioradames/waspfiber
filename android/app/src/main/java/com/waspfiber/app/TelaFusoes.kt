@@ -928,10 +928,7 @@ private fun DialogoNovoEquipamento(tipos: List<String>, aoFechar: () -> Unit,
                 }
                 if (tipo == Modelo.ACOMODADOR) {
                     Text("Tipo de splitter", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (sp in Modelo.SPLITTERS.keys) FilterChip(selected = sp == splitter,
-                                                                     onClick = { splitter = sp }, label = { Text(sp) })
-                    }
+                    ChipsSplitter(splitter) { splitter = it }
                 }
                 if (tipo == "OLT") Text("Depois de criar, toque em + para colocar as placas.", fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -944,6 +941,30 @@ private fun DialogoNovoEquipamento(tipos: List<String>, aoFechar: () -> Unit,
             erro = aoCriar(tipo, nome, qtd.toIntOrNull() ?: 0, fpt.toIntOrNull() ?: 12, splitter) ?: ""
         }) { Text("Criar") } },
         dismissButton = { TextButton(onClick = aoFechar) { Text("Cancelar") } })
+}
+
+/** chips do tipo de splitter: balanceados e, numa secao separada, os 1x2 desbalanceados */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChipsSplitter(escolhido: String, aoEscolher: (String) -> Unit) {
+    val (desbal, bal) = Modelo.SPLITTERS.keys.partition { it in Modelo.PERCENTUAIS_SPLITTER }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (sp in bal) FilterChip(selected = sp == escolhido, onClick = { aoEscolher(sp) }, label = { Text(sp) })
+        }
+        Text("Desbalanceado (S1 = derivação, S2 = passagem)", fontSize = 12.sp,
+             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (sp in desbal) FilterChip(selected = sp == escolhido, onClick = { aoEscolher(sp) },
+                                          label = { Text(sp.removePrefix("1x2 ")) })
+        }
+        Modelo.PERCENTUAIS_SPLITTER[escolhido]?.let { (a, b) ->
+            val (p1, p2) = PERDA_SPLITTER_DESBAL_DB[escolhido] ?: (0.0 to 0.0)
+            fun db(v: Double) = String.format(java.util.Locale.US, "%.1f", v).replace('.', ',')
+            Text("S1 = $a% (${db(p1)} dB)  ·  S2 = $b% (${db(p2)} dB)", fontSize = 12.sp,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -961,7 +982,8 @@ private fun DialogoNovoModulo(tipoEq: String, aoFechar: () -> Unit, aoCriar: (St
         title = { Text(when (tipoEq) { Modelo.ACOMODADOR -> "Novo splitter"; "OLT" -> "Nova placa"; else -> "Novas portas" }) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (tipoEq == Modelo.ACOMODADOR) ChipsSplitter(escolha) { escolha = it }
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((k, rot) in opcoes) FilterChip(selected = k == escolha, onClick = { escolha = k },
                                                         label = { Text(rot) })
                 }

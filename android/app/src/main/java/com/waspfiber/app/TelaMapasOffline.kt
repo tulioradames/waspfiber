@@ -108,7 +108,7 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
                         if (baixandoEste) {
                             LinearProgressIndicator(progress = { MapaOffline.progresso }, modifier = Modifier.fillMaxWidth())
                             TextButton(onClick = { MapaOffline.cancelar() }) { Text("Pausar") }
-                        } else if (MapaOffline.erro.isNotEmpty() && MapaOffline.bytesParte(ctx, id) > 0) {
+                        } else if (MapaOffline.erro.isNotEmpty() && MapaOffline.erroId == id) {
                             Text(MapaOffline.erro, fontSize = 12.sp, color = Color(0xFFE5736A))
                         }
                         Spacer(Modifier.height(4.dp))

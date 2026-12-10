@@ -150,4 +150,54 @@ class ModeloTest {
         File(System.getProperty("java.io.tmpdir"), "waspfiber_android_sinal.json")
             .writeText(org.json.JSONObject().put("rede", m.json).put("portas", saida).toString(1))
     }
+
+    @Test
+    fun splitterDesbalanceado() {
+        // balanceados primeiro, depois os 10 desbalanceados 1x2
+        val tipos = Modelo.SPLITTERS.keys.toList()
+        assertEquals(listOf("1x2", "1x4", "1x8", "1x16", "1x32", "1x64", "1x8 - CTO", "1x16 - CTO"), tipos.take(8))
+        assertEquals(listOf("1x2 1/99", "1x2 5/95", "1x2 10/90", "1x2 15/85", "1x2 20/80", "1x2 25/75",
+                            "1x2 30/70", "1x2 35/65", "1x2 40/60", "1x2 45/55"), tipos.drop(8))
+        assertTrue(tipos.drop(8).all { Modelo.SPLITTERS[it] == 2 && it in PERDA_SPLITTER_DESBAL_DB })
+        // rotulos: S1 = derivacao (menor %), S2 = passagem; balanceado continua ENT/Sx
+        assertEquals("ENT", novo().rotuloPorta(Modelo.ACOMODADOR, "1x2 10/90", 1))
+        assertEquals("S1 10%", novo().rotuloPorta(Modelo.ACOMODADOR, "1x2 10/90", 2))
+        assertEquals("S2 90%", novo().rotuloPorta(Modelo.ACOMODADOR, "1x2 10/90", 3))
+        assertEquals("S1 1%", novo().rotuloPorta(Modelo.ACOMODADOR, "1x2 1/99", 2))
+        assertEquals("S2", novo().rotuloPorta(Modelo.ACOMODADOR, "1x2", 3))
+        assertEquals("Porta 2", novo().rotuloPorta(Modelo.ACOMODADOR, "1x2 tipo-novo", 2))
+        // perda por saida
+        assertEquals(20.0, perdaSplitter("1x2 1/99", 2), 1e-9)
+        assertEquals(0.3, perdaSplitter("1x2 1/99", 3), 1e-9)
+        assertEquals(3.8, perdaSplitter("1x2 45/55", 2), 1e-9)
+        assertEquals(2.9, perdaSplitter("1x2 45/55", 3), 1e-9)
+        assertEquals(10.5, perdaSplitter("1x8", 7), 1e-9)
+        assertEquals(0.0, perdaSplitter("tipo-novo", 2), 1e-9)
+        assertEquals(3.7, PERDA_SPLITTER_DB["1x2"]!!, 1e-9)
+
+        // rastreio: OLT 5 dBm -> cabo -> 1x2 10/90; a S2 (passagem) alimenta um 1x8
+        val m = novo()
+        val olt = m.adicionarEquipamento("OLT", "OLT", 0)
+        val placa = m.adicionarPlaca(olt.id, "GPON-16")
+        val cabo = m.adicionarEquipamento(Modelo.CABO, "Cabo", 12)
+        val aco = m.adicionarEquipamento(Modelo.ACOMODADOR, "CTO", 0)
+        val sd = m.adicionarSplitter(aco.id, "1x2 10/90")
+        val s8 = m.adicionarSplitter(aco.id, "1x8")
+        assertEquals(listOf("ENT", "S1 10%", "S2 90%"), sd.portas.map { it.rotulo })
+        m.criarFusao(Ponta(olt.id, placa.id, 1), Ponta(cabo.id, "A", 1))
+        m.criarFusao(Ponta(cabo.id, "B", 1), Ponta(aco.id, sd.id, 1))
+        m.criarFusao(Ponta(aco.id, sd.id, 3), Ponta(aco.id, s8.id, 1))
+        m.definirPotencia(Ponta(olt.id, placa.id, 1), 5.0)
+        val pot = m.calcularPotencias()
+        assertEquals(5.0 - 0.2 - 10.5, pot.portas[Ponta(aco.id, sd.id, 2)]!!, 1e-9)    // S1 10%
+        assertEquals(5.0 - 0.2 - 0.6, pot.portas[Ponta(aco.id, sd.id, 3)]!!, 1e-9)     // S2 90%
+        assertEquals(5.0 - 0.3 - 0.6 - 10.5, pot.portas[Ponta(aco.id, s8.id, 9)]!!, 1e-9)
+        // subindo da S1 ate a ENT tambem vale a perda da S1
+        val sobe = m.rastrear(Ponta(aco.id, sd.id, 2), null)
+        assertEquals(10.5, sobe.filhos.first { it.ponta == Ponta(aco.id, sd.id, 1) }.perda, 1e-9)
+        assertTrue(m.nomePonta(Ponta(aco.id, sd.id, 2)).endsWith("S1 10%"))
+        // salvar/abrir (o json) guarda o tipo
+        val volta = Modelo(JSONObject(m.json.toString()))
+        assertEquals("S2 90%", volta.equipamento(aco.id)!!.modulos.first { it.id == sd.id }.portas[2].rotulo)
+    }
 }

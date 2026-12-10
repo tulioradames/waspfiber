@@ -80,7 +80,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.3"
+VERSAO_SERVIDOR = "B1.4"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -520,7 +520,15 @@ class Armazem:
         self.pasta_mapas = os.path.abspath(os.path.expanduser(
             pasta_mapas or os.path.join(os.path.dirname(self.pasta), "waspfiber-mapas")))
         os.makedirs(os.path.join(self.pasta, "empresas"), exist_ok=True)
+        # trava geral: contas, logins, sessoes e dispositivos (rapido: o PBKDF2
+        # fica fora). B1.4: os dados de cada empresa (cidades, tracados,
+        # diagramas, fotos) tem a trava da empresa - uma empresa salvando um
+        # diagrama grande nao segura as outras.
         self.trava = threading.RLock()
+        self._travas_empresa = {}
+        self._trava_das_travas = threading.Lock()
+        self._sha_mapas = {}         # B1.4: caminho -> (tamanho, mtime_ns, sha256)
+        self._sha_calculando = set()
         self.gerador = None          # B0.50: GeradorMapas (recorta o mapa de cada cidade)
         self.sessoes =_ler_json(os.path.join(self.pasta, "sessoes.json"), {}) or {}
         self.erros_login = {}        # (grupo, empresa, login[, dispositivo]) -> [instantes]
@@ -540,10 +548,56 @@ class Armazem:
             mid = nome[:-4]
             st = os.stat(os.path.join(self.pasta_mapas, nome))
             info = extra.get(mid) or {}
-            itens.append({"id": mid, "titulo": info.get("titulo") or mid.replace("-", " ").title(),
-                          "descricao": info.get("descricao", ""), "bytes": st.st_size,
-                          "versao": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))})
+            item = {"id": mid, "titulo": info.get("titulo") or mid.replace("-", " ").title(),
+                    "descricao": info.get("descricao", ""), "bytes": st.st_size,
+                    "versao": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))}
+            sha = self._sha_do_mapa(os.path.join(self.pasta_mapas, nome), st)
+            if sha:
+                item["sha256"] = sha     # B1.4: o celular confere o arquivo baixado
+            itens.append(item)
         return itens
+
+    def _sha_do_mapa(self, caminho, st):
+        """SHA-256 do mapa (centenas de MB): calculado uma vez em segundo plano
+        e guardado em <mapa>.sha256. "" enquanto nao fica pronto."""
+        chave = (st.st_size, st.st_mtime_ns)
+        guardado = self._sha_mapas.get(caminho)
+        if guardado and guardado[:2] == chave:
+            return guardado[2]
+        marca = _ler_json(caminho + ".sha256", None)
+        if (isinstance(marca, dict) and marca.get("tamanho") == st.st_size
+                and marca.get("mtime_ns") == st.st_mtime_ns
+                and re.fullmatch(r"[0-9a-f]{64}", str(marca.get("sha256", "")))):
+            self._sha_mapas[caminho] = chave + (marca["sha256"],)
+            return marca["sha256"]
+        with self._trava_das_travas:
+            if caminho in self._sha_calculando:
+                return ""
+            self._sha_calculando.add(caminho)
+
+        def _calcular():
+            try:
+                h = hashlib.sha256()
+                with open(caminho, "rb") as arq:
+                    for bloco in iter(lambda: arq.read(1 << 20), b""):
+                        h.update(bloco)
+                depois = os.stat(caminho)
+                if (depois.st_size, depois.st_mtime_ns) != chave:
+                    return               # trocaram o arquivo no meio: calcula na proxima
+                self._sha_mapas[caminho] = chave + (h.hexdigest(),)
+                try:
+                    _gravar_json(caminho + ".sha256", {"tamanho": st.st_size,
+                                                       "mtime_ns": st.st_mtime_ns,
+                                                       "sha256": h.hexdigest()})
+                except OSError:
+                    pass                 # pasta so de leitura: fica so na memoria
+            except OSError:
+                pass
+            finally:
+                with self._trava_das_travas:
+                    self._sha_calculando.discard(caminho)
+        threading.Thread(target=_calcular, daemon=True).start()
+        return ""
 
     def caminho_mapa(self, mapa_id):
         if not re.fullmatch(r"[a-z0-9-]{1,60}", mapa_id or ""):
@@ -685,6 +739,15 @@ class Armazem:
             del self.dispositivos[h]
         if disp:
             _gravar_json(os.path.join(self.pasta, "dispositivos.json"), self.dispositivos)
+
+    def trava_empresa(self, empresa_id):
+        """B1.4: RLock dos dados da empresa. Nunca pegar a trava geral dentro
+        dela (a ordem e sempre: geral -> empresa, ou so uma das duas)."""
+        with self._trava_das_travas:
+            trava = self._travas_empresa.get(empresa_id)
+            if trava is None:
+                trava = self._travas_empresa[empresa_id] = threading.RLock()
+            return trava
 
     def _usuarios(self, empresa_id):
         return _ler_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"), {}) or {}
@@ -1007,7 +1070,7 @@ class Armazem:
         a cidade e o mapa dela e avisa com uma notificacao."""
         p = self._p_cidade(empresa_id, cidade_id)
         lista = self._limpar_tecnicos(empresa_id, tecnicos)
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # de novo, na trava: pode ter sido excluida
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
             dados.update(tecnicos=lista, tecnicos_por=por,
@@ -1041,7 +1104,7 @@ class Armazem:
             # caracteres que _p_cidade aceita - senao a cidade fica inacessivel
             suf = "" if n == 1 else "-%d" % n
             return base[:60 - len(suf)].rstrip("-") + suf
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._titulo_livre(empresa_id, titulo, categoria=categoria)
             n = 1
             cid = com_sufixo(n)
@@ -1077,7 +1140,7 @@ class Armazem:
         if uf and uf not in UFS:
             raise ErroApi(400, "UF invalida.")
         titulo = "%s - %s" % (nome, uf) if uf else nome
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # de novo, na trava: pode ter sido excluida
             self._titulo_livre(empresa_id, titulo, menos=cidade_id, categoria=categoria)
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
@@ -1093,7 +1156,7 @@ class Armazem:
         """Nao apaga: move a pasta inteira pra lixeira da empresa."""
         p = self._p_cidade(empresa_id, cidade_id)
         lixeira = os.path.join(self._p_empresa(empresa_id), "lixeira")
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # 2o pedido ao mesmo tempo: 404, nao 500
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
             dados.update(excluida_por=por, excluida_em=time.strftime("%Y-%m-%d %H:%M:%S"))
@@ -1150,7 +1213,7 @@ class Armazem:
         novos = [self._limpar_tracado(t, por, quando) for t in lista]
         descartados = sum(t.pop("_descartados") for t in novos)
         caminho = self._p_tracados(empresa_id, cidade_id)
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
             atuais = self.tracados(empresa_id, cidade_id)
             if len(atuais) + len(novos) > MAX_TRACADOS:
@@ -1164,7 +1227,7 @@ class Armazem:
         caminho = self._p_tracados(empresa_id, cidade_id)
         for campo in ("nome", "cor", "obs"):
             _texto(dados.get(campo), campo)
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
             todos = self.tracados(empresa_id, cidade_id)
             t = next((t for t in todos if t.get("id") == tracado_id), None)
@@ -1191,7 +1254,7 @@ class Armazem:
         ids = set(_textos(ids, "ids"))
         caminho = self._p_tracados(empresa_id, cidade_id)
         lixo = os.path.join(os.path.dirname(caminho), "tracados-lixeira.json")
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
             todos = self.tracados(empresa_id, cidade_id)
             sai = [dict(t, removido_por=por, removido_em=time.strftime("%Y-%m-%d %H:%M"))
@@ -1330,7 +1393,7 @@ class Armazem:
         if len(texto) > MAX_OBSERVACAO:
             raise ErroApi(413, "Observacao grande demais (maximo %d letras)." % MAX_OBSERVACAO)
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
@@ -1343,7 +1406,7 @@ class Armazem:
     def imagens_do_local(self, empresa_id, cidade_id, diagrama_id, por, adicionar=None,
                          remover=None):
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
@@ -1415,7 +1478,7 @@ class Armazem:
         base = slug(nome)[:70] or "diagrama"
         self._conferir_diagrama(conteudo)
         pasta = os.path.join(self._p_cidade(empresa_id, cidade_id), "diagramas")
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # excluida enquanto isso: 404, nao 201
             did, n = base, 2
             while os.path.exists(os.path.join(pasta, did + EXTENSAO)):
@@ -1429,7 +1492,7 @@ class Armazem:
         if not nome:
             raise ErroApi(400, "Informe o nome.")
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
@@ -1445,7 +1508,7 @@ class Armazem:
         """Nao apaga: move pra lixeira da cidade."""
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         lixeira = os.path.join(self._p_cidade(empresa_id, cidade_id), "lixeira")
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
@@ -1463,7 +1526,7 @@ class Armazem:
         self._conferir_diagrama(conteudo)
         if versao_base is not None and not isinstance(versao_base, str):
             raise ErroApi(400, "Campo 'versao_base' invalido.")
-        with self.trava:
+        with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado (pode ter sido apagado).")

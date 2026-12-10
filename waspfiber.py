@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.2"
+VERSAO = "B1.4"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -134,6 +134,12 @@ TIPOS_PLACA_OLT = {
 # "- CTO" = splitter de atendimento da CTO (saidas pros clientes) (B0.46)
 TIPOS_SPLITTER = {"1x2": 2, "1x4": 4, "1x8": 8, "1x16": 16, "1x32": 32, "1x64": 64,
                   "1x8 - CTO": 8, "1x16 - CTO": 16}
+# Splitters desbalanceados 1x2 (FBT): nome "1x2 10/90" -> (% da S1, % da S2).
+# S1 = derivacao (o menor percentual), S2 = passagem (o maior). Entram
+# depois dos balanceados, pra aparecer no fim das listas.
+PERCENTUAIS_SPLITTER = {"1x2 %d/%d" % (a, 100 - a): (a, 100 - a)
+                        for a in (1, 5, 10, 15, 20, 25, 30, 35, 40, 45)}
+TIPOS_SPLITTER.update((tipo, 2) for tipo in PERCENTUAIS_SPLITTER)
 MAX_SPLITTERS_POR_ACOMODADOR = 12
 
 # Grupamentos de SWITCH/RB: quantidade de portas definida pelo usuario
@@ -946,7 +952,12 @@ class Rede:
             return str(porta_num)
         mod = eq.modulos.get(modulo_id)
         if mod is not None and mod.eh_splitter():
-            return "ENT" if porta_num == 1 else "S%d" % (porta_num - 1)
+            if porta_num == 1:
+                return "ENT"
+            pct = PERCENTUAIS_SPLITTER.get(mod.tipo)
+            if pct and porta_num - 2 < len(pct):     # desbalanceado: S1 10% / S2 90%
+                return "S%d %d%%" % (porta_num - 1, pct[porta_num - 2])
+            return "S%d" % (porta_num - 1)
         if eq.tipo == "OLT":
             return str(porta_num - 1)
         return str(porta_num)
@@ -1158,7 +1169,8 @@ def buscar(rede, termo, limite=200):
                 # compara com o numero que aparece na tela (OLT conta de 0,
                 # splitter tem S1, S2...)
                 rotulo = rede.rotulo_porta(*chave)
-                if rotulo != str(procurado) and rotulo != "S%d" % procurado:
+                # (no splitter desbalanceado o rotulo e "S1 10%": vale o "S1")
+                if rotulo != str(procurado) and rotulo.split(" ")[0] != "S%d" % procurado:
                     continue
                 achados.append({"tipo": "porta", "titulo": rede.nome_porta(*chave),
                                 "detalhe": "porta %s" % rede.porta_status(*chave),
@@ -1301,8 +1313,28 @@ PERDA_CONECTOR_DB = 0.5          # par de conectores no adaptador do DIO
 PERDA_SPLITTER_DB = {"1x2": 3.7, "1x4": 7.3, "1x8": 10.5, "1x16": 13.7,
                      "1x32": 17.1, "1x64": 20.5,
                      "1x8 - CTO": 10.5, "1x16 - CTO": 13.7}
+# splitter desbalanceado 1x2: a perda depende da SAIDA (S1 derivacao, S2
+# passagem) - valores tipicos de mercado, ja com a perda em excesso
+PERDA_SPLITTER_DESBAL_DB = {"1x2 1/99": (20.0, 0.3), "1x2 5/95": (13.7, 0.4),
+                            "1x2 10/90": (10.5, 0.6), "1x2 15/85": (8.7, 0.9),
+                            "1x2 20/80": (7.4, 1.1), "1x2 25/75": (6.4, 1.4),
+                            "1x2 30/70": (5.6, 1.7), "1x2 35/65": (4.9, 2.1),
+                            "1x2 40/60": (4.3, 2.5), "1x2 45/55": (3.8, 2.9)}
 SENSIBILIDADE_ONU_DBM = -28.0    # abaixo disso: critico (tipico GPON)
 LIMIAR_ALERTA_DBM = -25.0        # entre o limiar e a sensibilidade: alerta
+
+
+
+def perda_splitter(tipo, porta):
+    """Perda (dB) entre a ENT e a saida 'porta' (numero da porta no modulo,
+    como em rotulo_porta: 2 = S1, 3 = S2...). No balanceado e a mesma em
+    todas as saidas; no desbalanceado, S1 (derivacao) ou S2 (passagem).
+    Tipo desconhecido: 0."""
+    desbal = PERDA_SPLITTER_DESBAL_DB.get(tipo)
+    if desbal is not None:
+        return desbal[porta - 2] if 2 <= porta <= len(desbal) + 1 else 0.0
+    return PERDA_SPLITTER_DB.get(tipo, 0.0)
+
 
 MAX_NOS_RASTREIO = 600           # trava de seguranca contra redes gigantes
 MAX_PROFUNDIDADE_RASTREIO = 14
@@ -1372,17 +1404,20 @@ def _saltos_da_porta(rede, chave, via_entrada=None, chegou_por=None, so_fusao=No
     elif eq is not None:
         mod = eq.modulos.get(mod_id)
         if mod is not None and mod.eh_splitter():
-            perda = PERDA_SPLITTER_DB.get(mod.tipo, 0.0)
+            # a perda e a da SAIDA por onde o sinal passa (no desbalanceado
+            # a S1 perde bem mais que a S2)
             if num == 1:                       # entrada -> todas as saidas
                 if via_entrada != "splitter":  # so quando o sinal esta descendo
                     for outra in sorted(mod.portas):
                         if outra != 1:
                             saltos.append({"destino": (eq_id, mod_id, outra),
-                                           "via": "splitter", "perda": perda,
+                                           "via": "splitter",
+                                           "perda": perda_splitter(mod.tipo, outra),
                                            "rotulo": mod.tipo, "fusao_id": None})
             else:                              # saida -> sobe pra entrada
                 saltos.append({"destino": (eq_id, mod_id, 1), "via": "splitter",
-                               "perda": perda, "rotulo": mod.tipo, "fusao_id": None})
+                               "perda": perda_splitter(mod.tipo, num),
+                               "rotulo": mod.tipo, "fusao_id": None})
     return saltos
 
 
@@ -2415,7 +2450,7 @@ def _desenhar_acomodador(cena, rede, eq, x0, y0, info):
         cena.ret(bx, y, 52, alt, fill=t["adaptador"], outline=t["adaptador_borda"],
                  largura=0.8, tags=(tag_eq,))
         cena.texto(bx + 26, y + alt / 2.0, mod.tipo, 8.0, t["titulo_cor"], "center", True,
-                   tags=(tag_eq,))
+                   tags=(tag_eq,), caber=48.0)
         # entrada (ENT), no lado oposto das saidas
         meio = y + alt / 2.0
         ent_cx = x0 + largura - 34 if saidas_esq else x0 + 34
@@ -2439,7 +2474,7 @@ def _desenhar_acomodador(cena, rede, eq, x0, y0, info):
             tag = "porta:%s|%s|%d" % (eq.id, mod.id, num)
             status = rede.porta_status(eq.id, mod.id, num)
             _adaptador(cena, rede, (eq.id, mod.id, num), cx, cy, 16, 12, (tag_eq, tag))
-            cena.texto(cx + 11 if saidas_esq else cx - 11, cy, "S%d" % (num - 1), 6.0,
+            cena.texto(cx + 11 if saidas_esq else cx - 11, cy, rede.rotulo_porta(eq.id, mod.id, num), 6.0,
                        t["tipo_cor"], "w" if saidas_esq else "e", tags=(tag_eq, tag))
             _registrar(cena, (eq.id, mod.id, num), cx, cy, x0 if saidas_esq else x0 + largura,
                        cy, "esquerda" if saidas_esq else "direita")
@@ -3973,8 +4008,16 @@ class DialogNovoModulo(DialogoBase):
                                 info["gbic_fixo"] or "livre (simplex ou duplex)"))
         elif self.eq.tipo == TIPO_ACOMODADOR:
             self.e_qtd.config(state="disabled")
-            self.info.config(text="Splitter %s: porta 1 = entrada (ENT), %d saídas."
-                             % (tipo, TIPOS_SPLITTER[tipo]))
+            pct = PERCENTUAIS_SPLITTER.get(tipo)
+            if pct:
+                s1, s2 = PERDA_SPLITTER_DESBAL_DB[tipo]
+                texto = ("Splitter desbalanceado %s: porta 1 = entrada (ENT), S1 = %d%% "
+                         "(derivação, %.1f dB), S2 = %d%% (passagem, %.1f dB)."
+                         % (tipo, pct[0], s1, pct[1], s2))
+            else:
+                texto = ("Splitter %s: porta 1 = entrada (ENT), %d saídas."
+                         % (tipo, TIPOS_SPLITTER[tipo]))
+            self.info.config(text=texto)
         else:
             self.e_qtd.config(state="normal")
             self.info.config(text="%s - informe quantas portas. GBIC livre por porta."
@@ -4807,9 +4850,12 @@ class DialogRastreio(DialogoBase):
 
         pior = max((p["perda_acum"] for p in pontas), default=0.0)
         aviso = ("Cabo ligado a outro local: entra a metragem da rota (%.2f dB/km). Cabo só "
-                 "deste local: sem metragem. Perdas usadas: fusão %%.1f dB, splitter %%s." % PERDA_CABO_DB_KM
+                 "deste local: sem metragem. Perdas usadas: fusão %%.1f dB, splitter %%s; "
+                 "desbalanceado (S1/S2) %%s." % PERDA_CABO_DB_KM
                  % (PERDA_FUSAO_DB,
-                    ", ".join("%s=%.1f" % (k, v) for k, v in PERDA_SPLITTER_DB.items())))
+                    ", ".join("%s=%.1f" % (k, v) for k, v in PERDA_SPLITTER_DB.items()),
+                    ", ".join("%s=%.1f/%.1f" % (k.split(" ")[1], a, b)
+                              for k, (a, b) in PERDA_SPLITTER_DESBAL_DB.items())))
         self.resumo.config(text="%s | pior perda: %.2f dB\n%s"
                            % (quantos(len(pontas), "ponta final", "pontas finais"), pior, aviso))
 
@@ -8120,10 +8166,13 @@ class App(tk.Tk):
         inicio = getattr(self, "tela_inicio", None)
         return not (inicio is not None and inicio.visivel())
 
-    def _evento_na_principal(self, evento):
+    def _evento_na_principal(self, evento, janelas_de_apoio=False):
         """bind_all pega a tecla em qualquer janela: dentro de um dialogo
         (porta, rota, fotos) o atalho mexeria no diagrama por tras dele -
-        o Ctrl+Z trocaria a rede e o dialogo perderia o que fez."""
+        o Ctrl+Z trocaria a rede e o dialogo perderia o que fez.
+        janelas_de_apoio (B1.4): a busca avancada e as pendencias ficam
+        abertas ao lado do diagrama e se atualizam quando a rede muda
+        (_depois_de_trocar_rede) - nelas os atalhos com Ctrl valem."""
         try:
             pega = self.grab_current()
             if pega is not None and pega.winfo_toplevel() is not self:
@@ -8133,16 +8182,19 @@ class App(tk.Tk):
         if evento is None:
             return True
         try:
-            return evento.widget.winfo_toplevel() is self
+            janela = evento.widget.winfo_toplevel()
         except (AttributeError, KeyError, tk.TclError):
             return False             # widget interno do Tk (ex.: lista do combobox)
+        if janela is self:
+            return True
+        return janelas_de_apoio and janela in (self._janela_busca, self._janela_pendencias)
 
     def _atalho(self, funcao, fora_de_campo=False):
         """B0.55: atalhos do editor so valem com o diagrama na tela; os de
         edicao (desfazer, refazer, duplicar) nao disparam enquanto se digita
         num campo - la o Ctrl+Z e do campo, nao do diagrama."""
         def tratar(evento=None):
-            if not self._no_editor() or not self._evento_na_principal(evento):
+            if not self._no_editor() or not self._evento_na_principal(evento, True):
                 return None
             if fora_de_campo and evento is not None:
                 try:
@@ -8179,7 +8231,7 @@ class App(tk.Tk):
                     self.bind_class(classe, "<Control-%s>" % letra, funcao)
                     self.bind_class(classe, "<Control-%s>" % letra.upper(), funcao)
         self.bind_all("<Control-comma>", lambda e: (self.acao_configuracoes(), "break")[1]
-                      if self._evento_na_principal(e) else None)
+                      if self._evento_na_principal(e, True) else None)
         self.bind_all("<F1>", lambda _: self.acao_ajuda())
         self.bind_all("<F5>", self._atalho(self.acao_pendencias))
         self.bind_all("<KeyPress-i>", self._tecla_atalho(self.acao_inverter_lado))

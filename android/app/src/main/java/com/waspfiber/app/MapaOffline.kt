@@ -19,7 +19,9 @@ import org.osmdroid.tileprovider.util.SimpleRegisterReceiver
 import org.osmdroid.views.MapView
 import java.io.File
 
-data class MapaRemoto(val id: String, val titulo: String, val descricao: String, val bytes: Long, val versao: String)
+/** sha256: hex minusculo do arquivo; vazio enquanto o servidor ainda calcula (ai nao confere) */
+data class MapaRemoto(val id: String, val titulo: String, val descricao: String, val bytes: Long, val versao: String,
+                      val sha256: String = "")
 
 /**
  * Mapa de ruas sem internet (M0.9): o app baixa UMA VEZ do servidor WaspFiber
@@ -34,6 +36,8 @@ object MapaOffline {
     var baixando by mutableStateOf<String?>(null)
     var progresso by mutableFloatStateOf(0f)
     var erro by mutableStateOf("")
+    /** de qual mapa e o erro (o erro aparece no cartao dele mesmo sem parte baixada) */
+    var erroId by mutableStateOf<String?>(null)
     /** M0.13: o celular tem internet? (com rede usa o mapa online; sem rede, o baixado) */
     var comRede by mutableStateOf(true)
         private set
@@ -86,18 +90,14 @@ object MapaOffline {
 
     fun baixar(ctx: Context, m: MapaRemoto) {
         if (baixando != null) return
-        baixando = m.id; erro = ""; progresso = 0f
+        baixando = m.id; erro = ""; erroId = m.id; progresso = 0f
         val app = ctx.applicationContext
         tarefa = Repo.escopo.launch {
             val parte = File(dir(app), "${m.id}.map.parte")
             val marca = File(dir(app), "${m.id}.map.parte.versao")
             try {
-                // parte de outra versao do mapa nao serve
-                if (marca.exists() && marca.readText() != m.versao) {
-                    parte.delete(); File(parte.path + ".faixas").delete()
-                }
-                marca.writeText(m.versao)
-                Api.baixarMapa(m.id, parte, m.bytes) { feito, total ->
+                // so continua a parte do mesmo arquivo (versao + ETag); confere o SHA-256 no fim
+                val baixado = Api.baixarMapaConferido(m, parte, marca) { feito, total ->
                     val p = if (total > 0) feito.toFloat() / total else 0f
                     launch(Dispatchers.Main) { progresso = p }
                 }
@@ -105,7 +105,7 @@ object MapaOffline {
                 withContext(Dispatchers.Main) {
                     alvo.delete(); parte.renameTo(alvo); marca.delete()
                     val j = try { JSONObject(meta(app).readText()) } catch (e: Exception) { JSONObject() }
-                    meta(app).writeText(j.put(m.id, m.versao).toString())
+                    meta(app).writeText(j.put(m.id, baixado.versao).toString())
                     carregar(app)
                 }
             } catch (e: ErroServidor) {
@@ -128,6 +128,7 @@ object MapaOffline {
         File(dir(ctx), "$id.map").delete()
         File(dir(ctx), "$id.map.parte").delete()
         File(dir(ctx), "$id.map.parte.faixas").delete()
+        File(dir(ctx), "$id.map.parte.versao").delete()
         val j = try { JSONObject(meta(ctx).readText()) } catch (e: Exception) { JSONObject() }
         j.remove(id); meta(ctx).writeText(j.toString())
         carregar(ctx)

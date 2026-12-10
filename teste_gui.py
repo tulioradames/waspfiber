@@ -1369,6 +1369,53 @@ _m.trocar_fonte("satelite")
 checar(_m.zoom == 18, "voltando pro satelite, o zoom desce pro 18")
 _t.destroy()
 
+print("== atalhos com Ctrl valem na busca avancada e nas pendencias ==")
+app.acao_exemplo()
+app.update()
+app.acao_busca_avancada()
+app.update()
+_jb = app._janela_busca
+_jb.focus_force()
+_jb.update()
+_ev = types.SimpleNamespace(widget=_jb.e_termo)
+checar(app._evento_na_principal(_ev, True) and not app._evento_na_principal(_ev),
+       "na busca avancada valem os atalhos com Ctrl, nao os de uma letra")
+app.rede.equipamentos["DIO-02"].pos_x += 5
+app._snapshot()
+app.rede.equipamentos["DIO-02"].pos_x += 5
+_rede_antes = app.rede
+_jb.event_generate("<Control-z>")
+_jb.update()
+checar(app.rede is not _rede_antes and _jb.rede is app.rede,
+       "Ctrl+Z na busca avancada desfaz e a busca passa a olhar a rede nova")
+_eqs = len(app.rede.equipamentos)
+app._sel_eq_id = "DIO-01"
+_jb.event_generate("<Delete>")
+_jb.event_generate("<KeyPress-p>")
+_jb.update()
+checar(len(app.rede.equipamentos) == _eqs, "Delete/letras na busca continuam sem mexer no diagrama")
+_jb.destroy()
+app._sel_eq_id = None
+app.update()
+app.acao_pendencias()
+app.update()
+_jp = app._janela_pendencias
+_rede_antes = app.rede
+app._snapshot()
+app.rede.equipamentos["DIO-02"].pos_x += 5
+_jp.focus_force()
+_jp.update()
+_jp.event_generate("<Control-z>")
+_jp.update()
+checar(app.rede is not _rede_antes and _jp.rede is app.rede,
+       "Ctrl+Z nas pendencias desfaz e a lista passa a olhar a rede nova")
+_outra = fttx.tk.Toplevel(app)
+checar(not app._evento_na_principal(types.SimpleNamespace(widget=_outra), True),
+       "outras janelas continuam sem os atalhos do editor")
+_outra.destroy()
+_jp.destroy()
+app.update()
+
 print("== atalhos globais nao vazam pros dialogos ==")
 app.acao_exemplo()
 app.update()
@@ -1471,6 +1518,37 @@ app.atualizar_tudo(centralizar=True)
 app.update()
 checar(app.vazio.winfo_ismapped() and not app.painel_detalhe.winfo_ismapped(),
        "rede vazia mostra o convite pra comecar")
+
+print("== splitter desbalanceado nos dialogos ==")
+_visto_sp = {}
+_rede_sp = fttx.Rede()
+_aco_sp = _rede_sp.add_equipamento("Acomodador", fttx.TIPO_ACOMODADOR)
+
+
+class _NovoSplitterRoteiro(fttx.DialogNovoModulo):
+    def wait_window(self, janela=None):
+        valores = list(self.nametowidget(self.initial_focus).cget("values"))
+        _visto_sp["valores"] = valores
+        self.var_tipo.set("1x2 10/90")
+        self._atualiza()
+        _visto_sp["info"] = self.info.cget("text")
+        self.var_tipo.set("1x8")
+        self._atualiza()
+        _visto_sp["info_bal"] = self.info.cget("text")
+        self.var_tipo.set("1x2 10/90")
+        self.ok()
+
+
+_dlg_sp = _NovoSplitterRoteiro(app, _aco_sp)
+_vals = _visto_sp.get("valores") or []
+checar(_vals[:1] == ["1x2"] and _vals[-1] == "1x2 45/55" and _vals.index("1x16 - CTO") < _vals.index("1x2 1/99"),
+       "combo de splitter: balanceados primeiro, desbalanceados no fim", _vals)
+checar("S1 = 10%" in _visto_sp.get("info", "") and "S2 = 90%" in _visto_sp.get("info", "")
+       and "10.5 dB" in _visto_sp.get("info", ""), "dialogo explica S1 10% / S2 90%", _visto_sp.get("info"))
+checar(_visto_sp.get("info_bal") == "Splitter 1x8: porta 1 = entrada (ENT), 8 saídas.",
+       "texto do balanceado nao mudou", _visto_sp.get("info_bal"))
+checar(_dlg_sp.resultado and _dlg_sp.resultado[0] == "1x2 10/90", "dialogo devolve o tipo desbalanceado",
+       _dlg_sp.resultado)
 
 app.acao_exemplo()
 app.update()
