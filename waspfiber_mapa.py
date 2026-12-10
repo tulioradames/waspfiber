@@ -187,60 +187,106 @@ def _dms_para_graus(graus, minutos, segundos, hemisferio):
     return valor
 
 
+# graus + minutos (podem ter decimais: 23°33.03') + segundos opcionais;
+# so espaco entre eles tambem vale (23 33 1.8)
+_CORPO_DMS = (r"(\d{1,3})(?:\s*[°º:]\s*|\s+)(\d{1,3}(?:[.,]\d+)?)(?:\s*['′:]\s*|\s+)?"
+              r"(?:(\d{1,3}(?:[.,]\d+)?)\s*(?:\"|″|''|′′)?)?")
+
+
+def _par_por_hemisferio(partes, ler):
+    """Duas leituras (hemisferio + valores) -> (lat, lon); None se nao for
+    uma N/S e outra L/O, ou se minutos/segundos passarem de 59."""
+    valores = {}
+    for parte in partes:
+        hem, v = ler(parte)
+        if v is None:
+            return None
+        valores["lat" if hem.upper() in "NS" else "lon"] = v
+    if "lat" in valores and "lon" in valores:
+        return _valida(valores["lat"], valores["lon"])
+    return None
+
+
+def _ler_dms(hem, g, m, seg):
+    m = float(m.replace(",", "."))
+    seg = float(seg.replace(",", ".")) if seg else 0.0
+    if m >= 60 or seg >= 60:
+        return hem, None             # 23 75 99 S nao e coordenada
+    return hem, _dms_para_graus(g, m, seg, hem)
+
+
+def _ler_texto(s):
+    """Coordenada escrita (sem ser link): decimal, virgula decimal, DMS."""
+    # graus, minutos, segundos + hemisferio depois (23°33'01.8"S) ou antes (S 23° 33' 01.8")
+    partes = re.findall(_CORPO_DMS + r"\s*([NSEWLO])\b", s, flags=re.IGNORECASE)
+    if len(partes) == 2:
+        return _par_por_hemisferio(partes, lambda p: _ler_dms(p[3], p[0], p[1], p[2]))
+    partes = re.findall(r"\b([NSEWLO])\s*" + _CORPO_DMS, s, flags=re.IGNORECASE)
+    if len(partes) == 2:
+        return _par_por_hemisferio(partes, lambda p: _ler_dms(p[0], p[1], p[2], p[3]))
+
+    # graus decimais com hemisferio: 23.55 S 46.63 W  /  S 23.55 W 46.63
+    decimal = lambda g, hem: (hem, _dms_para_graus(g.replace(",", "."), 0, 0, hem))
+    partes = re.findall(r"(\d{1,3}(?:[.,]\d+)?)\s*°?\s*([NSEWLO])\b", s, flags=re.IGNORECASE)
+    if len(partes) == 2:
+        return _par_por_hemisferio(partes, lambda p: decimal(*p))
+    partes = re.findall(r"\b([NSEWLO])\s*(\d{1,3}(?:[.,]\d+)?)\s*°?(?![\d.,])", s,
+                        flags=re.IGNORECASE)
+    if len(partes) == 2:
+        return _par_por_hemisferio(partes, lambda p: decimal(p[1], p[0]))
+
+    # dois numeros decimais com ponto: "-23.55, -46.63" / "-23.55 -46.63" / "-23.55°, -46.63°"
+    achado = re.fullmatch(r"\(?\s*(" + _NUM + r")\s*°?\s*[,;\s]\s*(" + _NUM + r")\s*°?\s*\)?", s)
+    if achado:
+        return _valida(float(achado.group(1)), float(achado.group(2)))
+    # virgula decimal (jeito brasileiro): "-23,55 -46,63" / "-23,55; -46,63" / "-23,55, -46,63"
+    achado = re.fullmatch(r"([-+]?\d{1,3},\d+)\s*°?\s*(?:[;,]\s*|\s+)([-+]?\d{1,3},\d+)\s*°?", s)
+    if achado:
+        return _valida(float(achado.group(1).replace(",", ".")),
+                       float(achado.group(2).replace(",", ".")))
+    return None
+
+
 def ler_coordenada(texto):
     """(lat, lon) a partir do que a pessoa colar, ou None se nao entender.
 
     Aceita: "-23.5505, -46.6333" | "-23,5505 -46,6333" (virgula decimal) |
-    links do Google Maps (@lat,lon,17z  /  !3dlat!4dlon  /  ?q=lat,lon) |
+    links do Google Maps (/place/lat,lon  /  !3dlat!4dlon  /  ?q=lat,lon  /
+    @lat,lon,17z) | geo:lat,lon |
     graus-minutos-segundos do Google Earth: 23°33'01.8"S 46°38'00.0"W
-    (tambem com O de oeste e sem os simbolos: 23 33 1.8 S 46 38 0 W)."""
+    (tambem com O de oeste, minutos com decimais, hemisferio antes e sem
+    os simbolos: 23 33 1.8 S 46 38 0 W)."""
     if not texto:
         return None
-    s = urllib.parse.unquote(str(texto)).strip()
+    # U+2212 (sinal de menos tipografico) vem de PDF e planilha
+    s = urllib.parse.unquote(str(texto)).replace("\u2212", "-").strip()
 
+    # rota (/maps/dir/): o @ e so o centro da tela, nao um ponto da rota;
+    # melhor nao entender do que marcar o lugar errado
+    if re.search(r"/maps/dir/", s):
+        return None
     # link do Google Maps: o ponto marcado (!3d!4d) vale mais que o centro (@)
     achado = re.search(r"!3d(" + _NUM + r")!4d(" + _NUM + r")", s)
     if achado:
         return _valida(float(achado.group(1)), float(achado.group(2)))
-    achado = re.search(r"[?&](?:q|query|ll|center|destination)=(" + _NUM + r")\s*,\s*(" + _NUM + r")", s)
+    # /maps/place/<coordenada>/@centro: o lugar e o do caminho; o @ fica
+    # a centenas de metros quando a pessoa arrastou o mapa
+    achado = re.search(r"/maps/(?:place|search)/([^/@?]+)", s)
+    if achado:
+        ponto = _ler_texto(achado.group(1).replace("+", " ").strip())
+        if ponto:
+            return ponto
+    achado = re.search(r"[?&](?:q|query|ll|center|destination)=(?:loc:)?\s*(" + _NUM
+                       + r")\s*,\s*(" + _NUM + r")", s)
+    if achado:
+        return _valida(float(achado.group(1)), float(achado.group(2)))
+    achado = re.match(r"geo:(" + _NUM + r"),(" + _NUM + r")", s, flags=re.IGNORECASE)
     if achado:
         return _valida(float(achado.group(1)), float(achado.group(2)))
     achado = re.search(r"@(" + _NUM + r"),(" + _NUM + r")", s)
     if achado:
         return _valida(float(achado.group(1)), float(achado.group(2)))
-
-    # graus, minutos, segundos + hemisferio
-    dms = (r"(\d{1,3})\s*[°º:\s]\s*(\d{1,2})\s*['′:\s]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:\"|″|'')?"
-           r"\s*([NSEWLO])")
-    partes = re.findall(dms, s, flags=re.IGNORECASE)
-    if len(partes) == 2:
-        valores = {}
-        for g, m, seg, hem in partes:
-            v = _dms_para_graus(g, m, seg.replace(",", "."), hem)
-            valores["lat" if hem.upper() in "NS" else "lon"] = v
-        if "lat" in valores and "lon" in valores:
-            return _valida(valores["lat"], valores["lon"])
-
-    # graus decimais com hemisferio: 23.55 S 46.63 W
-    partes = re.findall(r"(\d{1,3}(?:[.,]\d+)?)\s*°?\s*([NSEWLO])\b", s, flags=re.IGNORECASE)
-    if len(partes) == 2:
-        valores = {}
-        for g, hem in partes:
-            v = _dms_para_graus(g.replace(",", "."), 0, 0, hem)
-            valores["lat" if hem.upper() in "NS" else "lon"] = v
-        if "lat" in valores and "lon" in valores:
-            return _valida(valores["lat"], valores["lon"])
-
-    # dois numeros decimais com ponto: "-23.55, -46.63" / "-23.55 -46.63"
-    achado = re.fullmatch(r"\(?\s*(" + _NUM + r")\s*[,;\s]\s*(" + _NUM + r")\s*\)?", s)
-    if achado:
-        return _valida(float(achado.group(1)), float(achado.group(2)))
-    # virgula decimal (jeito brasileiro): "-23,55 -46,63" / "-23,55; -46,63"
-    achado = re.fullmatch(r"([-+]?\d{1,3},\d+)\s*[;\s]\s*([-+]?\d{1,3},\d+)", s)
-    if achado:
-        return _valida(float(achado.group(1).replace(",", ".")),
-                       float(achado.group(2).replace(",", ".")))
-    return None
+    return _ler_texto(s)
 
 
 def formatar_coordenada(lat, lon):

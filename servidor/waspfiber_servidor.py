@@ -61,6 +61,7 @@ import getpass
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -75,7 +76,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.1"
+VERSAO_SERVIDOR = "B1.2"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -93,6 +94,13 @@ BLOQUEIO_S = 15 * 60
 DIAS_DISPOSITIVO = 180          # token de dispositivo sem uso por mais que isso vence
 MAX_DISPOSITIVOS_CONTA = 10     # por conta: os mais antigos saem
 _SAL_FALSO = secrets.token_hex(16)   # conta que nao existe gasta o mesmo PBKDF2
+# PBKDF2 custa ~0,2 s de CPU: no maximo 4 de uma vez (senao uma enxurrada de
+# logins/cadastros sem conta derruba o servidor)
+_VAGAS_HASH = threading.BoundedSemaphore(4)
+LIMITE_DESCARTE = 64 * 1024 * 1024   # corpo nao lido: descarta ate isso antes de fechar
+MAX_PROFUNDIDADE_JSON = 64
+MSG_LOGIN = ("E-mail ou senha incorretos. Se voce acabou de criar a conta, ela ainda "
+             "aguarda a aprovacao do administrador.")
 # backup automatico (B0.40): um .tar.gz por dia, guarda os ultimos 14
 INTERVALO_BACKUP_S = 24 * 3600
 MAX_BACKUPS = 14
@@ -165,15 +173,68 @@ def _ler_json(caminho, padrao=None):
 def _gravar_json(caminho, dados):
     os.makedirs(os.path.dirname(caminho), exist_ok=True)
     tmp = "%s.%s.tmp" % (caminho, secrets.token_hex(4))
-    with open(tmp, "w", encoding="utf-8") as fp:
-        json.dump(dados, fp, ensure_ascii=False, indent=1)
-    os.replace(tmp, caminho)
+    try:
+        with open(tmp, "w", encoding="utf-8") as fp:
+            json.dump(dados, fp, ensure_ascii=False, indent=1)
+        os.replace(tmp, caminho)
+    finally:
+        if os.path.exists(tmp):          # falhou no meio: nao deixa .tmp pra tras
+            os.remove(tmp)
 
 
 def hash_senha(senha, sal=None):
     sal = sal or secrets.token_hex(16)
-    h = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(sal), 200000)
+    with _VAGAS_HASH:
+        h = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(sal), 200000)
     return sal, h.hex()
+
+
+_TEMPO_HASH = []
+
+
+def _esperar_como_hash():
+    """Espera o tempo de um PBKDF2 sem gastar CPU (pra quem nao tem conta)."""
+    if not _TEMPO_HASH:
+        t = time.time()
+        hash_senha("x" * 12, _SAL_FALSO)
+        _TEMPO_HASH.append(time.time() - t)
+    time.sleep(_TEMPO_HASH[0])
+
+
+def _texto(valor, campo):
+    """Campo de texto do pedido: None vira "", outro tipo e 400."""
+    if valor is None:
+        return ""
+    if not isinstance(valor, str):
+        raise ErroApi(400, "Campo '%s' invalido." % campo)
+    return valor
+
+
+def _textos(valor, campo):
+    """Lista de textos do pedido (None vira [])."""
+    if valor is None:
+        return []
+    if not isinstance(valor, list) or not all(isinstance(v, str) for v in valor):
+        raise ErroApi(400, "Campo '%s' invalido." % campo)
+    return valor
+
+
+def _profundidade(obj):
+    """Niveis de lista/objeto aninhados (sem recursao)."""
+    maior, pilha = 0, [(obj, 1)]
+    while pilha:
+        o, n = pilha.pop()
+        if isinstance(o, dict):
+            o = list(o.values())
+        if isinstance(o, list):
+            maior = max(maior, n)
+            pilha.extend((v, n + 1) for v in o if isinstance(v, (dict, list)))
+    return maior
+
+
+def _nome_unico(prefixo, sufixo=""):
+    """Nome na lixeira/historico que nao colide nem no mesmo segundo."""
+    return "%s-%s-%s%s" % (prefixo, time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(3), sufixo)
 
 
 def versao_de(conteudo_bytes):
@@ -474,7 +535,8 @@ class Armazem:
         return None, None
 
     # ---------------- usuarios ----------------
-    def definir_usuario(self, empresa_id, login, nome, senha, papel="usuario", status="ativo"):
+    def definir_usuario(self, empresa_id, login, nome, senha, papel="usuario", status="ativo",
+                        _hash=None):
         self.empresa(empresa_id)
         login = (login or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9._%+@-]{2,80}", login):
@@ -482,12 +544,31 @@ class Armazem:
         if len(senha or "") < 8:
             raise ValueError("A senha precisa ter pelo menos 8 caracteres.")
         caminho = os.path.join(self._p_empresa(empresa_id), "usuarios.json")
+        sal, h = _hash or hash_senha(senha)      # PBKDF2 fora da trava (~0,2 s)
         with self.trava:
             usuarios = _ler_json(caminho, {}) or {}
-            sal, h = hash_senha(senha)
+            ja_tinha = login in usuarios
             usuarios[login] = {"nome": nome or login, "sal": sal, "hash": h, "papel": papel,
                                "status": status, "criado_em": time.strftime("%Y-%m-%d %H:%M:%S")}
             _gravar_json(caminho, usuarios)
+            if ja_tinha:
+                self._esquecer_acessos(empresa_id, login)
+
+    def _esquecer_acessos(self, empresa_id, login):
+        """Senha nova: derruba as sessoes e os dispositivos lembrados da conta.
+        Chamar com a trava."""
+        sessoes = [t for t, s in self.sessoes.items()
+                   if s.get("empresa") == empresa_id and s.get("usuario") == login]
+        for t in sessoes:
+            del self.sessoes[t]
+        if sessoes:
+            _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
+        disp = [h for h, d in self.dispositivos.items()
+                if d.get("empresa") == empresa_id and d.get("login") == login]
+        for h in disp:
+            del self.dispositivos[h]
+        if disp:
+            _gravar_json(os.path.join(self.pasta, "dispositivos.json"), self.dispositivos)
 
     def _usuarios(self, empresa_id):
         return _ler_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"), {}) or {}
@@ -519,16 +600,20 @@ class Armazem:
         if not empresa_id:
             raise ErroApi(400, "O dominio @%s nao e de nenhuma empresa cadastrada no WaspFiber. "
                                "Use o e-mail da empresa." % email.rsplit("@", 1)[1])
+        # PBKDF2 sempre e sempre fora da trava: e-mail novo ou que ja tem conta
+        # levam o mesmo tempo e o servidor nao para enquanto isso
+        sal_hash = hash_senha(senha)
         with self.trava:
             usuarios = self._usuarios(empresa_id)
-            if email in usuarios:
-                # mesma resposta (e o mesmo tempo) de um pedido novo: "criar conta"
-                # nao pode servir pra descobrir quais e-mails ja tem conta
-                hash_senha(senha, _SAL_FALSO)
-                return {"empresa_nome": empresa["nome"], "status": "pendente"}
+            # o limite vem ANTES de olhar se o e-mail existe: senao o 429 so
+            # aparece pra e-mail novo e revela quem ja tem conta
             if len([u for u in usuarios.values() if u.get("status") == "pendente"]) >= 50:
                 raise ErroApi(429, "Muitos pedidos de acesso aguardando aprovacao nessa empresa.")
-            self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente")
+            if email not in usuarios:
+                # e-mail que ja tem conta: mesma resposta de um pedido novo (nao
+                # revela quem tem conta) e a conta que existe fica como esta
+                self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
+                                     _hash=sal_hash)
         return {"empresa_nome": empresa["nome"], "status": "pendente"}
 
     def pedidos(self, empresa_id):
@@ -557,9 +642,11 @@ class Armazem:
     def entrar_email(self, email, senha, dispositivo=None):
         empresa_id, _ = self.empresa_do_email(email)
         if not empresa_id:
-            hash_senha(senha or "", _SAL_FALSO)   # mesmo tempo de uma conta que existe
+            # os dominios ja sao publicos (/api/empresas): aqui basta esperar o
+            # mesmo tempo, sem gastar CPU com PBKDF2
+            _esperar_como_hash()
             time.sleep(1.0)
-            raise ErroApi(401, "E-mail ou senha incorretos.")
+            raise ErroApi(401, MSG_LOGIN)
         return self.entrar(empresa_id, email, senha, dispositivo)
 
     def _bloqueado(self, chave):
@@ -625,20 +712,26 @@ class Armazem:
         except ErroApi:
             empresa, usuarios = None, {}
         conta = (usuarios or {}).get(login)
-        # conta inexistente gasta o mesmo PBKDF2: o tempo da resposta nao
-        # revela quais e-mails tem conta
-        _, h = hash_senha(senha or "", conta["sal"] if conta else _SAL_FALSO)
-        ok = bool(conta) and hmac.compare_digest(h, conta["hash"])
-        if not (empresa and ok):
+        if conta:
+            _, h = hash_senha(senha or "", conta["sal"])
+            ok = hmac.compare_digest(h, conta["hash"])
+        else:
+            _esperar_como_hash()     # o tempo da resposta nao revela quem tem conta
+            ok = False
+        pendente = ok and conta.get("status") == "pendente"
+        if not (empresa and ok) or pendente:
+            # pendente responde IGUAL a senha errada (status, texto e tempo): senao
+            # "criar conta + entrar" revela quais e-mails ja tinham conta
+            if pendente:
+                with self.trava:
+                    self.erros_login.pop(chave, None)
             time.sleep(1.0)          # freia tentativa de adivinhar senha
-            raise ErroApi(401, "E-mail ou senha incorretos." if "@" in login
+            raise ErroApi(401, MSG_LOGIN if "@" in login
                           else "Empresa, usuario ou senha incorretos.")
         with self.trava:
+            # so o balde desta tentativa: zerar o "anon" devolveria ao estranho
+            # as tentativas que ele ja gastou
             self.erros_login.pop(chave, None)
-            self.erros_login.pop(("anon", empresa_id, login), None)   # o dono provou quem e
-        if conta.get("status") == "pendente":
-            raise ErroApi(403, "Sua conta ainda aguarda a aprovacao do administrador da %s."
-                          % empresa["nome"])
         papel = conta.get("papel", "usuario")
         token = secrets.token_urlsafe(32)
         with self.trava:
@@ -721,6 +814,7 @@ class Armazem:
         p = self._p_cidade(empresa_id, cidade_id)
         lista = self._limpar_tecnicos(empresa_id, tecnicos)
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)    # de novo, na trava: pode ter sido excluida
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
             dados.update(tecnicos=lista, tecnicos_por=por,
                          tecnicos_em=time.strftime("%Y-%m-%d %H:%M:%S"))
@@ -747,11 +841,19 @@ class Armazem:
             base = "backbone-" + base
         lista = self._limpar_tecnicos(empresa_id, tecnicos)
         mapa_id = self.mapa_da_cidade(nome, uf) if categoria == "cidade" else ""
+
+        def com_sufixo(n):
+            # o id inteiro (prefixo "backbone-" + sufixo "-N") cabe nos 60
+            # caracteres que _p_cidade aceita - senao a cidade fica inacessivel
+            suf = "" if n == 1 else "-%d" % n
+            return base[:60 - len(suf)].rstrip("-") + suf
         with self.trava:
             self._titulo_livre(empresa_id, titulo, categoria=categoria)
-            cid, n = base, 2
+            n = 1
+            cid = com_sufixo(n)
             while os.path.exists(os.path.join(self._p_empresa(empresa_id), "cidades", cid)):
-                cid, n = "%s-%d" % (base, n), n + 1
+                n += 1
+                cid = com_sufixo(n)
             p = os.path.join(self._p_empresa(empresa_id), "cidades", cid)
             dados = {"nome": nome, "uf": uf, "titulo": titulo, "criada_por": por,
                      "criada_em": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -782,6 +884,7 @@ class Armazem:
             raise ErroApi(400, "UF invalida.")
         titulo = "%s - %s" % (nome, uf) if uf else nome
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)    # de novo, na trava: pode ter sido excluida
             self._titulo_livre(empresa_id, titulo, menos=cidade_id, categoria=categoria)
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
             dados.update(nome=nome, uf=uf, titulo=titulo, renomeada_por=por,
@@ -797,11 +900,12 @@ class Armazem:
         p = self._p_cidade(empresa_id, cidade_id)
         lixeira = os.path.join(self._p_empresa(empresa_id), "lixeira")
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)    # 2o pedido ao mesmo tempo: 404, nao 500
             dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
             dados.update(excluida_por=por, excluida_em=time.strftime("%Y-%m-%d %H:%M:%S"))
             _gravar_json(os.path.join(p, "cidade.json"), dados)
             os.makedirs(lixeira, exist_ok=True)
-            os.replace(p, os.path.join(lixeira, "%s-%s" % (cidade_id, time.strftime("%Y%m%d-%H%M%S"))))
+            os.replace(p, os.path.join(lixeira, _nome_unico(cidade_id)))
         return {"ok": True}
 
     # ---------------- tracados (B0.89) ----------------
@@ -815,24 +919,31 @@ class Armazem:
         if not isinstance(t, dict):
             raise ErroApi(400, "Traçado inválido.")
         pontos = []
-        for p in t.get("pontos") or []:
-            try:
-                lat, lon = float(p[0]), float(p[1])
-            except (TypeError, ValueError, IndexError):
+        brutos = t.get("pontos")
+        if not isinstance(brutos, list):
+            raise ErroApi(400, "Traçado inválido: 'pontos' precisa ser uma lista.")
+        descartados = 0
+        for p in brutos:
+            # so [lat, lon] (ou [lat, lon, altitude]) com numeros. Ponto ruim de
+            # KML fica de fora (a importacao nao falha inteira por um ponto), mas
+            # nunca e "consertado": antes "12" virava o ponto [1, 2]
+            if not isinstance(p, (list, tuple)) or len(p) not in (2, 3) or not all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                    for v in p) or not (-90 <= p[0] <= 90 and -180 <= p[1] <= 180):
+                descartados += 1
                 continue
-            if -90 <= lat <= 90 and -180 <= lon <= 180:
-                pontos.append([round(lat, 7), round(lon, 7)])
+            pontos.append([round(float(p[0]), 7), round(float(p[1]), 7)])
         if len(pontos) < 2:
             raise ErroApi(400, "Traçado precisa de pelo menos 2 pontos.")
         if len(pontos) > MAX_PONTOS_TRACADO:
             raise ErroApi(413, "Traçado com pontos demais (máximo %d)." % MAX_PONTOS_TRACADO)
-        cor = str(t.get("cor") or "")
+        cor = _texto(t.get("cor"), "cor")
         return {"id": "t-" + secrets.token_hex(6),
-                "nome": str(t.get("nome") or "").strip()[:120] or "Traçado",
+                "nome": _texto(t.get("nome"), "nome").strip()[:120] or "Traçado",
                 "cor": cor.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", cor) else "",
-                "obs": str(t.get("obs") or "").replace("\r\n", "\n").strip()[:MAX_OBSERVACAO],
-                "pasta": str(t.get("pasta") or "").strip()[:120],
-                "pontos": pontos, "por": por, "quando": quando}
+                "obs": _texto(t.get("obs"), "obs").replace("\r\n", "\n").strip()[:MAX_OBSERVACAO],
+                "pasta": _texto(t.get("pasta"), "pasta").strip()[:120],
+                "pontos": pontos, "por": por, "quando": quando, "_descartados": descartados}
 
     def tracados(self, empresa_id, cidade_id):
         dados = _ler_json(self._p_tracados(empresa_id, cidade_id), {}) or {}
@@ -843,18 +954,24 @@ class Armazem:
             raise ErroApi(400, "Nenhum traçado.")
         quando = time.strftime("%Y-%m-%d %H:%M")
         novos = [self._limpar_tracado(t, por, quando) for t in lista]
+        descartados = sum(t.pop("_descartados") for t in novos)
         caminho = self._p_tracados(empresa_id, cidade_id)
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
             atuais = self.tracados(empresa_id, cidade_id)
             if len(atuais) + len(novos) > MAX_TRACADOS:
                 raise ErroApi(413, "Traçados demais nesta cidade (máximo %d)." % MAX_TRACADOS)
             todos = atuais + novos
             _gravar_json(caminho, {"tracados": todos})
-        return {"tracados": todos, "adicionados": [t["id"] for t in novos]}
+        return {"tracados": todos, "adicionados": [t["id"] for t in novos],
+                "pontos_descartados": descartados}
 
     def alterar_tracado(self, empresa_id, cidade_id, tracado_id, dados, por):
         caminho = self._p_tracados(empresa_id, cidade_id)
+        for campo in ("nome", "cor", "obs"):
+            _texto(dados.get(campo), campo)
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
             todos = self.tracados(empresa_id, cidade_id)
             t = next((t for t in todos if t.get("id") == tracado_id), None)
             if t is None:
@@ -867,17 +984,21 @@ class Armazem:
             if "obs" in dados:
                 t["obs"] = str(dados.get("obs") or "").replace("\r\n", "\n").strip()[:MAX_OBSERVACAO]
             if "pontos" in dados:    # B0.90: alterar o desenho do tracado no mapa
-                t["pontos"] = self._limpar_tracado({"pontos": dados.get("pontos")}, por, "")["pontos"]
+                novo = self._limpar_tracado({"pontos": dados.get("pontos")}, por, "")
+                if novo["_descartados"]:     # desenho feito no mapa: ponto ruim e erro
+                    raise ErroApi(400, "Traçado com ponto inválido.")
+                t["pontos"] = novo["pontos"]
             t.update(por=por, quando=time.strftime("%Y-%m-%d %H:%M"))
             _gravar_json(caminho, {"tracados": todos})
         return {"tracados": todos}
 
     def remover_tracados(self, empresa_id, cidade_id, ids, por):
         """Nao some: vai pra tracados-lixeira.json da cidade."""
-        ids = set(ids or [])
+        ids = set(_textos(ids, "ids"))
         caminho = self._p_tracados(empresa_id, cidade_id)
         lixo = os.path.join(os.path.dirname(caminho), "tracados-lixeira.json")
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
             todos = self.tracados(empresa_id, cidade_id)
             sai = [dict(t, removido_por=por, removido_em=time.strftime("%Y-%m-%d %H:%M"))
                    for t in todos if t.get("id") in ids]
@@ -910,7 +1031,7 @@ class Armazem:
             item.update(tipo=str(local.get("tipo") or ""),
                         titulo=str(local.get("nome") or "").strip() or did,
                         endereco=str(local.get("endereco") or ""),
-                        tem_coordenada=local.get("lat") not in (None, ""),
+                        tem_coordenada=False,
                         equipamentos=len(dados.get("equipamentos") or []),
                         fusoes=len(dados.get("fusoes") or []),
                         alterado_por=meta.get("alterado_por", ""))
@@ -935,8 +1056,9 @@ class Armazem:
             # B0.44: coordenada pro mapa da cidade
             try:
                 lat, lon = float(local.get("lat")), float(local.get("lon"))
+                # NaN/Infinity (arquivo antigo) nao conta como coordenada
                 if -90 <= lat <= 90 and -180 <= lon <= 180:
-                    item.update(lat=lat, lon=lon)
+                    item.update(lat=lat, lon=lon, tem_coordenada=True)
             except (TypeError, ValueError):
                 item["tem_coordenada"] = False
         except Exception as erro:
@@ -1010,11 +1132,12 @@ class Armazem:
     def observacao_do_local(self, empresa_id, cidade_id, diagrama_id, por, texto):
         """B0.88: observacao do local (tecnico em campo / escritorio). Fica no
         mesmo arquivo das fotos: nao muda a versao do diagrama."""
-        texto = str(texto or "").replace("\r\n", "\n").strip()
+        texto = _texto(texto, "texto").replace("\r\n", "\n").strip()
         if len(texto) > MAX_OBSERVACAO:
             raise ErroApi(413, "Observacao grande demais (maximo %d letras)." % MAX_OBSERVACAO)
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
             dados = self._ler_extra_local(caminho)
@@ -1027,6 +1150,7 @@ class Armazem:
                          remover=None):
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
             imagens = self._ler_imagens_local(caminho)
@@ -1050,17 +1174,30 @@ class Armazem:
             _gravar_json(self._p_imagens_local(caminho), dados)
         return {"imagens": imagens}
 
-    def _gravar_diagrama(self, caminho, conteudo, por):
-        if not isinstance(conteudo, dict) or "equipamentos" not in conteudo:
+    @staticmethod
+    def _conferir_diagrama(conteudo):
+        if not isinstance(conteudo, dict) or not isinstance(conteudo.get("equipamentos"), list) \
+                or not isinstance(conteudo.get("local") or {}, dict):
             raise ErroApi(400, "Conteudo invalido: nao parece um diagrama do WaspFiber.")
+
+    def _gravar_diagrama(self, caminho, conteudo, por):
+        """Chamar com a trava e com a cidade conferida."""
+        self._conferir_diagrama(conteudo)
         conteudo = dict(conteudo)
         conteudo["_servidor"] = {"alterado_por": por, "alterado_em": time.strftime("%Y-%m-%d %H:%M:%S")}
-        bruto = json.dumps(conteudo, ensure_ascii=False, indent=1).encode("utf-8")
+        # sem indent: o json usa o codificador em C (~10x mais rapido) - a trava
+        # e uma so pro servidor e um diagrama grande segurava todas as empresas
+        bruto = json.dumps(conteudo, ensure_ascii=False, separators=(",", ":"),
+                           allow_nan=False).encode("utf-8")
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
         tmp = "%s.%s.tmp" % (caminho, secrets.token_hex(4))
-        with open(tmp, "wb") as fp:
-            fp.write(bruto)
-        os.replace(tmp, caminho)
+        try:
+            with open(tmp, "wb") as fp:
+                fp.write(bruto)
+            os.replace(tmp, caminho)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
         return versao_de(bruto)
 
     def _guardar_historico(self, caminho, cidade_pasta, diagrama_id):
@@ -1068,7 +1205,9 @@ class Armazem:
             return
         pasta = os.path.join(cidade_pasta, "historico", diagrama_id)
         os.makedirs(pasta, exist_ok=True)
-        destino = os.path.join(pasta, time.strftime("%Y%m%d-%H%M%S") + EXTENSAO)
+        # sufixo aleatorio: dois salvamentos no mesmo segundo nao se sobrescrevem
+        destino = os.path.join(pasta, "%s-%s%s" % (time.strftime("%Y%m%d-%H%M%S"),
+                                                   secrets.token_hex(3), EXTENSAO))
         with open(caminho, "rb") as a, open(destino, "wb") as b:
             b.write(a.read())
         antigos = sorted(os.listdir(pasta))
@@ -1079,9 +1218,11 @@ class Armazem:
                 pass
 
     def criar_diagrama(self, empresa_id, cidade_id, nome, conteudo, por):
-        base = slug(nome) or "diagrama"
+        base = slug(nome)[:70] or "diagrama"
+        self._conferir_diagrama(conteudo)
         pasta = os.path.join(self._p_cidade(empresa_id, cidade_id), "diagramas")
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)    # excluida enquanto isso: 404, nao 201
             did, n = base, 2
             while os.path.exists(os.path.join(pasta, did + EXTENSAO)):
                 did, n = "%s-%d" % (base, n), n + 1
@@ -1090,11 +1231,12 @@ class Armazem:
 
     def renomear_diagrama(self, empresa_id, cidade_id, diagrama_id, nome, por):
         """Troca o nome do local (o id do diagrama continua o mesmo)."""
-        nome = (nome or "").strip()
+        nome = _texto(nome, "nome").strip()
         if not nome:
             raise ErroApi(400, "Informe o nome.")
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
             conteudo = json.loads(open(caminho, "rb").read().decode("utf-8"))
@@ -1110,20 +1252,25 @@ class Armazem:
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         lixeira = os.path.join(self._p_cidade(empresa_id, cidade_id), "lixeira")
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
             os.makedirs(lixeira, exist_ok=True)
-            quando = time.strftime("%Y%m%d-%H%M%S")
-            os.replace(caminho, os.path.join(lixeira, "%s-%s%s" % (diagrama_id, quando, EXTENSAO)))
+            base = _nome_unico(diagrama_id)    # 2 exclusoes no mesmo segundo nao se apagam
+            os.replace(caminho, os.path.join(lixeira, base + EXTENSAO))
             fotos = self._p_imagens_local(caminho)
             if os.path.isfile(fotos):
-                os.replace(fotos, os.path.join(lixeira, "%s-%s.imagens.json" % (diagrama_id, quando)))
+                os.replace(fotos, os.path.join(lixeira, base + ".imagens.json"))
         return {"ok": True}
 
     def salvar_diagrama(self, empresa_id, cidade_id, diagrama_id, conteudo, versao_base,
                         por, forcar=False, com_imagens=False):
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
+        self._conferir_diagrama(conteudo)
+        if versao_base is not None and not isinstance(versao_base, str):
+            raise ErroApi(400, "Campo 'versao_base' invalido.")
         with self.trava:
+            self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado (pode ter sido apagado).")
             atual = versao_de(open(caminho, "rb").read())
@@ -1195,51 +1342,98 @@ class Manipulador(BaseHTTPRequestHandler):
     def log_message(self, formato, *args):
         sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), formato % args))
 
+    def _fechar_se_sobrou(self):
+        """Antes de responder: corpo que a rota nao leu (erro antes de _corpo,
+        rota sem corpo) NAO pode ficar na conexao - seria lido como outro pedido."""
+        if getattr(self, "_tamanho_cl", 0) and not getattr(self, "_corpo_lido", True):
+            self.close_connection = True
+        if self.close_connection:
+            self.send_header("Connection", "close")
+
     def _responder(self, status, dados):
-        corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        try:
+            corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:       # texto com surrogate: responde mesmo assim
+            corpo = json.dumps(dados, ensure_ascii=True).encode("ascii")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
         self.send_header("Cache-Control", "no-store")
-        if self.close_connection:
-            self.send_header("Connection", "close")
+        self._fechar_se_sobrou()
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(corpo)
 
-    def _tamanho_corpo(self):
-        """Content-Length validado (ausente = 0). Chunked, negativo ou invalido:
-        a conexao fecha - senao rfile.read(-1) leria ate o fim da conexao."""
+    def _conferir_cabecalhos(self):
+        """Content-Length so com digitos e uma vez so; Transfer-Encoding (chunked)
+        nao e aceito. Senao cliente e proxy podem discordar de onde o pedido acaba."""
+        self._tamanho_cl, self._corpo_lido = 0, False
+        valores = self.headers.get_all("Content-Length") or []
         if self.headers.get("Transfer-Encoding"):
             self.close_connection = True
+            self._corpo_lido = True       # nao da pra saber o tamanho: so fecha
             raise ErroApi(411, "Envie o tamanho do corpo (Content-Length).")
-        try:
-            tamanho = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            tamanho = -1
-        if tamanho < 0:
+        if len(valores) > 1 or (valores and not re.fullmatch(r"[0-9]{1,12}", valores[0].strip())):
             self.close_connection = True
+            self._corpo_lido = True
             raise ErroApi(400, "Content-Length invalido.")
-        return tamanho
+        self._tamanho_cl = int(valores[0]) if valores else 0
+
+    def _descartar_resto(self):
+        """Depois de responder, antes de fechar: le (e joga fora) o corpo que
+        sobrou, pra o cliente receber a resposta (ex.: 413) e nao um RST."""
+        if getattr(self, "_corpo_lido", True) or not getattr(self, "_tamanho_cl", 0) \
+                or self._tamanho_cl > LIMITE_DESCARTE:     # grande demais pra esperar: so fecha
+            return
+        self._corpo_lido = True
+        falta = min(self._tamanho_cl, LIMITE_DESCARTE)
+        limite = time.time() + 15
+        try:
+            self.wfile.flush()
+            self.connection.settimeout(5)
+            while falta > 0 and time.time() < limite:
+                bloco = self.rfile.read(min(1 << 16, falta))
+                if not bloco:
+                    break
+                falta -= len(bloco)
+        except OSError:
+            pass
 
     def _corpo(self):
-        tamanho = self._tamanho_corpo()
+        tamanho = self._tamanho_cl
         if tamanho > MAX_CORPO:
             self.close_connection = True
             raise ErroApi(413, "Arquivo grande demais.")
         if not tamanho:
+            self._corpo_lido = True
             return {}
+        bruto = self.rfile.read(tamanho)
+        self._corpo_lido = True
+
+        def sem_nan(constante):
+            raise ValueError(constante)
         try:
-            return json.loads(self.rfile.read(tamanho).decode("utf-8"))
-        except ValueError:
+            dados = json.loads(bruto.decode("utf-8"), parse_constant=sem_nan)
+            # o que entra tem que poder ser gravado e lido de volta por qualquer
+            # cliente: sem NaN/Infinity (1e999 vira infinito), sem surrogate
+            # solto, sem aninhamento absurdo
+            json.dumps(dados, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (ValueError, RecursionError, UnicodeError):
             raise ErroApi(400, "JSON invalido.")
+        if not isinstance(dados, dict):
+            raise ErroApi(400, "O corpo precisa ser um objeto JSON.")
+        if _profundidade(dados) > MAX_PROFUNDIDADE_JSON:
+            raise ErroApi(400, "JSON aninhado demais.")
+        return dados
 
     def _corpo_bruto(self, maximo):
-        tamanho = self._tamanho_corpo()
+        tamanho = self._tamanho_cl
         if tamanho > maximo:
             self.close_connection = True
             raise ErroApi(413, "Arquivo grande demais.")
-        return self.rfile.read(tamanho) if tamanho else b""
+        bruto = self.rfile.read(tamanho) if tamanho else b""
+        self._corpo_lido = True
+        return bruto
 
     def _enviar_pagina(self, corpo, tipo="text/html; charset=utf-8", cache="no-cache"):
         self.send_response(200)
@@ -1247,6 +1441,7 @@ class Manipulador(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(corpo)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._fechar_se_sobrou()
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(corpo)
@@ -1281,9 +1476,15 @@ class Manipulador(BaseHTTPRequestHandler):
         """Manda o arquivo em pedacos; com "Range: bytes=N-" continua de onde parou.
         B0.91: tambem "bytes=N-M" (o celular baixa o mapa em varias faixas ao
         mesmo tempo - o Funnel limita a velocidade de cada conexao)."""
-        total = os.path.getsize(caminho)
+        st = os.stat(caminho)
+        total = st.st_size
+        # ETag forte: muda se o arquivo for trocado (mesmo com o mesmo nome/versao)
+        etag = '"%s-%x-%x"' % (re.sub(r"[^A-Za-z0-9._-]", "", str(versao)), total, st.st_mtime_ns)
         inicio, fim = 0, total - 1
         faixa = self.headers.get("Range") or ""
+        se_faixa = self.headers.get("If-Range")
+        if se_faixa and se_faixa.strip() != etag:
+            faixa = ""        # o arquivo mudou desde o 1o pedaco: manda inteiro (RFC 9110)
         m = re.fullmatch(r"bytes=(\d+)-(\d*)", faixa.strip())
         parcial = False
         if m:
@@ -1294,6 +1495,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 self.send_response(416)
                 self.send_header("Content-Range", "bytes */%d" % total)
                 self.send_header("Content-Length", "0")
+                self._fechar_se_sobrou()
                 self.end_headers()
                 return
             parcial = inicio > 0 or fim < total - 1
@@ -1301,11 +1503,12 @@ class Manipulador(BaseHTTPRequestHandler):
         self.send_header("Content-Type", tipo or "application/octet-stream")
         self.send_header("Content-Length", str(fim - inicio + 1))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("ETag", '"%s"' % versao)
+        self.send_header("ETag", etag)
         if nome:
             self.send_header("Content-Disposition", 'attachment; filename="%s"' % nome)
         if parcial:
             self.send_header("Content-Range", "bytes %d-%d/%d" % (inicio, fim, total))
+        self._fechar_se_sobrou()
         self.end_headers()
         if self.command == "HEAD":
             return
@@ -1326,11 +1529,14 @@ class Manipulador(BaseHTTPRequestHandler):
 
     def _tratar(self, metodo):
         try:
+            self._conferir_cabecalhos()
             partes = [p for p in self.path.split("?")[0].split("/") if p]
             if partes[:1] != ["api"]:
                 if metodo in ("GET", "HEAD") and self._tratar_site(partes):
                     return
                 raise ErroApi(404, "Nada aqui.")
+            if metodo == "HEAD":
+                metodo = "GET"    # HEAD = GET sem corpo (_responder/_enviar_* ja cuidam)
             rota = partes[1:]
             a = self.armazem
             if rota == ["saude"] and metodo == "GET":
@@ -1341,11 +1547,14 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._responder(200, self.versoes.para_api())
             if rota == ["entrar"] and metodo == "POST":
                 d = self._corpo()
+                disp = d.get("dispositivo") if isinstance(d.get("dispositivo"), str) else None
+                senha = _texto(d.get("senha"), "senha")
                 if d.get("email"):
-                    return self._responder(200, a.entrar_email(d.get("email"), d.get("senha"),
-                                                               d.get("dispositivo")))
-                return self._responder(200, a.entrar(d.get("empresa"), d.get("usuario"),
-                                                     d.get("senha"), d.get("dispositivo")))
+                    return self._responder(200, a.entrar_email(_texto(d.get("email"), "email"),
+                                                               senha, disp))
+                return self._responder(200, a.entrar(_texto(d.get("empresa"), "empresa"),
+                                                     _texto(d.get("usuario"), "usuario"),
+                                                     senha, disp))
             if rota == ["empresas"] and metodo == "GET":
                 # tela de login (B0.42): escolher a empresa e o e-mail ja vem com o
                 # dominio dela. So nome e dominios - nada de usuarios ou dados.
@@ -1362,8 +1571,9 @@ class Manipulador(BaseHTTPRequestHandler):
             if rota == ["contas"] and metodo == "POST":
                 d = self._corpo()
                 time.sleep(0.5)          # freia cadastro em massa
-                return self._responder(201, a.criar_conta(d.get("nome"), d.get("email"),
-                                                          d.get("senha")))
+                return self._responder(201, a.criar_conta(_texto(d.get("nome"), "nome"),
+                                                          _texto(d.get("email"), "email"),
+                                                          _texto(d.get("senha"), "senha")))
             token, s = self._sessao()
             emp, por = s["empresa"], s["nome"]
             if rota == ["sair"] and metodo == "POST":
@@ -1386,9 +1596,10 @@ class Manipulador(BaseHTTPRequestHandler):
                     return self._responder(200, {"pedidos": a.pedidos(emp)})
                 if len(rota) == 2 and rota[1] in ("aprovar", "recusar") and metodo == "POST":
                     d = self._corpo()
-                    return self._responder(200, a.decidir_pedido(emp, d.get("email"),
+                    return self._responder(200, a.decidir_pedido(emp, _texto(d.get("email"), "email"),
                                                                  rota[1] == "aprovar",
-                                                                 d.get("papel") or "tecnico"))
+                                                                 _texto(d.get("papel"), "papel")
+                                                                 or "tecnico"))
             admin = eh_gestor(s.get("papel"))
             if rota == ["municipios"] and metodo == "GET":
                 return self._responder(200, {"ufs": [u for u in ESTADOS_ATENDIDOS
@@ -1412,14 +1623,17 @@ class Manipulador(BaseHTTPRequestHandler):
                     d = self._corpo()
                     if d.get("tecnicos") and not admin:
                         raise ErroApi(403, "So os gestores escolhem os tecnicos da cidade.")
-                    return self._responder(201, a.criar_cidade(emp, d.get("nome"), d.get("uf"), por,
-                                                               d.get("tecnicos"),
-                                                               d.get("categoria") or "cidade"))
+                    return self._responder(201, a.criar_cidade(emp, _texto(d.get("nome"), "nome"),
+                                                               _texto(d.get("uf"), "uf"), por,
+                                                               _textos(d.get("tecnicos"), "tecnicos"),
+                                                               _texto(d.get("categoria"), "categoria")
+                                                               or "cidade"))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "tecnicos" and metodo == "POST":
                 if not admin:
                     raise ErroApi(403, "So os gestores escolhem os tecnicos da cidade.")
                 d = self._corpo()
-                return self._responder(200, a.definir_tecnicos(emp, rota[1], d.get("tecnicos"), por))
+                return self._responder(200, a.definir_tecnicos(emp, rota[1],
+                                                               _textos(d.get("tecnicos"), "tecnicos"), por))
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "mapa" and metodo == "GET":
                 a._p_cidade(emp, rota[1])
                 c = next((c for c in a.listar_cidades(emp) if c["id"] == rota[1]), None)
@@ -1432,8 +1646,8 @@ class Manipulador(BaseHTTPRequestHandler):
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "renomear" \
                     and metodo == "POST":
                 d = self._corpo()
-                return self._responder(200, a.renomear_cidade(emp, rota[1], d.get("nome"),
-                                                              d.get("uf"), por))
+                return self._responder(200, a.renomear_cidade(emp, rota[1], _texto(d.get("nome"), "nome"),
+                                                              _texto(d.get("uf"), "uf"), por))
             if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and rota[4] == "renomear" and metodo == "POST":
                 d = self._corpo()
@@ -1473,7 +1687,8 @@ class Manipulador(BaseHTTPRequestHandler):
                     return self._responder(200, {"diagramas": a.listar_diagramas(emp, rota[1])})
                 if metodo == "POST":
                     d = self._corpo()
-                    return self._responder(201, a.criar_diagrama(emp, rota[1], d.get("nome"),
+                    return self._responder(201, a.criar_diagrama(emp, rota[1],
+                                                                 _texto(d.get("nome"), "nome"),
                                                                  d.get("conteudo"), por))
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "diagramas":
                 if metodo == "GET":
@@ -1489,6 +1704,8 @@ class Manipulador(BaseHTTPRequestHandler):
         except Exception as erro:   # nunca derruba o servidor
             self.log_message("ERRO %r", erro)
             self._responder(500, {"erro": "Erro interno do servidor."})
+        finally:
+            self._descartar_resto()
 
     def do_GET(self):
         self._tratar("GET")

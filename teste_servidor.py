@@ -157,7 +157,8 @@ checar(r2 == r, "e-mail repetido: mesma resposta de conta nova (nao revela quem 
 checar(ws._ler_json(os.path.join(dados, "empresas", "junior-telecom", "usuarios.json"))
        ["ze@juniortelecom.com.br"]["nome"] == "Zé Técnico", "e-mail repetido nao mexe na conta que existe")
 e = erro_de(lambda: nuvem.Conexao.entrar_email("ze@juniortelecom.com.br", "senha-do-ze-1", url))
-checar(e and e.status == 403 and "aprovacao" in str(e), "pendente nao entra (403)")
+checar(e and e.status == 401 and "aprovacao" in str(e),
+       "pendente nao entra (401 igual a senha errada: nao revela quem tem conta)", e and str(e))
 arm.renomear_usuario("junior-telecom", "tulio", "tulio@juniortelecom.com.br")
 adm = nuvem.Conexao.entrar_email("TULIO@juniortelecom.com.br", "senha-forte-123", url)
 checar(adm.info["papel"] == "admin" and adm.info["empresa"] == "junior-telecom",
@@ -767,6 +768,262 @@ for n in (91, 92, 93):
 sobrou = sorted(f for f in os.listdir(pasta_v) if f.endswith(".exe"))
 checar(sobrou == ["WaspFiber-B0.91.exe", "WaspFiber-B0.92.exe", "WaspFiber-B0.93.exe"],
        "guarda so as 2 versoes anteriores", sobrou)
+print("== B1.2: correcoes da 2a revisao ==")
+import http.client as _hc
+import json as _js
+# servidor proprio (o principal ja foi desligado la em cima)
+dados = tempfile.mkdtemp(prefix="waspfiber_dados_r2_")
+srv = ws.criar_servidor(dados, "127.0.0.1", 0)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = "http://127.0.0.1:%d" % srv.server_address[1]
+nuvem.SERVIDOR_PADRAO = url
+arm = srv.RequestHandlerClass.armazem
+arm.criar_empresa("rodada2", "Rodada Dois")
+arm.definir_dominio("rodada2", "rodada2.com")
+arm.definir_usuario("rodada2", "chefe@rodada2.com", "Chefe R2", "senha-chefe-r2", "admin")
+r2 = nuvem.Conexao.entrar_email("chefe@rodada2.com", "senha-chefe-r2", url)
+
+
+def _cru(metodo, caminho, corpo=b"", cab=None, token=None):
+    """Pedido HTTP direto (status, dict)."""
+    con = _hc.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+    h = dict(cab or {})
+    if token:
+        h["Authorization"] = "Bearer " + token
+    con.request(metodo, caminho, body=corpo, headers=h)
+    resp = con.getresponse()
+    bruto = resp.read()
+    con.close()
+    try:
+        return resp.status, _js.loads(bruto.decode("utf-8") or "{}")
+    except ValueError:
+        return resp.status, {}
+
+
+# --- criar conta: PBKDF2 fora da trava ---
+_esperas = []
+_parar = []
+
+
+def _medir_trava():
+    while not _parar:
+        t = time.time()
+        with arm.trava:
+            pass
+        _esperas.append(time.time() - t)
+        time.sleep(0.01)
+
+
+_med = threading.Thread(target=_medir_trava)
+_med.start()
+_ths = [threading.Thread(target=lambda: arm.criar_conta("X", "chefe@rodada2.com", "senha-qualquer-1"))
+        for _ in range(8)]
+for _t in _ths:
+    _t.start()
+for _t in _ths:
+    _t.join()
+_parar.append(1)
+_med.join()
+checar(max(_esperas) < 0.15, "criar conta (e-mail existente) nao segura a trava do servidor",
+       "%.3f s" % max(_esperas))
+
+# --- limite de 50 pendentes antes de olhar se o e-mail existe ---
+_h = ws.hash_senha("senha-pendente-1")
+for _i in range(50):
+    arm.definir_usuario("rodada2", "p%02d@rodada2.com" % _i, "P", "senha-pendente-1", "usuario",
+                        "pendente", _hash=_h)
+_st_novo = _cru("POST", "/api/contas", _js.dumps({"nome": "Novo", "email": "novo@rodada2.com",
+                                                   "senha": "senha-nova-123"}).encode())[0]
+_st_exist = _cru("POST", "/api/contas", _js.dumps({"nome": "Velho", "email": "chefe@rodada2.com",
+                                                    "senha": "senha-nova-123"}).encode())[0]
+checar(_st_novo == _st_exist == 429, "com 50 pendentes, e-mail novo e existente respondem igual",
+       (_st_novo, _st_exist))
+for _i in range(50):
+    arm.decidir_pedido("rodada2", "p%02d@rodada2.com" % _i, False)
+
+# --- criar conta + entrar nao revela quem ja tinha conta ---
+arm.criar_conta("Atacante", "alvo-novo@rodada2.com", "senha-do-atacante")
+arm.criar_conta("Atacante", "chefe@rodada2.com", "senha-do-atacante")
+_e1 = erro_de(lambda: nuvem.Conexao.entrar_email("alvo-novo@rodada2.com", "senha-do-atacante", url))
+_e2 = erro_de(lambda: nuvem.Conexao.entrar_email("chefe@rodada2.com", "senha-do-atacante", url))
+checar(_e1 and _e2 and _e1.status == _e2.status == 401 and str(_e1) == str(_e2),
+       "pendente (senha certa) e conta de outro (senha errada): mesma resposta", (str(_e1), str(_e2)))
+
+# --- dominio inexistente nao gasta PBKDF2 ---
+ws._esperar_como_hash()
+_pb = ws.hashlib.pbkdf2_hmac
+_contagem = []
+ws.hashlib.pbkdf2_hmac = lambda *a, **k: (_contagem.append(1), _pb(*a, **k))[1]
+try:
+    arm.entrar_email("x@dominio-que-nao-existe.com", "qualquer")
+except ws.ErroApi:
+    pass
+ws.hashlib.pbkdf2_hmac = _pb
+checar(not _contagem, "dominio inexistente: so espera, nao gasta CPU com PBKDF2")
+
+# --- login do dono nao devolve as tentativas do estranho ---
+_okr = arm.entrar("rodada2", "chefe@rodada2.com", "senha-chefe-r2")
+for _ in range(ws.MAX_ERROS_LOGIN):
+    try:
+        arm.entrar("rodada2", "chefe@rodada2.com", "chute")
+    except ws.ErroApi:
+        pass
+arm.entrar("rodada2", "chefe@rodada2.com", "senha-chefe-r2", _okr["dispositivo"])
+try:
+    arm.entrar("rodada2", "chefe@rodada2.com", "outro-chute")
+    _st = 200
+except ws.ErroApi as _e:
+    _st = _e.status
+checar(_st == 429, "o dono entrar pelo aparelho dele nao destrava o estranho", _st)
+arm.erros_login.clear()
+
+# --- senha nova derruba sessoes e dispositivos ---
+_ses = arm.entrar("rodada2", "chefe@rodada2.com", "senha-chefe-r2", _okr["dispositivo"])
+arm.definir_usuario("rodada2", "chefe@rodada2.com", "Chefe R2", "senha-nova-r2-xyz", "admin")
+_st_tok = _cru("GET", "/api/eu", token=_ses["token"])[0]
+checar(_st_tok == 401 and arm._dispositivo_da_conta(_okr["dispositivo"], "rodada2",
+                                                    "chefe@rodada2.com") is None,
+       "senha nova: sessoes e dispositivos antigos deixam de valer", _st_tok)
+r2 = nuvem.Conexao.entrar_email("chefe@rodada2.com", "senha-nova-r2-xyz", url)
+
+# --- corpo nao lido nao vira outro pedido ---
+_r = _pedido_cru("POST /api/cidades HTTP/1.1\r\nHost: x\r\nContent-Length: 37\r\n\r\n"
+                 "GET /api/saude HTTP/1.1\r\nHost: x\r\n\r\n")
+checar(_r.count("HTTP/1.1 ") == 1 and " 401 " in _r, "401 antes de ler o corpo: o corpo nao vira pedido",
+       _r.count("HTTP/1.1 "))
+_r = _pedido_cru("GET /api/nada HTTP/1.1\r\nHost: x\r\nContent-Length: 37\r\n\r\n"
+                 "GET /api/saude HTTP/1.1\r\nHost: x\r\n\r\n")
+checar(_r.count("HTTP/1.1 ") == 1, "404 com corpo: o corpo nao vira pedido", _r.count("HTTP/1.1 "))
+_r = _pedido_cru("POST /api/entrar HTTP/1.1\r\nHost: x\r\nContent-Length: 1_0\r\n\r\n{}")
+checar(" 400 " in _r.split("\r\n")[0], "Content-Length '1_0': 400", _r.split("\r\n")[0])
+_r = _pedido_cru("POST /api/entrar HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nContent-Length: 40\r\n\r\n{}")
+checar(" 400 " in _r.split("\r\n")[0], "Content-Length repetido: 400", _r.split("\r\n")[0])
+_st413 = _cru("POST", "/api/imagens", b"\xff" * (ws.MAX_IMAGEM + 1), token=r2.token)[0]
+checar(_st413 == 413, "imagem grande demais: o cliente recebe o 413 (e nao conexao cortada)", _st413)
+
+# --- HEAD ---
+checar(_cru("HEAD", "/api/saude")[0] == 200, "HEAD /api/saude: 200 (como o GET)")
+
+# --- backbone com nome longo continua acessivel ---
+_bb = r2.criar_cidade("b" * 70, categoria="backbone")
+checar(len(_bb["id"]) <= 60 and r2.diagramas(_bb["id"]) == [], "backbone de nome longo: id cabe e abre",
+       len(_bb["id"]))
+_bb2 = r2.criar_cidade("Backbone " + "z" * 51, "")
+_bb3 = r2.criar_cidade("Backbone " + "z" * 51, categoria="backbone")
+checar(len(_bb3["id"]) <= 60 and r2.diagramas(_bb3["id"]) == [], "backbone com sufixo -2: id cabe e abre",
+       _bb3["id"])
+r2.excluir_cidade(_bb["id"])
+r2.excluir_cidade(_bb3["id"])
+
+# --- excluir a mesma cidade ao mesmo tempo ---
+_cx = r2.criar_cidade("Dupla", "PB")
+_sts = []
+
+
+def _excluir():
+    _sts.append(_cru("DELETE", "/api/cidades/" + _cx["id"], token=r2.token)[0])
+
+
+_ths = [threading.Thread(target=_excluir) for _ in range(8)]
+for _t in _ths:
+    _t.start()
+for _t in _ths:
+    _t.join()
+checar(sorted(_sts) == [200] + [404] * 7 and all(c["id"] != _cx["id"] for c in r2.cidades()),
+       "8 exclusoes ao mesmo tempo: uma exclui, as outras 404, a cidade nao volta", sorted(_sts))
+_cx = r2.criar_cidade("Dupla", "PB")
+r2.excluir_cidade(_cx["id"])
+_cx = r2.criar_cidade("Dupla", "PB")
+checar(erro_de(lambda: r2.excluir_cidade(_cx["id"])) is None,
+       "excluir de novo no mesmo segundo funciona (nome unico na lixeira)")
+
+# --- criar diagrama enquanto a cidade e excluida ---
+_vazio = {"equipamentos": [], "fusoes": [], "local": {}}
+_orfas = 0
+for _i in range(10):
+    _cr = r2.criar_cidade("Corrida %d" % _i, "PB")
+    _res = []
+    _t1 = threading.Thread(target=lambda: _res.append(
+        _cru("POST", "/api/cidades/%s/diagramas" % _cr["id"],
+             _js.dumps({"nome": "perdido", "conteudo": _vazio}).encode(), token=r2.token)[0]))
+    _t2 = threading.Thread(target=lambda: r2.excluir_cidade(_cr["id"]))
+    _t1.start()
+    _t2.start()
+    _t1.join()
+    _t2.join()
+    if os.path.isdir(os.path.join(dados, "empresas", "rodada2", "cidades", _cr["id"])):
+        _orfas += 1
+checar(_orfas == 0, "criar diagrama x excluir cidade: nada fica orfao", _orfas)
+
+# --- lixeira de diagramas no mesmo segundo ---
+_cl = r2.criar_cidade("Lixeira", "PB")
+for _v in ("PRIMEIRA", "SEGUNDA"):
+    _d = r2.criar_diagrama(_cl["id"], "cto", dict(_vazio, v=_v))
+    r2.excluir_diagrama(_cl["id"], _d["id"])
+_lx = [n for n in os.listdir(os.path.join(arm._p_cidade("rodada2", _cl["id"]), "lixeira"))
+       if n.endswith(".wasp.json")]
+checar(len(_lx) == 2, "2 exclusoes no mesmo segundo: as 2 copias ficam na lixeira", _lx)
+
+# --- JSON invalido: NaN, infinito, surrogate, aninhado, tipos errados ---
+_cam = "/api/cidades/%s/diagramas" % _cl["id"]
+for _corpo, _desc in (
+        (b'{"nome":"n","conteudo":{"equipamentos":[],"local":{"lat":NaN,"lon":1}}}', "NaN"),
+        (b'{"nome":"n","conteudo":{"equipamentos":[],"local":{"lat":1e999,"lon":1}}}', "1e999 (infinito)"),
+        (b'{"nome":"Sur\\ud800ro","conteudo":{"equipamentos":[]}}', "surrogate solto"),
+        (b'{"nome":"n","conteudo":{"equipamentos":[],"x":' + b"[" * 100 + b"]" * 100 + b"}}",
+         "100 niveis de aninhamento"),
+        (b'{"nome":"n","conteudo":{"equipamentos":[],"x":' + b"[" * 3000 + b"]" * 3000 + b"}}",
+         "3000 niveis de aninhamento"),
+        (b'[1,2]', "corpo que nao e objeto"),
+        (b'{"nome":5,"conteudo":{"equipamentos":[]}}', "nome numerico"),
+        (b'{"nome":"n","conteudo":{"equipamentos":5}}', "equipamentos que nao e lista")):
+    _st = _cru("POST", _cam, _corpo, token=r2.token)[0]
+    checar(_st == 400, "diagrama com %s: 400" % _desc, _st)
+_st = _cru("POST", "/api/cidades", b'{"nome":"Sur\\ud800ro","uf":"PB"}', token=r2.token)[0]
+_sobras = [n for _r, _ds, _fs in os.walk(os.path.join(dados, "empresas", "rodada2"))
+           for n in _ds + _fs if n.endswith(".tmp") or n.startswith("sur")]
+checar(_st == 400 and not _sobras, "cidade com surrogate: 400 sem pasta nem .tmp sobrando", (_st, _sobras))
+for _corpo, _desc in ((b'{"empresa":"rodada2","usuario":123,"senha":"x"}', "usuario numerico"),
+                      (b'{"email":123}', "email numerico"),
+                      (b'{"email":"chefe@rodada2.com","senha":12345678}', "senha numerica")):
+    checar(_cru("POST", "/api/entrar", _corpo)[0] == 400, "entrar com %s: 400" % _desc)
+for _corpo, _desc in ((b'{"nome":5,"uf":"PB"}', "nome numerico"),
+                      (b'{"nome":"X","uf":"PB","tecnicos":"tec"}', "tecnicos como texto")):
+    checar(_cru("POST", "/api/cidades", _corpo, token=r2.token)[0] == 400, "cidade com %s: 400" % _desc)
+checar(_cru("POST", "/api/cidades/%s/tracados/remover" % _cl["id"], b'{"ids":5}', token=r2.token)[0] == 400,
+       "remover tracados com ids=5: 400")
+_dl = r2.criar_diagrama(_cl["id"], "obs", _vazio)
+checar(_cru("PUT", "/api/cidades/%s/diagramas/%s/observacao" % (_cl["id"], _dl["id"]),
+            b'{"texto":{"a":1}}', token=r2.token)[0] == 400, "observacao que nao e texto: 400")
+
+# --- tracados: nada de "consertar" ponto ---
+_rt = r2.adicionar_tracados(_cl["id"], [{"nome": "T", "pontos": [[-7.2, -35.8], [-7.21, -35.81], "12",
+                                                                  [True, False], ["1", "2"]]}])
+_pt = _rt["tracados"][-1]["pontos"]
+checar(_pt == [[-7.2, -35.8], [-7.21, -35.81]] and _rt["pontos_descartados"] == 3,
+       "tracado: texto e booleano nao viram ponto (e a resposta conta os descartados)",
+       (_pt, _rt.get("pontos_descartados")))
+e = erro_de(lambda: r2.alterar_tracado(_cl["id"], _rt["tracados"][-1]["id"],
+                                       pontos=[[-7.2, -35.8], [-7.21, -35.81], "12"]))
+checar(e and e.status == 400, "alterar o desenho com ponto invalido: 400")
+
+# --- download: ETag forte e If-Range ---
+_con = _hc.HTTPConnection("127.0.0.1", srv4.server_address[1], timeout=20)
+_con.request("GET", "/baixar/WaspFiber-B0.93.exe", headers={"Range": "bytes=0-9"})
+_rs = _con.getresponse()
+_et = _rs.getheader("ETag")
+_rs.read()
+_con.request("GET", "/baixar/WaspFiber-B0.93.exe", headers={"Range": "bytes=10-19", "If-Range": _et})
+_rs2 = _con.getresponse()
+_rs2.read()
+_con.request("GET", "/baixar/WaspFiber-B0.93.exe", headers={"Range": "bytes=10-19", "If-Range": '"outra"'})
+_rs3 = _con.getresponse()
+_rs3.read()
+_con.close()
+checar(_rs.status == 206 and _rs2.status == 206 and _rs3.status == 200,
+       "If-Range: mesmo arquivo continua (206); arquivo trocado vem inteiro (200)",
+       (_rs.status, _rs2.status, _rs3.status))
+srv.shutdown()
 srv4.shutdown()
 
 print()

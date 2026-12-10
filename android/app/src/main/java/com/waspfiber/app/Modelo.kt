@@ -48,6 +48,7 @@ class Modelo(val json: JSONObject) {
         val LADO_PADRAO = mapOf(DIO to "F", CABO to "A")
         /** "- CTO" = splitter de atendimento da CTO (o mesmo nome no PC) */
         val SPLITTERS = linkedMapOf("1x2" to 2, "1x4" to 4, "1x8" to 8, "1x16" to 16,
+                                    "1x32" to 32, "1x64" to 64,
                                     "1x8 - CTO" to 8, "1x16 - CTO" to 16)
         val PLACAS_OLT = linkedMapOf("GPON-8" to 8, "GPON-16" to 16, "CONTROLE" to 4)
         val GRUPAMENTOS = linkedMapOf("SFP" to "Portas SFP+/SFP28", "QSFP" to "Portas QSFP (40/100GE)")
@@ -570,7 +571,9 @@ class Modelo(val json: JSONObject) {
 
 const val PERDA_FUSAO_DB = 0.1
 const val PERDA_CONECTOR_DB = 0.5
-val PERDA_SPLITTER_DB = mapOf("1x2" to 3.5, "1x4" to 7.2, "1x8" to 10.5, "1x16" to 13.7,
+// os mesmos valores tipicos do programa de PC (B1.2)
+val PERDA_SPLITTER_DB = mapOf("1x2" to 3.7, "1x4" to 7.3, "1x8" to 10.5, "1x16" to 13.7,
+                              "1x32" to 17.1, "1x64" to 20.5,
                               "1x8 - CTO" to 10.5, "1x16 - CTO" to 13.7)
 const val SENSIBILIDADE_ONU_DBM = -28.0
 const val LIMIAR_ALERTA_DBM = -25.0
