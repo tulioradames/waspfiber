@@ -80,7 +80,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.4"
+VERSAO_SERVIDOR = "B1.5"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -92,6 +92,9 @@ MAX_HISTORICO = 30
 # recebe um token de dispositivo e tem a sua propria conta de erros - assim um
 # estranho errando a senha de proposito trava so as tentativas sem dispositivo,
 # nunca o dono da conta no aparelho de sempre.
+# B1.5: trava RETIRADA a pedido (senha errada nao trava mais o login; continua
+# a espera de 1 s por senha errada). TRAVA_LOGIN = True volta o bloqueio abaixo.
+TRAVA_LOGIN = False
 MAX_ERROS_LOGIN = 5
 JANELA_ERROS_S = 15 * 60
 BLOQUEIO_S = 15 * 60
@@ -908,6 +911,9 @@ class Armazem:
 
     def _bloqueado(self, chave):
         """Minutos que faltam pra liberar o login (0 = liberado)."""
+        if not TRAVA_LOGIN:
+            self.erros_login.pop(chave, None)
+            return 0
         agora = time.time()
         if len(self.erros_login) > 10000:      # logins inventados nao enchem a memoria
             for k in [k for k, v in self.erros_login.items()
