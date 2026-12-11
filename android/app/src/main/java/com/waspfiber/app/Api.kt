@@ -224,12 +224,50 @@ object Api {
         val l = pedir("GET", "/api/mapas").getJSONArray("mapas")
         return (0 until l.length()).map { i -> l.getJSONObject(i).let {
             MapaRemoto(it.getString("id"), it.optString("titulo"), it.optString("descricao"),
-                       it.optLong("bytes"), it.optString("versao")) } }
+                       it.optLong("bytes"), it.optString("versao"),
+                       normalizarSha256(it.opt("sha256") as? String)) } }
     }
 
     /** baixa /api/mapas/<id> pra `parte`, continuando de onde parou (Range) */
     /** M0.41: o servidor antigo nao entende "bytes=N-M": volta pra uma conexao so */
     private class SemFaixas : Exception()
+
+    /** o arquivo do mapa foi trocado no servidor no meio do download (ETag mudou) */
+    class MapaMudou : Exception()
+
+    const val MSG_MAPA_MUDOU = "O mapa mudou no servidor durante o download. Tente de novo."
+    const val MSG_MAPA_CORROMPIDO = "O mapa baixado veio corrompido. Baixe de novo."
+
+    /**
+     * ETag do arquivo que esta sendo baixado: a primeira resposta define, as
+     * outras (todas as faixas) tem que ser do mesmo arquivo. `aoDefinir` grava
+     * a ETag junto da parte (pra continuar depois so se for o mesmo arquivo).
+     */
+    class EtagMapa(inicial: String = "", private val aoDefinir: (String) -> Unit = {}) {
+        @Volatile var valor: String = inicial
+            private set
+
+        @Synchronized
+        fun conferir(status: Int, pediuParcial: Boolean, etagResposta: String,
+                     totalEsperado: Long, totalResposta: Long): RespostaMapa {
+            val r = avaliarRespostaMapa(status, pediuParcial, valor, etagResposta, totalEsperado, totalResposta)
+            if (r == RespostaMapa.OK && valor.isEmpty() && etagResposta.isNotEmpty()) {
+                valor = etagResposta
+                aoDefinir(etagResposta)
+            }
+            return r
+        }
+    }
+
+    /** total do arquivo em "Content-Range: bytes a-b/TOTAL" (-1 se nao veio) */
+    fun totalDoContentRange(cab: String?): Long =
+        cab?.substringAfterLast('/', "")?.trim()?.toLongOrNull() ?: -1L
+
+    /** ETag forte da resposta ("" se nao veio ou se e fraca) */
+    fun etagForte(cab: String?): String {
+        val e = cab?.trim().orEmpty()
+        return if (e.startsWith("W/")) "" else e
+    }
 
     const val CONEXOES_MAPA = 4
 
@@ -270,18 +308,19 @@ object Api {
      * no lugar certo do arquivo (o Funnel limita cada conexao; 4 juntas ~3x mais
      * rapido). Retoma de onde parou ("parte.faixas" guarda onde cada uma esta).
      */
-    suspend fun baixarMapa(id: String, parte: File, total: Long, progresso: (Long, Long) -> Unit) {
-        if (total <= 0L) { baixarMapaUmaConexao(id, parte, progresso); return }
+    suspend fun baixarMapa(id: String, parte: File, total: Long, etag: EtagMapa = EtagMapa(),
+                           progresso: (Long, Long) -> Unit) {
+        if (total <= 0L) { baixarMapaUmaConexao(id, parte, etag, progresso); return }
         val marcas = File(parte.path + ".faixas")
         try {
-            withContext(Dispatchers.IO) { baixarEmFaixas(id, parte, marcas, total, progresso) }
+            withContext(Dispatchers.IO) { baixarEmFaixas(id, parte, marcas, total, etag, progresso) }
         } catch (e: SemFaixas) {
             marcas.delete(); parte.delete()
-            baixarMapaUmaConexao(id, parte, progresso)
+            baixarMapaUmaConexao(id, parte, etag, progresso)
         }
     }
 
-    private suspend fun baixarEmFaixas(id: String, parte: File, marcas: File, total: Long,
+    private suspend fun baixarEmFaixas(id: String, parte: File, marcas: File, total: Long, etag: EtagMapa,
                                        progresso: (Long, Long) -> Unit) {
         var fs: MutableList<LongArray>? = lerFaixas(marcas, total)
         if (fs == null || !parte.exists()) {
@@ -318,14 +357,14 @@ object Api {
         kotlinx.coroutines.coroutineScope {
             for (f in faixas) {
                 if (f[2] >= f[1]) continue
-                launch(Dispatchers.IO) { baixarFaixa(id, parte, f, total, trava) { avisar(false) } }
+                launch(Dispatchers.IO) { baixarFaixa(id, parte, f, total, etag, trava) { avisar(false) } }
             }
         }
         avisar(true)
         marcas.delete()
     }
 
-    private suspend fun baixarFaixa(id: String, parte: File, f: LongArray, total: Long, trava: Any,
+    private suspend fun baixarFaixa(id: String, parte: File, f: LongArray, total: Long, etag: EtagMapa, trava: Any,
                                     andou: () -> Unit) = withContext(Dispatchers.IO) {
         val c = try { URL(servidor + "/api/mapas/" + q(id)).openConnection() as HttpURLConnection }
                 catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true) }
@@ -333,12 +372,20 @@ object Api {
             c.connectTimeout = 20000; c.readTimeout = 60000
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
             c.setRequestProperty("Range", "bytes=${f[2]}-${f[1] - 1}")
+            // so aceita a faixa se o arquivo ainda for o mesmo (senao o servidor manda o arquivo todo, 200)
+            etag.valor.takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("If-Range", it) }
             val st = c.responseCode
-            if (st == 200 && (f[2] > 0L || f[1] < total)) throw SemFaixas()
             if (st != 200 && st != 206) {
                 val txt = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
                 val j = try { JSONObject(txt) } catch (e: Exception) { JSONObject() }
                 throw ErroServidor(j.optString("erro").ifBlank { "O servidor respondeu $st." }, st)
+            }
+            val pediuParcial = f[2] > 0L || f[1] < total
+            val totalResp = if (st == 206) totalDoContentRange(c.getHeaderField("Content-Range")) else c.contentLengthLong
+            when (etag.conferir(st, pediuParcial, etagForte(c.getHeaderField("ETag")), total, totalResp)) {
+                RespostaMapa.MUDOU -> throw MapaMudou()
+                RespostaMapa.SEM_FAIXAS -> throw SemFaixas()
+                RespostaMapa.OK -> {}
             }
             java.io.RandomAccessFile(parte, "rw").use { sai ->
                 sai.seek(f[2])
@@ -360,18 +407,23 @@ object Api {
             if (f[2] < f[1]) throw ErroServidor("Download incompleto.", semConexao = true)
         } catch (e: ErroServidor) { throw e
         } catch (e: SemFaixas) { throw e
+        } catch (e: MapaMudou) { throw e
         } catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true)
         } finally { c.disconnect() }
     }
 
-    suspend fun baixarMapaUmaConexao(id: String, parte: File, progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun baixarMapaUmaConexao(id: String, parte: File, etag: EtagMapa = EtagMapa(),
+                                     progresso: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         val inicio = if (parte.exists()) parte.length() else 0L
         val c = try { URL(servidor + "/api/mapas/" + q(id)).openConnection() as HttpURLConnection }
                 catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true) }
         try {
             c.connectTimeout = 20000; c.readTimeout = 60000
             token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
-            if (inicio > 0) c.setRequestProperty("Range", "bytes=$inicio-")
+            if (inicio > 0) {
+                c.setRequestProperty("Range", "bytes=$inicio-")
+                etag.valor.takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("If-Range", it) }
+            }
             val st = c.responseCode
             if (st == 416) return@withContext           // ja estava completo
             if (st != 200 && st != 206) {
@@ -379,6 +431,10 @@ object Api {
                 val j = try { JSONObject(txt) } catch (e: Exception) { JSONObject() }
                 throw ErroServidor(j.optString("erro").ifBlank { "O servidor respondeu $st." }, st)
             }
+            // sem ETag guardada, um 200 aqui e o servidor antigo: grava do comeco (como antes);
+            // com ETag guardada, 200 = o If-Range falhou (o arquivo mudou)
+            if (etag.conferir(st, inicio > 0 && etag.valor.isNotEmpty(), etagForte(c.getHeaderField("ETag")),
+                              -1L, -1L) != RespostaMapa.OK) throw MapaMudou()
             val continuar = st == 206
             val total = (if (continuar) inicio else 0L) + c.contentLengthLong.coerceAtLeast(0)
             var feito = if (continuar) inicio else 0L
@@ -398,8 +454,54 @@ object Api {
             progresso(feito, total)
             if (total > 0 && feito < total) throw ErroServidor("Download incompleto.", semConexao = true)
         } catch (e: ErroServidor) { throw e
+        } catch (e: MapaMudou) { throw e
         } catch (e: IOException) { throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true)
         } finally { c.disconnect() }
+    }
+
+    /**
+     * Baixa o mapa `m` com seguranca: continua a parte so se ela for do mesmo
+     * arquivo (mesma versao e ETag guardada em `marca`), manda If-Range em toda
+     * faixa e, se o arquivo mudar no servidor no meio, joga a parte fora e
+     * comeca do zero UMA vez (com a lista do servidor de novo: tamanho/sha256
+     * novos). No fim confere o SHA-256 (se o servidor mandou). Devolve o mapa
+     * que de fato foi baixado (a versao pode ter mudado no recomeco).
+     */
+    suspend fun baixarMapaConferido(
+        m: MapaRemoto, parte: File, marca: File,
+        relistar: suspend () -> MapaRemoto? = { mapas().firstOrNull { it.id == m.id } },
+        progresso: (Long, Long) -> Unit,
+    ): MapaRemoto = withContext(Dispatchers.IO) {
+        val faixas = File(parte.path + ".faixas")
+        fun jogarFora() { parte.delete(); faixas.delete(); marca.delete() }
+        var atual = m
+        var recomecou = false
+        while (true) {
+            val guardada = try { if (marca.exists()) lerMarcaMapa(marca.readText()) else null } catch (e: IOException) { null }
+            val continuar = podeContinuarMapa(guardada, atual.versao)
+            // parte de outra versao, de marca antiga (sem ETag) ou sem marca: nao da pra confiar
+            if (!continuar) { parte.delete(); faixas.delete() }
+            val versao = atual.versao
+            val etag = EtagMapa(if (continuar) guardada!!.etag else "") { e ->
+                marca.writeText(textoMarcaMapa(MarcaMapa(versao, e)))
+            }
+            marca.writeText(textoMarcaMapa(MarcaMapa(versao, etag.valor)))
+            try {
+                baixarMapa(atual.id, parte, atual.bytes, etag, progresso)
+                break
+            } catch (e: MapaMudou) {
+                jogarFora()
+                if (recomecou) throw ErroServidor(MSG_MAPA_MUDOU)
+                recomecou = true
+                atual = relistar() ?: throw ErroServidor(MSG_MAPA_MUDOU)
+                progresso(0L, atual.bytes)
+            }
+        }
+        if (atual.sha256.isNotBlank()) {
+            val ok = parte.inputStream().use { ent -> confereSha256(ent, atual.sha256) { ensureActive() } }
+            if (!ok) { jogarFora(); throw ErroServidor(MSG_MAPA_CORROMPIDO) }
+        }
+        atual
     }
 
     suspend fun salvar(cidadeId: String, diagramaId: String, conteudo: JSONObject,
@@ -480,4 +582,68 @@ object Local {
         conteudo.put("local", local)
         return conteudo
     }
+}
+
+// ---------------- download seguro do mapa (sem Android, testavel) ----------------
+
+/** o que fazer com a resposta de uma faixa do mapa */
+enum class RespostaMapa { OK, MUDOU, SEM_FAIXAS }
+
+/**
+ * Decide se a resposta de /api/mapas/<id> serve:
+ * - ETag diferente da guardada, ou tamanho total diferente do esperado: o arquivo mudou (MUDOU);
+ * - 200 quando pedimos so um pedaco: com ETag guardada o servidor ignorou o Range
+ *   por causa do If-Range (MUDOU); sem ETag e o servidor antigo que nao entende faixas (SEM_FAIXAS).
+ * total*: -1 = nao se sabe (nao confere).
+ */
+fun avaliarRespostaMapa(status: Int, pediuParcial: Boolean, etagGuardada: String, etagResposta: String,
+                        totalEsperado: Long = -1L, totalResposta: Long = -1L): RespostaMapa {
+    if (etagGuardada.isNotEmpty() && etagResposta != etagGuardada) return RespostaMapa.MUDOU
+    if (status == 200 && pediuParcial) {
+        return if (etagGuardada.isNotEmpty()) RespostaMapa.MUDOU else RespostaMapa.SEM_FAIXAS
+    }
+    if (totalEsperado > 0L && totalResposta >= 0L && totalResposta != totalEsperado) return RespostaMapa.MUDOU
+    return RespostaMapa.OK
+}
+
+/** o que fica em "<id>.map.parte.versao": a versao do mapa e a ETag do arquivo baixado */
+data class MarcaMapa(val versao: String, val etag: String)
+
+/** formato novo: "versao\netag\n". A marca antiga (so a versao, sem ETag) volta null. */
+fun lerMarcaMapa(texto: String): MarcaMapa? {
+    val linhas = texto.split('\n').map { it.trimEnd('\r') }
+    if (linhas.size < 2) return null
+    return MarcaMapa(linhas[0], linhas[1].trim())
+}
+
+fun textoMarcaMapa(m: MarcaMapa) = m.versao + "\n" + m.etag + "\n"
+
+/** a parte que esta no celular pode continuar? (mesma versao e com a ETag do arquivo) */
+fun podeContinuarMapa(marca: MarcaMapa?, versao: String) =
+    marca != null && marca.versao == versao && marca.etag.isNotEmpty()
+
+/** sha256 da lista do servidor: so vale 64 hex; ausente/null/vazio (ainda calculando) vira "" */
+fun normalizarSha256(v: String?): String {
+    val s = v?.trim()?.lowercase().orEmpty()
+    return if (s.matches(Regex("[0-9a-f]{64}"))) s else ""
+}
+
+/** SHA-256 (hex minusculo) lendo aos poucos; `aCada` roda a cada bloco (pra cancelar) */
+fun sha256Hex(ent: java.io.InputStream, aCada: () -> Unit = {}): String {
+    val md = java.security.MessageDigest.getInstance("SHA-256")
+    val buf = ByteArray(1 shl 16)
+    while (true) {
+        aCada()
+        val n = ent.read(buf)
+        if (n < 0) break
+        md.update(buf, 0, n)
+    }
+    return md.digest().joinToString("") { "%02x".format(it) }
+}
+
+/** confere o arquivo com o sha256 da lista; sem sha256 (servidor ainda calculando) passa */
+fun confereSha256(ent: java.io.InputStream, esperado: String, aCada: () -> Unit = {}): Boolean {
+    val e = esperado.trim().lowercase()
+    if (e.isEmpty()) return true
+    return sha256Hex(ent, aCada) == e
 }

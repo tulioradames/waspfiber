@@ -111,7 +111,7 @@ systemctl --user restart waspfiber
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versão atual: **B1.2** (PC) / **B1.3** (servidor) / **M1.2** (Android).
+Versão atual: **B1.4** (PC e servidor) / **M1.3** (Android).
 
 ---
 

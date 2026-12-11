@@ -816,7 +816,7 @@ def _medir_trava():
 
 _med = threading.Thread(target=_medir_trava)
 _med.start()
-_ths = [threading.Thread(target=lambda: arm.criar_conta("X", "chefe@rodada2.com", "senha-qualquer-1"))
+_ths = [threading.Thread(target=lambda: arm.criar_conta("Xis Teste", "chefe@rodada2.com", "senha-qualquer-1"))
         for _ in range(8)]
 for _t in _ths:
     _t.start()
@@ -1164,6 +1164,93 @@ r3 = nuvem.Conexao.criar_conta("Sem Email", "semmail@correio.com", "senha-qualqu
 checar("confirmar_email" not in r3 and r3["empresa_nome"] == "Correio SA"
        and "semmail@correio.com" in [p["email"] for p in chefe.pedidos()],
        "sem configuracao de e-mail, o pedido vai direto para o gestor", r3)
+srv.shutdown()
+
+print("== B1.4: trava por empresa e sha256 dos mapas ==")
+import hashlib as _hl
+dados = tempfile.mkdtemp(prefix="waspfiber_dados_b14_")
+_mapas = tempfile.mkdtemp(prefix="waspfiber_mapas_b14_")
+with open(os.path.join(_mapas, "regiao.map"), "wb") as _f:
+    _f.write(os.urandom(3 * 1024 * 1024))
+srv = ws.criar_servidor(dados, "127.0.0.1", 0, pasta_mapas=_mapas)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = "http://127.0.0.1:%d" % srv.server_address[1]
+arm = srv.RequestHandlerClass.armazem
+for _e in ("empa", "empb"):
+    arm.criar_empresa(_e, _e.upper())
+    arm.definir_usuario(_e, "chefe", "Chefe", "senha-do-chefe", "admin")
+_ca = nuvem.Conexao.entrar(url, "empa", "chefe", "senha-do-chefe")
+_cb = nuvem.Conexao.entrar(url, "empb", "chefe", "senha-do-chefe")
+_cida = _ca.criar_cidade("Alfa", "PB")["id"]
+_cidb = _cb.criar_cidade("Beta", "PB")["id"]
+_da = _ca.criar_diagrama(_cida, "a", {"equipamentos": [], "local": {}})
+_db = _cb.criar_diagrama(_cidb, "b", {"equipamentos": [], "local": {}})
+
+
+def _segurar(trava, segundos, pronto):
+    with trava:
+        pronto.set()
+        time.sleep(segundos)
+
+
+def _salvar(con, cid, d):
+    t = time.time()
+    con.salvar(cid, d["id"], {"equipamentos": [], "local": {}}, None, forcar=True)
+    return time.time() - t
+
+
+_pronto = threading.Event()
+_th = threading.Thread(target=_segurar, args=(arm.trava_empresa("empa"), 2.0, _pronto))
+_th.start()
+_pronto.wait()
+_tb = _salvar(_cb, _cidb, _db)
+_ta = _salvar(_ca, _cida, _da)
+_th.join()
+checar(_tb < 1.0, "empresa B salva enquanto a empresa A esta ocupada", round(_tb, 2))
+checar(_ta > 1.0, "a propria empresa A espera a vez (os dados dela continuam protegidos)", round(_ta, 2))
+
+_pronto = threading.Event()
+_th = threading.Thread(target=_segurar, args=(arm.trava, 2.0, _pronto))
+_th.start()
+_pronto.wait()
+_tb = _salvar(_cb, _cidb, _db)
+_th.join()
+checar(_tb < 1.0, "salvar diagrama nao espera a trava dos logins", round(_tb, 2))
+
+checar(arm.trava_empresa("empa") is arm.trava_empresa("empa")
+       and arm.trava_empresa("empa") is not arm.trava_empresa("empb"), "uma trava por empresa")
+
+# concorrencia dentro da mesma empresa continua segura
+_res = []
+_ths = [threading.Thread(target=lambda: _res.append(erro_de(lambda: _cb.excluir_cidade(_cidb)))) for _ in range(6)]
+[t.start() for t in _ths]
+[t.join() for t in _ths]
+checar(sum(1 for r in _res if r is None) == 1, "6 exclusoes ao mesmo tempo: so uma vale", _res)
+
+# sha256 dos mapas
+_esperado = _hl.sha256(open(os.path.join(_mapas, "regiao.map"), "rb").read()).hexdigest()
+_sha = ""
+for _ in range(50):
+    _l = _ca.pedir("GET", "/api/mapas")["mapas"]
+    _sha = (_l[0].get("sha256") or "") if _l else ""
+    if _sha:
+        break
+    time.sleep(0.1)
+checar(_sha == _esperado, "a lista de mapas traz o sha256 do arquivo", _sha[:12])
+checar(os.path.isfile(os.path.join(_mapas, "regiao.map.sha256")), "o sha256 fica guardado ao lado do mapa")
+arm2 = ws.Armazem(tempfile.mkdtemp(), _mapas)
+checar(arm2.listar_mapas()[0].get("sha256") == _esperado, "servidor reiniciado le o sha256 guardado")
+time.sleep(0.05)
+with open(os.path.join(_mapas, "regiao.map"), "ab") as _f:
+    _f.write(b"novo")
+_novo = _hl.sha256(open(os.path.join(_mapas, "regiao.map"), "rb").read()).hexdigest()
+_sha = "x"
+for _ in range(50):
+    _sha = arm.listar_mapas()[0].get("sha256") or ""
+    if _sha == _novo:
+        break
+    time.sleep(0.1)
+checar(_sha == _novo, "mapa trocado: o sha256 e recalculado", _sha[:12])
 srv.shutdown()
 srv4.shutdown()
 
