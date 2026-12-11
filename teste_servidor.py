@@ -222,6 +222,8 @@ checar(os.path.isdir(lix_c) and any(n.startswith(cid2["id"]) for n in os.listdir
        "cidade vai pra lixeira (com os diagramas dela)")
 
 print("== bloqueio e backup (B0.40) ==")
+checar(ws.TRAVA_LOGIN is False, "B1.5: a trava de 15 min vem desligada")
+ws.TRAVA_LOGIN = True        # o bloqueio continua no codigo (TRAVA_LOGIN = True): testa ele
 ws.BLOQUEIO_S = 2
 for _ in range(5):
     erro_de(lambda: nuvem.Conexao.entrar(url, "outro-provedor", "ana", "errada"))
@@ -300,6 +302,19 @@ except ws.ErroApi as _e:
     _st = _e.status
 checar(_outra and _st == 429, "dispositivo tambem trava com 5 erros (e vale so pra sua conta)", _st)
 time.sleep(2.1)
+
+print("== B1.5: sem a trava, senha errada nao bloqueia ==")
+ws.TRAVA_LOGIN = False
+_sts = []
+for _ in range(ws.MAX_ERROS_LOGIN * 2):
+    try:
+        arm.entrar("outro-provedor", "ana", "chute-sem-trava")
+        _sts.append(200)
+    except ws.ErroApi as _e:
+        _sts.append(_e.status)
+checar(set(_sts) == {401}, "10 senhas erradas seguidas: todas so 'senha incorreta' (nenhum 429)", _sts)
+checar(arm.entrar("outro-provedor", "ana", "outra-senha-456")["token"],
+       "depois de errar 10x, a senha certa entra na hora")
 
 print("== tempo de resposta nao revela quem tem conta ==")
 
@@ -862,6 +877,7 @@ ws.hashlib.pbkdf2_hmac = _pb
 checar(not _contagem, "dominio inexistente: so espera, nao gasta CPU com PBKDF2")
 
 # --- login do dono nao devolve as tentativas do estranho ---
+ws.TRAVA_LOGIN = True        # B1.5: so com a trava ligada (vem desligada)
 _okr = arm.entrar("rodada2", "chefe@rodada2.com", "senha-chefe-r2")
 for _ in range(ws.MAX_ERROS_LOGIN):
     try:
@@ -876,6 +892,7 @@ except ws.ErroApi as _e:
     _st = _e.status
 checar(_st == 429, "o dono entrar pelo aparelho dele nao destrava o estranho", _st)
 arm.erros_login.clear()
+ws.TRAVA_LOGIN = False
 
 # --- senha nova derruba sessoes e dispositivos ---
 _ses = arm.entrar("rodada2", "chefe@rodada2.com", "senha-chefe-r2", _okr["dispositivo"])
