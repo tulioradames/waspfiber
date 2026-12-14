@@ -104,11 +104,14 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
         escopo.launch {
             try {
                 if (criar) {
-                    val nomeEmpresa = Api.criarConta(nome.trim(), email!!, senha)
+                    val r = Api.criarConta(nome.trim(), email!!, senha)
+                    val nomeEmpresa: String = r.optString("empresa_nome")
                     criar = false
                     senha = ""; senha2 = ""
                     mensagemOk = true
-                    mensagem = "Pedido enviado para a $nomeEmpresa. Assim que o administrador " +
+                    mensagem = if (r.optString("status") == "ativo")      // M1.4: ja liberada
+                        r.optString("mensagem").ifEmpty { "Conta criada. Já pode entrar com o seu e-mail e a senha." }
+                    else "Pedido enviado para a $nomeEmpresa. Assim que o administrador " +
                         "aprovar, entre com o seu e-mail e a senha."
                 } else {
                     val s = Api.entrar(email!!, senha)

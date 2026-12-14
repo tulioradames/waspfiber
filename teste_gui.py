@@ -43,6 +43,7 @@ fttx.perguntar_texto = lambda *a, **k: "TESTE"
 import threading
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "servidor"))
 import waspfiber_servidor as ws
+ws.LIBERAR_NA_HORA = False     # B1.7: os testes antigos usam o fluxo de aprovacao (continua no codigo)
 _dados_srv = tempfile.mkdtemp(prefix="waspfiber_dados_")
 srv = ws.criar_servidor(_dados_srv, "127.0.0.1", 0)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1311,6 +1312,20 @@ form.campos["senha"].insert(0, "senha-bruno-1")
 form.enviar()
 checar(app.conexao is None and "aguarda a aprovacao" in form.msg.cget("text"),
        "conta pendente nao entra ate aprovar", form.msg.cget("text"))
+ws.LIBERAR_NA_HORA = True      # B1.7: conta com o e-mail da empresa ja entra
+form.trocar_modo()
+for k, v in (("nome", "Carla"), ("email", "carla"), ("senha", "senha-carla-1"),
+             ("senha2", "senha-carla-1")):
+    form.campos[k].delete(0, "end")
+    form.campos[k].insert(0, v)
+form.enviar()
+app.update()
+checar(form.modo == "entrar" and "Já pode entrar" in form.msg.cget("text")
+       and "administrador" not in form.msg.cget("text"),
+       "B1.7: Criar conta avisa que ja pode entrar (sem esperar aprovacao)", form.msg.cget("text"))
+checar(nuvem.Conexao.entrar_email("carla@junior.com.br", "senha-carla-1").info.get("papel") == "tecnico",
+       "B1.7: a conta nova entra na hora como tecnico")
+ws.LIBERAR_NA_HORA = False
 _tmp_c = nuvem.Conexao.entrar_email("ana@junior.com.br", "senha-teste-456")
 checar(_tmp_c.info.get("papel") == "usuario", "(a Ana e usuaria comum)")
 _salva = app.conexao

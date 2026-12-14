@@ -10,6 +10,8 @@ import time
 os.environ["APPDATA"] = tempfile.mkdtemp(prefix="waspfiber_appdata_")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "servidor"))
 import waspfiber_servidor as ws
+_LIBERAR_PADRAO = ws.LIBERAR_NA_HORA
+ws.LIBERAR_NA_HORA = False     # B1.7: o fluxo de aprovacao continua no codigo: os testes antigos usam ele
 import waspfiber_nuvem as nuvem
 from waspfiber import Rede, TIPO_DIO, TIPO_CABO
 
@@ -1290,6 +1292,40 @@ for _ in range(50):
 checar(_sha == _novo, "mapa trocado: o sha256 e recalculado", _sha[:12])
 srv.shutdown()
 srv4.shutdown()
+
+print("== B1.7: conta com o e-mail da empresa ja entra ==")
+checar(_LIBERAR_PADRAO is True, "B1.7: liberar na hora vem ligado")
+ws.LIBERAR_NA_HORA = True
+dados = tempfile.mkdtemp(prefix="waspfiber_dados_b17_")
+srv = ws.criar_servidor(dados, "127.0.0.1", 0)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = "http://127.0.0.1:%d" % srv.server_address[1]
+arm = srv.RequestHandlerClass.armazem
+arm.criar_empresa("direta", "Direta Net")
+arm.definir_dominio("direta", "direta.net")
+arm.definir_usuario("direta", "chefe@direta.net", "Chefe", "senha-do-chefe", "admin")
+arm.definir_usuario("direta", "velho@direta.net", "Velho", "senha-do-velho", "tecnico")
+r7 = nuvem.Conexao.criar_conta("Nova Tec", "nova@direta.net", "senha-da-nova", url)
+checar(r7.get("status") == "ativo" and "Já pode entrar" in r7.get("mensagem", "")
+       and r7.get("empresa") == "Direta Net", "Criar conta responde: conta ja liberada", r7)
+checar("pode entrar agora" in r7.get("empresa_nome", ""),
+       "programas antigos tambem mostram que ja pode entrar (no nome da empresa)", r7.get("empresa_nome"))
+_c7 = nuvem.Conexao.entrar_email("nova@direta.net", "senha-da-nova", url)
+checar(_c7 is not None and _c7.info.get("papel") == "tecnico",
+       "entra na hora, como tecnico, sem o gestor aprovar", _c7 and _c7.info)
+_chefe7 = nuvem.Conexao.entrar_email("chefe@direta.net", "senha-do-chefe", url)
+checar(_chefe7.pedidos() == [], "nao sobra pedido para o gestor")
+_e7 = erro_de(lambda: nuvem.Conexao.entrar_email("nova@direta.net", "senha-errada-7", url))
+checar(_e7 and "aprovacao" not in str(_e7), "senha errada nao fala mais em aguardar aprovacao", _e7 and str(_e7))
+r7b = nuvem.Conexao.criar_conta("Intruso", "velho@direta.net", "senha-do-intruso", url)
+checar(r7b.get("status") == "ativo" and r7b.get("mensagem") == r7.get("mensagem").replace("Direta Net", "Direta Net"),
+       "e-mail que ja tem conta: mesma resposta (nao revela quem tem conta)", r7b)
+checar(nuvem.Conexao.entrar_email("velho@direta.net", "senha-do-velho", url) is not None
+       and erro_de(lambda: nuvem.Conexao.entrar_email("velho@direta.net", "senha-do-intruso", url)),
+       "a conta que ja existia continua com a senha dela")
+checar(erro_de(lambda: nuvem.Conexao.criar_conta("Fora", "fora@outro.com", "senha-de-fora", url)),
+       "e-mail de fora do dominio continua recusado")
+srv.shutdown()
 
 print()
 if FALHAS:
