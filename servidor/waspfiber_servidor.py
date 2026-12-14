@@ -80,7 +80,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.5"
+VERSAO_SERVIDOR = "B1.6"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -107,6 +107,9 @@ _VAGAS_HASH = threading.BoundedSemaphore(4)
 LIMITE_DESCARTE = 64 * 1024 * 1024   # corpo nao lido: descarta ate isso antes de fechar
 MAX_PROFUNDIDADE_JSON = 64
 # B1.3: confirmacao do e-mail no "Criar conta"
+# B1.6: DESLIGADA a pedido - o pedido vai direto para o gestor aprovar, sem
+# link no e-mail. EXIGIR_CONFIRMAR_EMAIL = True volta a exigir (com o SMTP).
+EXIGIR_CONFIRMAR_EMAIL = False
 CONFIRMAR_VALIDADE_S = 48 * 3600     # o link do e-mail vale 48 h
 ENVIOS_POR_EMAIL_HORA = 3            # o mesmo endereco nao recebe mais que isso
 ENVIOS_POR_HORA = 30                 # nem o servidor manda mais que isso no total
@@ -785,12 +788,13 @@ class Armazem:
         # PBKDF2 sempre e sempre fora da trava: e-mail novo ou que ja tem conta
         # levam o mesmo tempo e o servidor nao para enquanto isso
         sal_hash = hash_senha(senha)
-        confirmar = self.correio.config() is not None      # B1.3
+        confirmar = EXIGIR_CONFIRMAR_EMAIL and self.correio.config() is not None   # B1.3/B1.6
         aviso = None
         with self.trava:
             usuarios = self._usuarios(empresa_id)
             agora = time.time()
-            vencidos = [login for login, u in usuarios.items() if u.get("status") == "pendente"
+            vencidos = [login for login, u in usuarios.items() if EXIGIR_CONFIRMAR_EMAIL
+                        and u.get("status") == "pendente"
                         and u.get("confirmar_hash") and u.get("confirmar_ate", 0) < agora]
             if vencidos:                 # link nao confirmado em 48 h: o pedido some
                 for login in vencidos:
@@ -878,7 +882,8 @@ class Armazem:
         return sorted(({"email": login, "nome": u.get("nome", ""), "criado_em": u.get("criado_em", "")}
                        for login, u in self._usuarios(empresa_id).items()
                        # B1.3: pedido com o e-mail ainda nao confirmado nao aparece
-                       if u.get("status") == "pendente" and not u.get("confirmar_hash")),
+                       if u.get("status") == "pendente"
+                       and not (EXIGIR_CONFIRMAR_EMAIL and u.get("confirmar_hash"))),
                       key=lambda p: p["criado_em"])
 
     def decidir_pedido(self, empresa_id, email, aprovar, papel="tecnico"):
@@ -887,13 +892,16 @@ class Armazem:
         with self.trava:
             usuarios = self._usuarios(empresa_id)
             conta = usuarios.get(email)
-            if not conta or conta.get("status") != "pendente" or conta.get("confirmar_hash"):
+            if not conta or conta.get("status") != "pendente" \
+                    or (EXIGIR_CONFIRMAR_EMAIL and conta.get("confirmar_hash")):
                 raise ErroApi(404, "Pedido de acesso nao encontrado.")
             if aprovar:
                 if papel not in PAPEIS_LIBERAR:
                     raise ErroApi(400, "Libere como gestor ou como tecnico.")
                 conta["status"] = "ativo"
                 conta["papel"] = papel
+                conta.pop("confirmar_hash", None)     # B1.6: link antigo nao vale mais
+                conta.pop("confirmar_ate", None)
             else:
                 del usuarios[email]
             _gravar_json(caminho, usuarios)
@@ -2113,7 +2121,7 @@ def main(argv=None):
     armazem = Armazem(args.dados)
     if args.comando == "servir":
         srv = criar_servidor(args.dados, args.endereco, args.porta, config_email=args.email)
-        if srv.RequestHandlerClass.armazem.correio.config():
+        if EXIGIR_CONFIRMAR_EMAIL and srv.RequestHandlerClass.armazem.correio.config():
             print("Criar conta: confirma o e-mail (configuracao em %s)" % args.email, flush=True)
         threading.Thread(target=backup_periodico, daemon=True, args=(
             armazem.pasta, os.path.abspath(os.path.expanduser(args.backups)))).start()

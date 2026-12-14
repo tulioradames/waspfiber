@@ -1043,6 +1043,8 @@ checar(_rs.status == 206 and _rs2.status == 206 and _rs3.status == 200,
 srv.shutdown()
 
 print("== B1.3: confirmacao do e-mail no Criar conta ==")
+checar(ws.EXIGIR_CONFIRMAR_EMAIL is False, "B1.6: a confirmacao do e-mail vem desligada")
+ws.EXIGIR_CONFIRMAR_EMAIL = True     # o fluxo continua no codigo: testa ele ligado
 import re as _re
 import urllib.parse as _up
 dados = tempfile.mkdtemp(prefix="waspfiber_dados_email_")
@@ -1174,6 +1176,24 @@ checar(time.time() - _t < 2.5, "a resposta nao espera o e-mail sair", round(time
 arm.correio.enviar_agora = lambda cfg, msg: (_ for _ in ()).throw(OSError("smtp fora do ar"))
 checar(nuvem.Conexao.criar_conta("Falha", "falha@correio.com", "senha-qualquer", url).get("status")
        == "pendente", "SMTP fora do ar nao quebra o Criar conta")
+
+print("== B1.6: sem exigir a confirmacao do e-mail ==")
+ws.EXIGIR_CONFIRMAR_EMAIL = False
+arm.correio.enviar_agora = lambda cfg, msg: _caixa.append(msg)
+_antes = len(_caixa)
+r6 = nuvem.Conexao.criar_conta("Sem Link", "semlink@correio.com", "senha-sem-link", url)
+checar("confirmar_email" not in r6 and r6["empresa_nome"] == "Correio SA" and len(_caixa) == _antes,
+       "com o SMTP configurado, Criar conta nao manda link nenhum", r6)
+_pend6 = [p["email"] for p in chefe.pedidos()]
+checar("semlink@correio.com" in _pend6 and "lenta@correio.com" in _pend6,
+       "o pedido novo e o antigo sem confirmar aparecem para o gestor", _pend6)
+chefe.decidir_pedido("lenta@correio.com", True)
+_u6 = arm._usuarios("correio")["lenta@correio.com"]
+checar(_u6["status"] == "ativo" and "confirmar_hash" not in _u6,
+       "pedido antigo sem confirmar pode ser aprovado (o link dele deixa de valer)")
+chefe.decidir_pedido("semlink@correio.com", True)
+checar(nuvem.Conexao.entrar_email("semlink@correio.com", "senha-sem-link", url) is not None,
+       "aprovado, entra sem nunca ter confirmado o e-mail")
 
 # sem e-mail configurado continua como antes (pedido direto para o gestor)
 os.remove(_cfg_email)
