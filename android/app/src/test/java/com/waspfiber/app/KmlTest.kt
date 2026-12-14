@@ -71,6 +71,41 @@ class KmlTest {
         assertEquals("POP", Kml.adivinharTipo("POP-CGE-ALU-01 (Campina Grande/PB)"))
         assertEquals("RESERVA", Kml.adivinharTipo("Reserva técnica 30m"))
         assertEquals("CTO", Kml.adivinharTipo("ponto 1", "CTOs"))
-        assertEquals("", Kml.adivinharTipo("Poste 12"))
+        // M1.5: poste agora e um tipo (e nao rouba "CTO Poste 33")
+        assertEquals("POSTE", Kml.adivinharTipo("Poste 12"))
+        assertEquals("CTO", Kml.adivinharTipo("CTO Poste 33"))
+        assertEquals("", Kml.adivinharTipo("ponto 12"))
+    }
+
+    private fun item(id: String, titulo: String, tipo: String, lat: Double?, lon: Double?, poste: String = "") =
+        ItemDiagrama(id, titulo, tipo, "", lat, lon, 0, 0, "", 0.0, "", poste = poste)
+
+    @Test
+    fun posteResolvido() {
+        val r = Postes.resolver(listOf(item("p", "Poste 12", "POSTE", -7.0, -35.0),
+                                       item("c", "CTO 1", "CTO", -8.0, -36.0, poste = "p"),
+                                       item("f", "Falha", "FALHA", -8.0, -36.0, poste = "p"),
+                                       item("e", "CEO", "CEO", -9.0, -37.0, poste = "sumiu"))).associateBy { it.id }
+        assertEquals(-7.0, r["c"]!!.lat!!, 0.0)
+        assertEquals(listOf("c"), r["p"]!!.noPoste)
+        assertEquals("", r["f"]!!.poste)
+        assertEquals("", r["e"]!!.poste)
+        assertEquals(-9.0, r["e"]!!.lat!!, 0.0)
+    }
+
+    @Test
+    fun posteNoKmz() {
+        val itens = Postes.resolver(listOf(item("p", "Poste 12", "POSTE", -7.0, -35.0),
+                                           item("c", "CTO 1", "CTO", -7.0, -35.0, poste = "p")))
+        val lido = Kml.ler(Kml.kmz(Kml.montarKml("Cidade", itens, emptyList())))
+        val porNome = lido.pontos.associateBy { it.nome }
+        assertEquals("POSTE", porNome["Poste 12"]!!.tipo)
+        assertEquals("Poste 12", porNome["CTO 1"]!!.poste)
+        assertEquals("", porNome["CTO 1"]!!.desc)          // "No poste: ..." nao vira observacao
+        val postes = listOf(Kml.PosteConhecido("p1", "Poste 12", -7.0, -35.0),
+                            Kml.PosteConhecido("p2", "Poste 13", -7.001, -35.0))
+        assertEquals("p2", Kml.posteDoPonto(Kml.Ponto("x", -7.0, -35.0, "", "", "CTO", poste = "poste 13"), postes))
+        assertEquals("p1", Kml.posteDoPonto(Kml.Ponto("x", -7.00001, -35.00001, "", "", "CTO"), postes))
+        assertEquals("", Kml.posteDoPonto(Kml.Ponto("x", -7.0005, -35.0, "", "", "CTO"), postes))
     }
 }

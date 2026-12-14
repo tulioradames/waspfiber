@@ -902,7 +902,7 @@ checar([b.nome_icone for b in _l.botoes_acao] == ["image", "pencil", "trash-2"],
        "cada cartao tem fotos, lapis e lixeira (admin)")
 
 print("== Reserva Tecnica e Falha + observacao (B0.88) ==")
-checar([k for k, _ in fttx.mapa.TIPOS_LOCAL][3:] == ["RESERVA", "FALHA"]
+checar([k for k, _ in fttx.mapa.TIPOS_LOCAL][3:5] == ["RESERVA", "FALHA"]
        and fttx.mapa.ROTULO_TIPO_LOCAL["RESERVA"] == "Reserva Técnica",
        "tipos novos: Reserva Técnica e Falha")
 checar(fttx.nome_local_sugerido("RESERVA", ["Reserva 01"]) == "Reserva 02"
@@ -1057,6 +1057,116 @@ checar(_zip.is_zipfile(_saida) and _nomes_v.get("CTO-101") == "CTO" and _nomes_v
        (len(_volta["pontos"]), len(_volta["linhas"])))
 _sem_loc = len([i for i in tela.itens if not i["tem_coordenada"]])
 checar(len(_volta["pontos"]) == len(tela.itens) - _sem_loc, "sem localizacao fica de fora do KMZ")
+
+print("== poste com CEO, CTO e Reserva Tecnica (B1.8) ==")
+checar(fttx.mapa.ROTULO_TIPO_LOCAL.get("POSTE") == "Poste" and "POSTE" in fttx.TIPOS_SEM_DIAGRAMA
+       and fttx.nix_ui.icone("local-poste", "#ffffff", 32) is not None, "tipo Poste, sem diagrama, com icone")
+_cid8 = tela.cidade["id"]
+_p8 = app.conexao.criar_diagrama(_cid8, "Poste 01", {"versao": "B1.8", "equipamentos": [], "fusoes": [],
+                                                    "local": {"tipo": "POSTE", "nome": "Poste 01",
+                                                              "lat": -23.9701, "lon": -46.3401}})["id"]
+tela.listar_diagramas()
+
+
+class _NovaNoPoste:
+    def __init__(self, parent, cidade, existentes=(), postes=(), poste=""):
+        _visto8["postes"], _visto8["poste"] = list(postes), poste
+        self.resultado = ("RESERVA", "Reserva no poste", True, "", poste)
+
+
+_visto8 = {}
+_orig_nd8 = fttx.DialogNovoDiagrama
+fttx.DialogNovoDiagrama = _NovaNoPoste
+_r8 = app.novo_diagrama(tela.cidade, poste=_p8)
+fttx.DialogNovoDiagrama = _orig_nd8
+app.update()
+checar(_visto8.get("poste") == _p8 and (_p8, "Poste 01") in _visto8.get("postes", []),
+       "janela de novo item recebe os postes e o poste escolhido", _visto8)
+_i8 = tela._item(_r8)
+checar(_i8 and _i8["poste"] == _p8 and (_i8["lat"], _i8["lon"]) == (-23.9701, -46.3401),
+       "reserva criada presa no poste, na coordenada dele", _i8 and (_i8.get("poste"), _i8.get("lat")))
+_cto8 = next(i for i in tela.itens if i["titulo"] == "CTO-101")
+checar(tela.colocar_no_poste(_cto8, tela._item(_p8)), "coloca uma CTO que ja existia no poste")
+_cto8 = tela._item(_cto8["id"])
+checar(_cto8["poste"] == _p8 and _cto8["lat"] == -23.9701, "CTO passa para a coordenada do poste")
+_marc8 = {m["id"]: m for m in tela.mapa_cidade.marcadores}
+checar(_r8 not in _marc8 and _cto8["id"] not in _marc8 and _marc8[_p8]["qtd"] == 2,
+       "no mapa: so o pino do poste, com o numero 2", _marc8.get(_p8))
+_po8 = tela._item(_p8)
+checar(sorted(e["titulo"] for e in _po8["no_poste"]) == ["CTO-101", "Reserva no poste"],
+       "o poste sabe o que esta nele", _po8["no_poste"])
+checar([b.nome_icone for b in tela.linhas_diagrama[_p8].botoes_acao][:2] == ["box", "image"]
+       and "map-pin" in [b.nome_icone for b in tela.linhas_diagrama[_p8].botoes_acao],
+       "cartao do poste: equipamentos, fotos, marcar no mapa",
+       [b.nome_icone for b in tela.linhas_diagrama[_p8].botoes_acao])
+_ac8 = [b.nome_icone for b in tela.linhas_diagrama[_r8].botoes_acao]
+checar("x" in _ac8 and "map-pin" not in _ac8, "reserva presa: tirar do poste, sem marcar no mapa", _ac8)
+tela._escolher_diagrama(_cto8, no_mapa=True)
+checar(tela.mapa_cidade.escolhido == _p8, "escolher a CTO destaca o pino do poste", tela.mapa_cidade.escolhido)
+_vistos_dp = {}
+
+
+class _PosteRoteiro(fttx.DialogPoste):
+    def body(self, master):
+        r = super().body(master)
+        _vistos_dp["texto"] = [w.cget("text") for w in master.winfo_children() if isinstance(w, fttx.ttk.Label)]
+        self.after(200, lambda: self._fim(("abrir", _r8)))
+        return r
+
+
+_abertos8 = []
+_orig_dp, _orig_af8 = fttx.DialogPoste, tela.abrir_fotos
+fttx.DialogPoste = _PosteRoteiro
+tela.abrir_fotos = lambda item, anexar=False: _abertos8.append(item["id"])
+tela.abrir_item(_p8)
+fttx.DialogPoste, tela.abrir_fotos = _orig_dp, _orig_af8
+checar(any("(2)" in t for t in _vistos_dp.get("texto", [])) and _abertos8 == [_r8],
+       "duplo clique no poste abre a janela dele; dali abre a reserva", (_vistos_dp, _abertos8))
+_saida8 = os.path.join(_pasta_k, "postes.kmz")
+tela.exportar_kml(_saida8)
+_v8 = {p["nome"]: p for p in fttx.kml.ler(_saida8)["pontos"]}
+checar(_v8["Poste 01"]["tipo"] == "POSTE" and _v8["CTO-101"]["poste"] == "Poste 01"
+       and _v8["Reserva no poste"]["poste"] == "Poste 01" and _v8["CTO-101"]["desc"] == "Poste 33\nRua & Praia",
+       "KMZ leva o poste e o vinculo (e a observacao nao ganha lixo)", (_v8["CTO-101"]["poste"], _v8["CTO-101"]["desc"]))
+_KML8 = """<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+<Folder><name>Rede B</name>
+ <Placemark><name>Poste 77</name><Point><coordinates>-46.3501,-23.9801,0</coordinates></Point></Placemark>
+ <Placemark><name>CTO-77</name><Point><coordinates>-46.35011,-23.98011,0</coordinates></Point></Placemark>
+ <Placemark><name>CEO-78</name><ExtendedData><Data name="wasp_poste"><value>Poste 77</value></Data></ExtendedData>
+  <Point><coordinates>-46.36,-23.99,0</coordinates></Point></Placemark>
+ <Placemark><name>CTO-79</name><Point><coordinates>-46.37,-23.99,0</coordinates></Point></Placemark>
+</Folder></Document></kml>"""
+_arq8 = os.path.join(_pasta_k, "postes-b.kml")
+open(_arq8, "w", encoding="utf-8").write(_KML8)
+
+
+class _Importar8:
+    def __init__(self, parent, nome, dados, usados):
+        self.resultado = {"grupos": {"Rede B": "AUTO"}, "tracados": False, "pular": True}
+
+
+fttx.DialogImportarKml = _Importar8
+_ri8 = tela.importar_kml(_arq8)
+fttx.DialogImportarKml = _orig[0]
+app.update()
+_n8 = {i["titulo"]: i for i in tela.itens}
+checar(_ri8["criados"] == 4 and _n8["Poste 77"]["tipo"] == "POSTE"
+       and _n8["CTO-77"]["poste"] == _n8["Poste 77"]["id"] and _n8["CEO-78"]["poste"] == _n8["Poste 77"]["id"]
+       and _n8["CTO-79"]["poste"] == "", "importar: poste reconhecido; CTO no mesmo lugar e CEO com wasp_poste presos nele",
+       {k: _n8[k].get("poste") for k in ("CTO-77", "CEO-78", "CTO-79")})
+checar(_n8["CEO-78"]["lat"] == _n8["Poste 77"]["lat"], "CEO presa vai para a coordenada do poste")
+checar(tela.tirar_do_poste(tela._item(_r8)) and tela._item(_r8)["poste"] == ""
+       and tela._item(_r8)["tem_coordenada"], "tirar do poste: fica onde o poste estava")
+mb.askyesno = lambda *a, **k: True
+tela.excluir_diagrama(tela._item(_p8))
+app.update()
+_cto8 = tela._item(_cto8["id"])
+checar(tela._item(_p8) is None and _cto8["poste"] == "" and _cto8["lat"] == -23.9701,
+       "excluir o poste solta a CTO no lugar dele", _cto8 and _cto8.get("poste"))
+for _t8 in ("Poste 77", "CTO-77", "CEO-78", "CTO-79", "Reserva no poste"):
+    app.conexao.excluir_diagrama(_cid8, _n8[_t8]["id"] if _t8 in _n8 else _r8)
+tela.listar_diagramas()
+app.update()
 mb.askyesno = lambda *a, **k: True
 checar(tela.excluir_tracados(tela.tracados[:1]) and len(tela.tracados) == 1, "admin exclui tracados")
 

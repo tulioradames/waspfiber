@@ -1325,6 +1325,39 @@ checar(nuvem.Conexao.entrar_email("velho@direta.net", "senha-do-velho", url) is 
        "a conta que ja existia continua com a senha dela")
 checar(erro_de(lambda: nuvem.Conexao.criar_conta("Fora", "fora@outro.com", "senha-de-fora", url)),
        "e-mail de fora do dominio continua recusado")
+
+print("== B1.8: poste com CEO, CTO e Reserva Tecnica ==")
+c6 = _chefe7          # o servidor de antes ja foi desligado
+cid6 = c6.criar_cidade("Postes", "PB")
+
+
+def novo8(tipo, nome, lat=None, lon=None, poste=""):
+    return c6.criar_diagrama(cid6["id"], nome, {"versao": "B1.8", "equipamentos": [], "fusoes": [],
+                                                "local": {"tipo": tipo, "nome": nome, "lat": lat, "lon": lon,
+                                                          "poste": poste}})["id"]
+
+
+p8 = novo8("POSTE", "Poste 12", -7.2301, -35.8811)
+c8 = novo8("CTO", "CTO do poste", -7.0, -35.0, poste=p8)          # coordenada velha: vale a do poste
+r8 = novo8("RESERVA", "Reserva do poste", poste=p8)               # sem coordenada: ganha a do poste
+f8 = novo8("FALHA", "Falha no poste", -7.1, -35.1, poste=p8)      # falha nao vai em poste
+s8 = novo8("CEO", "CEO solta", -7.3, -35.3, poste="nao-existe")   # poste que nao existe
+l8 = {i["id"]: i for i in c6.diagramas(cid6["id"])}
+checar(l8[p8]["tipo"] == "POSTE" and sorted(e["titulo"] for e in l8[p8]["no_poste"]) == ["CTO do poste", "Reserva do poste"],
+       "o poste lista o que esta preso nele", l8[p8].get("no_poste"))
+checar((l8[c8]["lat"], l8[c8]["lon"]) == (-7.2301, -35.8811) and l8[c8]["poste"] == p8,
+       "CTO presa fica na coordenada do poste", (l8[c8].get("lat"), l8[c8].get("lon")))
+checar(l8[r8]["tem_coordenada"] and l8[r8]["lat"] == -7.2301, "reserva sem coordenada ganha a do poste")
+checar(l8[f8]["poste"] == "" and l8[f8]["lat"] == -7.1, "falha nao fica presa em poste")
+checar(l8[s8]["poste"] == "" and l8[s8]["lat"] == -7.3, "poste que nao existe: fica com a propria coordenada")
+checar([i["tipo"] for i in c6.diagramas(cid6["id"])][-1] == "POSTE", "postes no fim da lista")
+d8 = c6.abrir(cid6["id"], p8)
+d8["conteudo"]["local"].update(lat=-7.25, lon=-35.9)
+c6.salvar(cid6["id"], p8, d8["conteudo"], d8["versao"])
+l8 = {i["id"]: i for i in c6.diagramas(cid6["id"])}
+checar((l8[c8]["lat"], l8[c8]["lon"]) == (-7.25, -35.9), "mexeu o poste: a CTO vai junto")
+for d in (p8, c8, r8, f8, s8):
+    c6.excluir_diagrama(cid6["id"], d)
 srv.shutdown()
 
 print()

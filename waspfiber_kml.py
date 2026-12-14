@@ -3,26 +3,39 @@
 Sem dependencias: zipfile + ElementTree.
 
 ler(caminho) -> {"titulo", "pontos": [...], "linhas": [...], "poligonos": n}
-    ponto = {"nome", "lat", "lon", "desc", "pasta", "tipo"}  (tipo: o que o
-            arquivo diz - ExtendedData wasp_tipo - ou o adivinhado pelo nome)
+    ponto = {"nome", "lat", "lon", "desc", "pasta", "tipo", "poste"}  (tipo: o que
+            o arquivo diz - ExtendedData wasp_tipo - ou o adivinhado pelo nome;
+            poste: o nome do poste onde o item fica - wasp_poste, B1.8)
     linha = {"nome", "pontos": [[lat, lon], ...], "cor": "#rrggbb", "desc", "pasta"}
 
 escrever(caminho, titulo, itens, tracados)  (.kmz = zip com doc.kml; .kml = texto)
-    item = {"tipo", "nome", "lat", "lon", "obs", "endereco"}
+    item = {"tipo", "nome", "lat", "lon", "obs", "endereco", "poste"?, "no_poste"?}
+           (poste: nome do poste do item; no_poste: nomes do que esta no poste)
+
+poste_do_ponto(ponto, postes) -> id do poste onde o ponto fica (pelo nome de
+    wasp_poste ou, sem ele, um poste a ate RAIO_POSTE_M metros) ou ""
     tracado = {"nome", "pontos", "cor", "obs", "pasta"}
 """
 import html
 import io
+import math
 import re
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
 
 MAX_KML = 100 * 1024 * 1024          # doc.kml de dentro do KMZ (contra zip bomba)
-TIPOS = ("POP", "CEO", "CTO", "RESERVA", "FALHA")
-ROTULO = {"POP": "POP", "CEO": "CEO", "CTO": "CTO", "RESERVA": "Reserva Técnica", "FALHA": "Falha"}
+TIPOS = ("POP", "CEO", "CTO", "RESERVA", "FALHA", "POSTE")
+ROTULO = {"POP": "POP", "CEO": "CEO", "CTO": "CTO", "RESERVA": "Reserva Técnica", "FALHA": "Falha",
+          "POSTE": "Postes"}
 # cores dos pinos no Google Earth (iguais as do programa)
-COR_TIPO = {"POP": "#406695", "CEO": "#925a23", "CTO": "#236e62", "RESERVA": "#6a4c9c", "FALHA": "#b3362f"}
+COR_TIPO = {"POP": "#406695", "CEO": "#925a23", "CTO": "#236e62", "RESERVA": "#6a4c9c", "FALHA": "#b3362f",
+            "POSTE": "#5b6470"}
+# B1.8: o que fica preso num poste, e a distancia em que um ponto do KMZ sem
+# wasp_poste ainda conta como "no poste" (o geoGRID/Google Earth poe a caixa
+# em cima do poste, com a mesma coordenada ou quase)
+TIPOS_NO_POSTE = ("CEO", "CTO", "RESERVA")
+RAIO_POSTE_M = 3.0
 COR_TRACADO = "#e2702a"
 
 
@@ -42,6 +55,8 @@ _REGRAS = (
     ("POP", r"\bpops?\b|\bpop[-_ ]|\bcpd\b|\bolt\b"),
     ("CEO", r"\bceos?\b|\bceo[-_ 0-9]|\bemenda|\bcx\.? ?emenda"),
     ("CTO", r"\bctos?\b|\bcto[-_ 0-9]|\bnaps?\b|\bcaixa de atendimento|\bterminal"),
+    # B1.8: depois das caixas - "CTO Poste 33" e CTO
+    ("POSTE", r"\bpostes?\b|\bposte[-_ 0-9]|\bpst[-_ ]?[0-9]"),
 )
 
 
@@ -207,6 +222,10 @@ def ler(caminho):
             desc = "\n".join("%s: %s" % (k, v) for k, v in ext.items()
                              if v and not k.startswith("wasp_")).strip()
         tipo_wasp = (ext.get("wasp_tipo") or "").upper()
+        if tipo_wasp:
+            # B1.8: as linhas do poste que o proprio WaspFiber escreve nao viram observacao
+            desc = "\n".join(l for l in desc.split("\n")
+                             if not l.startswith(("No poste: ", "Equipamentos no poste: "))).strip()
         n_linha = 0
         for g_nome, g in geometrias(pm):
             if g_nome == "Point":
@@ -215,7 +234,8 @@ def ler(caminho):
                     res["pontos"].append({
                         "nome": nome, "lat": pts[0][0], "lon": pts[0][1], "desc": desc, "pasta": pasta,
                         "tipo": tipo_wasp if tipo_wasp in TIPOS else adivinhar_tipo(nome, pasta),
-                        "endereco": _texto(pm, "address") or ext.get("wasp_endereco", "")})
+                        "endereco": _texto(pm, "address") or ext.get("wasp_endereco", ""),
+                        "poste": (ext.get("wasp_poste") or "").strip()})
             elif g_nome in ("LineString", "LinearRing"):
                 pts = _coordenadas(_texto(g, "coordinates"))
                 if len(pts) >= 2:
@@ -259,6 +279,34 @@ def grupos(pontos):
     return saida
 
 
+def distancia_m(lat1, lon1, lat2, lon2):
+    """Distancia em metros (haversine; sobra pra poucos metros)."""
+    r = 6371000.0
+    f1, f2 = math.radians(lat1), math.radians(lat2)
+    df, dl = f2 - f1, math.radians(lon2 - lon1)
+    a = math.sin(df / 2) ** 2 + math.cos(f1) * math.cos(f2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(min(1.0, math.sqrt(a)))
+
+
+def poste_do_ponto(ponto, postes, raio_m=RAIO_POSTE_M):
+    """B1.8: o poste onde um CEO/CTO/Reserva do KMZ fica.
+    postes = [{"id", "nome", "lat", "lon"}]. Vale primeiro o nome que o
+    arquivo diz (wasp_poste); sem ele, o poste mais perto a ate raio_m metros."""
+    nome = _sem_acento(ponto.get("poste")).strip()
+    if nome:
+        for p in postes:
+            if _sem_acento(p.get("nome")).strip() == nome:
+                return p["id"]
+    melhor, menor = "", raio_m
+    for p in postes:
+        if p.get("lat") is None or p.get("lon") is None or ponto.get("lat") is None:
+            continue
+        d = distancia_m(ponto["lat"], ponto["lon"], p["lat"], p["lon"])
+        if d <= menor:
+            melhor, menor = p["id"], d
+    return melhor
+
+
 # ---------------------------------------------------------------- escrever
 def _esc(texto):
     return html.escape(str(texto or ""), quote=True)
@@ -286,16 +334,26 @@ def montar_kml(titulo, itens, tracados):
             continue
         linhas.append("<Folder><name>%s</name>" % _esc(ROTULO.get(tipo, "Outros")))
         for it in sorted(lista, key=lambda i: str(i.get("nome") or "").lower()):
-            desc = "\n".join(x for x in (it.get("endereco"), it.get("obs")) if x)
+            no_poste = [n for n in it.get("no_poste") or [] if n]
+            desc = "\n".join(x for x in (
+                it.get("endereco"),
+                "No poste: %s" % it["poste"] if it.get("poste") else "",
+                "Equipamentos no poste: %s" % ", ".join(no_poste) if no_poste else "",
+                it.get("obs")) if x)
+            dados = ""
+            if it.get("endereco"):
+                dados += '<Data name="wasp_endereco"><value>%s</value></Data>' % _esc(it.get("endereco"))
+            if it.get("poste"):
+                dados += '<Data name="wasp_poste"><value>%s</value></Data>' % _esc(it["poste"])
+            if no_poste:
+                dados += '<Data name="wasp_equipamentos"><value>%s</value></Data>' % _esc(" | ".join(no_poste))
             linhas.append(
                 "<Placemark><name>%s</name>%s%s<ExtendedData><Data name=\"wasp_tipo\"><value>%s</value></Data>"
                 "%s</ExtendedData><Point><coordinates>%.7f,%.7f,0</coordinates></Point></Placemark>" % (
                     _esc(it.get("nome")),
                     "<description>%s</description>" % _esc(desc) if desc else "",
                     '<styleUrl>#wasp-%s</styleUrl>' % tipo.lower() if tipo else "",
-                    _esc(tipo),
-                    '<Data name="wasp_endereco"><value>%s</value></Data>' % _esc(it.get("endereco"))
-                    if it.get("endereco") else "",
+                    _esc(tipo), dados,
                     float(it["lon"]), float(it["lat"])))
         linhas.append("</Folder>")
     if tracados:

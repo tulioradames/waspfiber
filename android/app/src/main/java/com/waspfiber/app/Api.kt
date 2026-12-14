@@ -46,8 +46,31 @@ data class ItemDiagrama(
     val imagens: List<InfoImagem> = emptyList(),
     /** M0.37: observacao do item (todos os tipos), quem escreveu e quando */
     val observacao: String = "", val observacaoPor: String = "", val observacaoEm: String = "",
+    /** M1.5: id do poste onde este CEO / CTO / Reserva fica ("" = solto) */
+    val poste: String = "",
+    /** M1.5: no poste, os ids do que esta preso nele (preenchido por Postes.resolver) */
+    val noPoste: List<String> = emptyList(),
 ) {
     val semDiagrama get() = tipo in Tipos.semDiagrama
+}
+
+/** M1.5: o mesmo que o servidor faz (e repetido aqui pra lista guardada sem
+ *  internet e servidor antigo): o que esta preso num poste fica na coordenada
+ *  dele e o poste sabe o que tem. Vinculo com algo que nao e poste e ignorado. */
+object Postes {
+    fun resolver(itens: List<ItemDiagrama>): List<ItemDiagrama> {
+        val postes = itens.filter { it.tipo == "POSTE" }.associateBy { it.id }
+        val presos = HashMap<String, MutableList<String>>()
+        val meio = itens.map { i ->
+            val p = postes[i.poste]
+            if (p == null || i.tipo !in Tipos.noPoste) i.copy(poste = "")
+            else {
+                presos.getOrPut(p.id) { mutableListOf() } += i.id
+                if (p.lat != null && p.lon != null) i.copy(lat = p.lat, lon = p.lon) else i
+            }
+        }
+        return meio.map { if (it.tipo == "POSTE") it.copy(noPoste = presos[it.id].orEmpty()) else it }
+    }
 }
 
 data class CaboLigado(val id: String, val nome: String, val fibras: Int, val enlace: JSONObject) {
@@ -206,7 +229,8 @@ object Api {
                 } ?: emptyList(),
                 d.optBoolean("_pendente", false),
                 InfoImagem.lista(d.optJSONArray("imagens")),
-                d.optString("observacao"), d.optString("observacao_por"), d.optString("observacao_em"))
+                d.optString("observacao"), d.optString("observacao_por"), d.optString("observacao_em"),
+                d.optString("poste"))
     }
 
     suspend fun abrir(cidadeId: String, diagramaId: String): Diagrama {
@@ -566,20 +590,24 @@ object Api {
 /** O "local" dentro do diagrama (o mesmo do programa de PC). */
 object Local {
     fun novoDiagrama(tipo: String, nome: String, cidade: String, endereco: String,
-                     lat: Double?, lon: Double?, obs: String = ""): JSONObject {
+                     lat: Double?, lon: Double?, obs: String = "", poste: String = ""): JSONObject {
         val local = JSONObject().put("tipo", tipo).put("nome", nome).put("cidade", cidade)
             .put("endereco", endereco).put("obs", obs)
+            .put("poste", if (tipo in Tipos.noPoste) poste else "")
             .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL)
         return JSONObject().put("versao", "M0.1").put("local", local)
             .put("equipamentos", JSONArray()).put("fusoes", JSONArray())
             .put("_contador", 0).put("_contador_fusao", 0).put("_contador_ordem", 0)
     }
 
+    /** poste: null = deixa o vinculo como esta (so some se o tipo nao vai em poste) */
     fun atualizar(conteudo: JSONObject, tipo: String, nome: String, endereco: String,
-                  lat: Double?, lon: Double?): JSONObject {
+                  lat: Double?, lon: Double?, poste: String? = null): JSONObject {
         val local = conteudo.optJSONObject("local") ?: JSONObject()
         local.put("tipo", tipo).put("nome", nome).put("endereco", endereco)
             .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL)
+        if (poste != null) local.put("poste", poste)
+        if (tipo !in Tipos.noPoste) local.put("poste", "")
         conteudo.put("local", local)
         return conteudo
     }

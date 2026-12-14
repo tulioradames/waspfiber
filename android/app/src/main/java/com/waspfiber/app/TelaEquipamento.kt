@@ -63,10 +63,15 @@ import org.osmdroid.util.GeoPoint
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVoltar: () -> Unit,
-                    aoFusoes: (ItemDiagrama) -> Unit, tratar: (ErroServidor) -> String) {
+                    aoFusoes: (ItemDiagrama) -> Unit, tratar: (ErroServidor) -> String,
+                    posteInicial: String = "") {
     val ctx = LocalContext.current
     val escopo = rememberCoroutineScope()
     var tipo by remember { mutableStateOf(item?.tipo?.ifEmpty { "CTO" } ?: "CTO") }
+    // M1.5: CEO / CTO / Reserva Tecnica pode ficar presa num poste (localizacao = a do poste)
+    var poste by remember { mutableStateOf(item?.poste ?: posteInicial) }
+    var postes by remember { mutableStateOf<List<ItemDiagrama>>(emptyList()) }
+    var postesCarregados by remember { mutableStateOf(false) }
     var nome by remember { mutableStateOf(item?.titulo ?: "") }
     // M0.18: local novo ja vem com nome sugerido ("CTO 04"), igual ao PC
     var titulosCidade by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -80,11 +85,15 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         sugestao = "%s %02d".format(base, i); nome = sugestao
     }
     LaunchedEffect(Unit) {
+        val daCidade = try { Postes.resolver(Repo.diagramas(cidade.id)).also { postesCarregados = true } }
+                       catch (e: ErroServidor) { emptyList() }
+        postes = daCidade.filter { it.tipo == "POSTE" && it.id != item?.id }
         if (item == null) {
-            titulosCidade = try { Repo.diagramas(cidade.id).map { it.titulo } } catch (e: ErroServidor) { emptyList() }
+            titulosCidade = daCidade.map { it.titulo }
             sugerir()
         }
     }
+    val posteEscolhido = postes.firstOrNull { it.id == poste }?.takeIf { tipo in Tipos.noPoste }
     var endereco by remember { mutableStateOf(item?.endereco ?: "") }
     var obs by remember { mutableStateOf("") }        // M0.37: so ao criar (depois, pelo cartao do mapa)
     var lat by remember { mutableStateOf(item?.lat ?: ponto?.latitude) }
@@ -139,14 +148,19 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         mensagem = ""
         escopo.launch {
             try {
+                // M1.5: preso no poste - grava a coordenada do poste junto
+                val p = posteEscolhido
+                val la = p?.lat ?: lat; val lo = p?.lon ?: lon
+                // lista de postes nao carregou: nao mexe no vinculo que ja existe
+                val idPoste: String? = if (postesCarregados) p?.id.orEmpty() else null
                 if (item == null) {
-                    val conteudo = Local.novoDiagrama(tipo, nome.trim(), cidade.titulo, endereco.trim(), lat, lon,
-                                                      obs.trim())
+                    val conteudo = Local.novoDiagrama(tipo, nome.trim(), cidade.titulo, endereco.trim(), la, lo,
+                                                      obs.trim(), idPoste ?: poste)
                     EstadoOffline.recemCriado = Repo.criarDiagrama(cidade.id, nome.trim(), conteudo).id
                 } else {
                     val d = diagrama ?: Repo.abrir(cidade.id, item.id)
                     val conteudo = Local.atualizar(JSONObject(d.conteudo.toString()), tipo, nome.trim(),
-                                                   endereco.trim(), lat, lon)
+                                                   endereco.trim(), la, lo, idPoste)
                     Repo.salvar(cidade.id, item.id, conteudo, d.versao, forcar)
                 }
                 aoVoltar()
@@ -180,13 +194,28 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             Text("Tipo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (t in Tipos.todos) {
+                    // com poste escolhido (veio do poste), so os tipos que vao em poste
+                    if (posteInicial.isNotEmpty() && item == null && t !in Tipos.noPoste) continue
                     FilterChip(selected = tipo == t, onClick = { tipo = t; sugerir() },
                                label = { Text(Tipos.rotulo(t)) }, leadingIcon = { IconeTipo(t, 18) })
                 }
             }
-            if (tipo in Tipos.semDiagrama)
+            if (tipo == "POSTE")
+                Text("Sem diagrama de fusão: depois coloque nele as CEOs, CTOs e Reservas Técnicas " +
+                     "(elas ficam na localização do poste).",
+                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            else if (tipo in Tipos.semDiagrama)
                 Text("Sem diagrama de fusão: só a observação e as fotos.",
                      color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            if (tipo in Tipos.noPoste && postes.isNotEmpty()) {
+                Text("No poste", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = posteEscolhido == null, onClick = { poste = "" },
+                               label = { Text("Nenhum") })
+                    for (p in postes) FilterChip(selected = poste == p.id, onClick = { poste = p.id },
+                                                 label = { Text(p.titulo) }, leadingIcon = { IconeTipo("POSTE", 18) })
+                }
+            }
             OutlinedTextField(nome, { nome = it }, label = { Text("Nome / identificação") },
                               placeholder = { Text("Ex.: CTO Prata 03") }, singleLine = true,
                               modifier = Modifier.fillMaxWidth())
@@ -197,7 +226,20 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                                   placeholder = { Text("O que encontrou, acesso, o que falta fazer") },
                                   minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
 
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            posteEscolhido?.let { p ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                      contentColor = MaterialTheme.colorScheme.onSurface)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Localização", fontSize = 15.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(if (p.lat != null && p.lon != null) "%.6f, %.6f".format(p.lat, p.lon) else "Poste sem localização",
+                             fontSize = 18.sp)
+                        Text("A do poste ${p.titulo} (mexa o poste para mudar)",
+                             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (posteEscolhido == null) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                                   contentColor = MaterialTheme.colorScheme.onSurface)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Localização", fontSize = 15.sp)

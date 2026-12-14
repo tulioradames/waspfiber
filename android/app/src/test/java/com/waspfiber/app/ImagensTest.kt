@@ -35,7 +35,7 @@ class ImagensTest {
         assertTrue(r.semDiagrama)
         assertTrue(!Api.itemDe(JSONObject().put("id", "c").put("tipo", "CTO")).semDiagrama)
         assertEquals("", Api.itemDe(JSONObject().put("id", "c")).observacao)
-        assertEquals(listOf("POP", "CEO", "CTO", "RESERVA", "FALHA"), Tipos.todos)
+        assertEquals(listOf("POP", "CEO", "CTO", "RESERVA", "FALHA", "POSTE"), Tipos.todos)
         assertEquals("Reserva Técnica", Tipos.rotulo("RESERVA"))
         assertEquals("Reserva", Tipos.prefixoNome("RESERVA"))
         val local = Local.novoDiagrama("FALHA", "Falha 01", "Santos", "", null, null, "cabo rompido")

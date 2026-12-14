@@ -39,8 +39,12 @@ VERDE_PETROLEO = "#087f75"
 # tipos de local que um diagrama pode ser
 TIPOS_LOCAL = (("POP", "POP"), ("CEO", "CEO"), ("CTO", "CTO"),
                # B0.88: itens do mapa sem diagrama de fusao (so observacao e fotos)
-               ("RESERVA", "Reserva Técnica"), ("FALHA", "Falha"))
+               ("RESERVA", "Reserva Técnica"), ("FALHA", "Falha"),
+               # B1.8: o poste e onde CEO, CTO e Reserva Tecnica ficam presas
+               ("POSTE", "Poste"))
 ROTULO_TIPO_LOCAL = dict(TIPOS_LOCAL)
+# B1.8: o que pode ser vinculado a um poste (a localizacao passa a ser a do poste)
+TIPOS_NO_POSTE = ("CEO", "CTO", "RESERVA")
 
 ZOOM_MIN, ZOOM_MAX = 3, 19
 TAM_TILE = 256
@@ -322,7 +326,7 @@ def link_google_earth(lat, lon, altitude_m=300):
 
 def local_vazio():
     return {"tipo": "", "nome": "", "endereco": "", "cidade": "", "lat": None,
-            "lon": None, "obs": ""}
+            "lon": None, "obs": "", "poste": ""}
 
 
 def normalizar_local(dados):
@@ -341,8 +345,11 @@ def normalizar_local(dados):
         base["lat"] = base["lon"] = None
     if base["tipo"] not in ROTULO_TIPO_LOCAL:
         base["tipo"] = ""
-    for chave in ("nome", "endereco", "cidade", "obs"):
+    for chave in ("nome", "endereco", "cidade", "obs", "poste"):
         base[chave] = str(base[chave] or "").strip()
+    # B1.8: so CEO, CTO e Reserva Tecnica ficam num poste
+    if base["tipo"] not in TIPOS_NO_POSTE:
+        base["poste"] = ""
     return base
 
 
@@ -869,7 +876,8 @@ class MapaWidget(tk.Canvas):
 
     # ---------------- varios equipamentos (B0.44) ----------------
     def definir_marcadores(self, marcadores, enquadrar=True):
-        """marcadores: [{id, lat, lon, tipo, titulo}] (sem coordenada ficam de fora)."""
+        """marcadores: [{id, lat, lon, tipo, titulo, qtd?}] (sem coordenada ficam de
+        fora; qtd = equipamentos presos ao poste, desenhado no canto do pino)."""
         self.marcadores = [m for m in marcadores
                            if m.get("lat") is not None and m.get("lon") is not None]
         if self.escolhido not in [m["id"] for m in self.marcadores]:
@@ -1026,6 +1034,14 @@ class MapaWidget(tk.Canvas):
                 width=2 if destaque else 1,
             )
             self.create_image(x, y, image=imagem)
+        qtd = m.get("qtd") or 0
+        if qtd:
+            # B1.8: poste com equipamentos - bolinha com a quantidade no canto
+            canto = imagem.width() / 2 if imagem is not None else 8
+            bx, by = x + canto, y - canto
+            self.create_oval(bx - 9, by - 9, bx + 9, by + 9, fill="#e2702a", outline="#f8fbfa", width=2)
+            self.create_text(bx, by, text=str(qtd) if qtd < 100 else "99+", fill="#ffffff",
+                             font=("TkDefaultFont", 7, "bold"))
         if destaque or m["id"] == self._sobre:
             texto = self.create_text(x + 26, y, text=m.get("titulo", ""), anchor="w",
                                      fill="#eef4f1", font=("TkDefaultFont", 8))

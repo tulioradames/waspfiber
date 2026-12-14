@@ -612,6 +612,7 @@ object Repo {
             .put("equipamentos", c.optJSONArray("equipamentos")?.length() ?: 0)
             .put("fusoes", c.optJSONArray("fusoes")?.length() ?: 0).put("alterado_por", "")
             .put("versao", "").put("observacao", local.optString("obs").trim())
+            .put("poste", if (local.optString("tipo") in Tipos.noPoste) local.optString("poste") else "")
         if (local.has("lat") && !local.isNull("lat") && local.has("lon") && !local.isNull("lon")) {
             r.put("lat", local.optDouble("lat")).put("lon", local.optDouble("lon"))
         }

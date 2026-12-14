@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.7"
+VERSAO = "B1.8"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -4684,6 +4684,7 @@ class DialogLocal(DialogoBase):
             "lat": ponto[0] if ponto else None,
             "lon": ponto[1] if ponto else None,
             "obs": self.local["obs"],      # B0.88: editada pela tela inicial / celular
+            "poste": self.local["poste"],  # B1.8: some sozinho se o tipo deixar de ir em poste
         })
 
 
@@ -5784,14 +5785,35 @@ class DialogPendencias(tk.Toplevel):
 
 # Símbolos de cada tipo de local, compartilhados com o Android.
 ICONE_LOCAL = {"POP": "local-pop", "CEO": "local-ceo", "CTO": "local-cto",
-               "RESERVA": "local-reserva", "FALHA": "local-falha"}
+               "RESERVA": "local-reserva", "FALHA": "local-falha", "POSTE": "local-poste"}
 # B0.88: itens do mapa que nao tem diagrama de fusao - so observacao e fotos
-TIPOS_SEM_DIAGRAMA = ("RESERVA", "FALHA")
-PREFIXO_NOME_LOCAL = {"RESERVA": "Reserva", "FALHA": "Falha"}
+# (B1.8: o poste tambem; ele abre a lista do que esta preso nele)
+TIPOS_SEM_DIAGRAMA = ("RESERVA", "FALHA", "POSTE")
+PREFIXO_NOME_LOCAL = {"RESERVA": "Reserva", "FALHA": "Falha", "POSTE": "Poste"}
+TIPOS_NO_POSTE = mapa.TIPOS_NO_POSTE        # B1.8: CEO, CTO e Reserva Tecnica
 
 
 def sem_diagrama(item):
     return (item or {}).get("tipo") in TIPOS_SEM_DIAGRAMA
+
+
+def resolver_postes(itens):
+    """B1.8: o mesmo que o servidor faz (e repetido aqui pra servidor antigo
+    ou lista guardada): o que esta preso num poste fica na coordenada dele, e
+    o poste ganha "no_poste" = [{id, tipo, titulo}]. Vinculo com algo que nao
+    e (mais) poste e ignorado."""
+    postes = {i["id"]: i for i in itens if i.get("tipo") == "POSTE"}
+    for p in postes.values():
+        p["no_poste"] = []
+    for i in itens:
+        p = postes.get(i.get("poste") or "")
+        if p is None or i.get("tipo") not in TIPOS_NO_POSTE:
+            i["poste"] = ""
+            continue
+        p["no_poste"].append({"id": i["id"], "tipo": i["tipo"], "titulo": i["titulo"]})
+        if p.get("tem_coordenada") and p.get("lat") is not None:
+            i.update(lat=p["lat"], lon=p["lon"], tem_coordenada=True)
+    return itens
 
 
 def nome_local_sugerido(tipo, existentes):
@@ -5808,20 +5830,34 @@ class DialogNovoDiagrama(DialogoBase):
     """Novo item do mapa numa cidade: POP, CEO, CTO (com diagrama de fusao) ou
     Reserva Tecnica / Falha (B0.88: so observacao e fotos), o nome e a observacao."""
 
-    def __init__(self, parent, cidade, existentes=()):
+    SEM_POSTE = "(nenhum - localização própria)"
+
+    def __init__(self, parent, cidade, existentes=(), postes=(), poste=""):
+        """postes = [(id, titulo)] da cidade (B1.8); poste = ja vem preso nele
+        (da janela do poste: so CEO, CTO e Reserva Tecnica)."""
         self.cidade = cidade
         self.resultado = None
         self.existentes = list(existentes)
+        self.postes = list(postes)
+        self.poste_fixo = poste
         self._sugestao = ""
         super().__init__(parent, "Adicionar ao mapa - %s" % cidade["titulo"])
 
     def body(self, master):
         ttk.Label(master, text="Tipo:").grid(row=0, column=0, sticky="w", pady=3)
         self.var_tipo = tk.StringVar(value=mapa.ROTULO_TIPO_LOCAL["CTO"])
+        tipos = [r for k, r in mapa.TIPOS_LOCAL if not self.poste_fixo or k in TIPOS_NO_POSTE]
         cb = ttk.Combobox(master, textvariable=self.var_tipo, state="readonly", width=28,
-                          values=[r for _, r in mapa.TIPOS_LOCAL])
+                          values=tipos)
         cb.grid(row=0, column=1, pady=3, sticky="w")
         cb.bind("<<ComboboxSelected>>", self._sugerir)
+        # B1.8: CEO / CTO / Reserva Tecnica pode ja nascer presa num poste
+        self.lbl_poste = ttk.Label(master, text="No poste:")
+        self.var_poste = tk.StringVar(value=next((t for i, t in self.postes if i == self.poste_fixo),
+                                                 self.SEM_POSTE))
+        self.cb_poste = ttk.Combobox(master, textvariable=self.var_poste, state="readonly", width=28,
+                                     values=[self.SEM_POSTE] + [t for _, t in self.postes])
+        self.cb_poste.bind("<<ComboboxSelected>>", lambda _e: self._dica())
         ttk.Label(master, text="Nome / identificação:").grid(row=1, column=0, sticky="w", pady=3)
         self.e_nome = ttk.Entry(master, width=31)
         self.e_nome.grid(row=1, column=1, pady=3, sticky="w")
@@ -5840,19 +5876,40 @@ class DialogNovoDiagrama(DialogoBase):
         self._dica()
         return self.e_nome
 
+    def _tipo(self):
+        return {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "CTO")
+
+    def _poste(self):
+        if self._tipo() not in TIPOS_NO_POSTE:
+            return ""
+        return next((i for i, t in self.postes if t == self.var_poste.get()), "")
+
     def _dica(self):
-        tipo = {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "CTO")
-        self.lbl_dica.configure(text=(
-            "Sem diagrama de fusão: só a observação e as fotos (o técnico completa pelo celular)."
-            if tipo in TIPOS_SEM_DIAGRAMA else "Ex.: POP Centro, CEO-012, CTO Rua das Flores 03"))
+        tipo = self._tipo()
+        if tipo in TIPOS_NO_POSTE and self.postes:
+            self.lbl_poste.grid(row=6, column=0, sticky="w", pady=(8, 3))
+            self.cb_poste.grid(row=6, column=1, sticky="w", pady=(8, 3))
+        else:
+            self.lbl_poste.grid_remove()
+            self.cb_poste.grid_remove()
+        if tipo == "POSTE":
+            texto = ("Sem diagrama de fusão: depois prenda nele as CEOs, CTOs e Reservas "
+                     "Técnicas (elas ficam na localização do poste).")
+        elif tipo in TIPOS_SEM_DIAGRAMA:
+            texto = "Sem diagrama de fusão: só a observação e as fotos (o técnico completa pelo celular)."
+        else:
+            texto = "Ex.: POP Centro, CEO-012, CTO Rua das Flores 03"
+        if self._poste():
+            texto += "\nPreso no poste: a localização é a do poste."
+        self.lbl_dica.configure(text=texto)
 
     def _sugerir(self, _=None):
+        if hasattr(self, "lbl_dica"):
+            self._dica()          # trocou o tipo: dica e escolha do poste mudam mesmo com nome digitado
         atual = self.e_nome.get().strip()
         if atual and atual != self._sugestao:
             return
         tipo = {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "CTO")
-        if hasattr(self, "lbl_dica"):
-            self._dica()
         self._sugestao = nome_local_sugerido(tipo, self.existentes)
         self.e_nome.delete(0, "end")
         self.e_nome.insert(0, self._sugestao)
@@ -5866,8 +5923,85 @@ class DialogNovoDiagrama(DialogoBase):
 
     def apply(self):
         tipo = {r: k for k, r in mapa.TIPOS_LOCAL}.get(self.var_tipo.get(), "")
-        self.resultado = (tipo, self.e_nome.get().strip(), bool(self.var_mapa.get()),
-                          self.t_obs.get("1.0", "end").strip())
+        poste = self._poste()
+        # preso no poste: a localizacao ja e a do poste, nao precisa marcar
+        self.resultado = (tipo, self.e_nome.get().strip(), bool(self.var_mapa.get()) and not poste,
+                          self.t_obs.get("1.0", "end").strip(), poste)
+
+
+class DialogPoste(DialogoBase):
+    """B1.8: o poste nao tem diagrama - abre esta janela com o que esta preso
+    nele (CEO, CTO, Reserva Tecnica). resultado: ("abrir", id), ("tirar", id),
+    ("vincular", id), ("novo",) ou None (fechou)."""
+
+    def __init__(self, parent, tela, poste):
+        self.tela, self.poste, self.resultado = tela, poste, None
+        super().__init__(parent, "Poste - %s" % poste["titulo"])
+
+    def body(self, master):
+        p = self.poste
+        cab = ttk.Frame(master)
+        cab.pack(fill="x")
+        ttk.Label(cab, text="  " + p["titulo"], compound="left", style="Titulo.TLabel",
+                  image=nix_ui.icone("local-poste", cor_do_local("POSTE"), 18)).pack(side="left")
+        ttk.Label(master, style="Fraco.TLabel", text=(
+            mapa.formatar_coordenada(p["lat"], p["lon"]) if p.get("tem_coordenada")
+            else "Sem localização no mapa: marque o poste para os equipamentos aparecerem no mapa.")
+        ).pack(anchor="w", pady=(2, 10))
+        no_poste = [self.tela._item(e["id"]) or e for e in p.get("no_poste") or []]
+        ttk.Label(master, text="Equipamentos neste poste (%d):" % len(no_poste)).pack(anchor="w")
+        lista = ttk.Frame(master)
+        lista.pack(fill="x", pady=(4, 10))
+        if not no_poste:
+            ttk.Label(lista, style="Fraco.TLabel", wraplength=ppx(400), justify="left",
+                      text="Nenhum ainda. CEO, CTO e Reserva Técnica presos no poste ficam na "
+                           "localização dele e aparecem no pino do poste.").pack(anchor="w")
+        for e in no_poste:
+            linha = ttk.Frame(lista)
+            linha.pack(fill="x", pady=2)
+            ttk.Label(linha, compound="left", width=40,
+                      text="  %s  ·  %s" % (mapa.ROTULO_TIPO_LOCAL.get(e["tipo"], e["tipo"]), e["titulo"]),
+                      image=nix_ui.icone(ICONE_LOCAL.get(e["tipo"], "file-text"),
+                                         cor_do_local(e["tipo"]) or "fraco", 14)).pack(side="left")
+            ttk.Button(linha, text="Tirar do poste",
+                       command=lambda d=e["id"]: self._fim(("tirar", d))).pack(side="right")
+            ttk.Button(linha, text="Diagrama" if not sem_diagrama(e) else "Abrir",
+                       command=lambda d=e["id"]: self._fim(("abrir", d))).pack(side="right", padx=(0, 6))
+        botoes = ttk.Frame(master)
+        botoes.pack(fill="x")
+        ttk.Button(botoes, text="Novo equipamento no poste", style="Acento.TButton",
+                   command=lambda: self._fim(("novo",))).pack(side="left")
+        ttk.Button(botoes, text="Colocar um que já existe",
+                   command=self._vincular).pack(side="left", padx=(6, 0))
+        return None
+
+    def _vincular(self):
+        titulos = {i["id"]: i["titulo"] for i in self.tela.itens}
+        opcoes = [(i["id"], "%s  ·  %s%s" % (mapa.ROTULO_TIPO_LOCAL.get(i["tipo"], i["tipo"]), i["titulo"],
+                                            "   (está no poste %s)" % titulos.get(i["poste"], "?")
+                                            if i.get("poste") else ""))
+                  for i in self.tela.itens
+                  if i.get("tipo") in TIPOS_NO_POSTE and i.get("poste") != self.poste["id"]]
+        if not opcoes:
+            messagebox.showinfo("Colocar no poste", "Não há CEO, CTO nem Reserva Técnica fora deste poste.",
+                                parent=self)
+            return
+        escolha = DialogEscolherLista(self, "Colocar no poste %s" % self.poste["titulo"],
+                                      "Qual equipamento fica neste poste? (a localização dele passa "
+                                      "a ser a do poste)", opcoes).resultado
+        if escolha:
+            self._fim(("vincular", escolha))
+
+    def _fim(self, acao):
+        self.resultado = acao
+        self.cancel()
+
+    def buttonbox(self):
+        self._folga_do_corpo()
+        caixa = ttk.Frame(self, padding=(16, 4, 12, 12))
+        ttk.Button(caixa, text="Fechar", width=12, command=self.cancel).pack(side="right", padx=4)
+        self.bind("<Escape>", self.cancel)
+        caixa.pack(fill="x")
 
 
 def misturar(cor_a, cor_b, fracao):
@@ -5879,9 +6013,9 @@ def misturar(cor_a, cor_b, fracao):
 
 # As cores identificam o tipo no mapa e nas etiquetas.
 COR_LOCAL = {"POP": "#406695", "CEO": "#925a23", "CTO": "#236e62",
-             "RESERVA": "#6a4c9c", "FALHA": "#b3362f"}
+             "RESERVA": "#6a4c9c", "FALHA": "#b3362f", "POSTE": "#5b6470"}
 COR_LOCAL_ESCURO = {"POP": "#a3bde4", "CEO": "#e0b17d", "CTO": "#8ccab8",
-                    "RESERVA": "#c4b1e6", "FALHA": "#f2a199"}
+                    "RESERVA": "#c4b1e6", "FALHA": "#f2a199", "POSTE": "#b8c0ca"}
 
 
 def icones_do_mapa():
@@ -7001,7 +7135,7 @@ class TelaInicio(tk.Frame):
             tk.Label(self.resumo, text="Nenhum diagrama ainda", bg=profundo,
                      fg=t["ui_texto_fraco"], font=(self.app.fonte_ui, 9)).pack(side="left")
             return
-        for tipo in ("POP", "CEO", "CTO", "RESERVA", "FALHA"):
+        for tipo in ("POP", "CEO", "CTO", "RESERVA", "FALHA", "POSTE"):
             qtd = len([i for i in itens if i["tipo"] == tipo])
             if qtd:
                 Selo(self.resumo, tipo, cor_do_local(tipo), profundo,
@@ -7027,7 +7161,7 @@ class TelaInicio(tk.Frame):
         ok, itens = self._chamar(lambda: self.conexao.diagramas(self.cidade["id"]))
         if not ok:
             return
-        self.itens = itens
+        self.itens = resolver_postes(itens)
         self.tracados = self._buscar_tracados()
         self._montar_resumo(itens)
         self._remontar_lista(itens)
@@ -7065,16 +7199,30 @@ class TelaInicio(tk.Frame):
                               comando=self.novo_diagrama).pack(pady=(0, 6))
             nix_ui.BotaoIcone(caixa, t, "download", texto="Importar KML / KMZ",
                               comando=self.importar).pack(pady=(0, 26))
+        titulos = {i["id"]: i["titulo"] for i in itens}
         for item in itens:
             partes = []
+            if item.get("poste") and not item["erro"]:
+                # B1.8: preso num poste - a localizacao e a dele
+                partes.append("no poste %s" % titulos.get(item["poste"], "?"))
             if item["erro"]:
                 partes.append(item["erro"])
+            elif item["tipo"] == "POSTE":
+                no_poste = item.get("no_poste") or []
+                partes.append(("%s: %s" % (quantos(len(no_poste), "equipamento").replace(" ", "\u00a0"),
+                                           ", ".join(e["titulo"] for e in no_poste[:4])
+                                           + (", ..." if len(no_poste) > 4 else "")))
+                              if no_poste else "nenhum equipamento no poste")
+                if not item["tem_coordenada"]:
+                    partes.append("sem localização no mapa")
+                if item.get("imagens"):
+                    partes.append(quantos(len(item["imagens"]), "foto").replace(" ", "\u00a0"))
             elif sem_diagrama(item):
                 # B0.88: reserva / falha - mostra o comeco da observacao
                 obs = (item.get("observacao") or "").strip().splitlines()
                 partes.append((obs[0][:60] + ("..." if len(obs[0]) > 60 or len(obs) > 1 else ""))
                               if obs else "sem observação")
-                if not item["tem_coordenada"]:
+                if not item["tem_coordenada"] and not item.get("poste"):
                     partes.append("sem localização no mapa")
                 if item.get("imagens"):
                     partes.append(quantos(len(item["imagens"]), "foto").replace(" ", "\u00a0"))
@@ -7120,7 +7268,14 @@ class TelaInicio(tk.Frame):
 
     def _acoes_diagrama(self, item):
         acoes = [("image", "Fotos e observação", lambda i=item: self.abrir_fotos(i))]
-        if sem_diagrama(item):
+        if item.get("tipo") == "POSTE":
+            acoes.insert(0, ("box", "Equipamentos do poste", lambda i=item: self.abrir_poste(i)))
+        if item.get("poste"):
+            # B1.8: preso no poste - a localizacao e a do poste
+            acoes.append(("x", "Tirar do poste", lambda i=item: self.tirar_do_poste(i)))
+        elif item.get("tipo") in TIPOS_NO_POSTE and any(i.get("tipo") == "POSTE" for i in self.itens):
+            acoes.append(("local-poste", "Colocar num poste", lambda i=item: self.colocar_no_poste(i)))
+        if sem_diagrama(item) and not item.get("poste"):
             acoes.append(("map-pin", "Marcar no mapa", lambda i=item: self.marcar_no_mapa(i)))
         acoes.append(("pencil", "Renomear", lambda i=item: self.renomear_diagrama(i)))
         if self._pode_excluir():
@@ -7208,11 +7363,21 @@ class TelaInicio(tk.Frame):
             self.listar_diagramas()
 
     def excluir_diagrama(self, item):
+        no_poste = (item.get("no_poste") or []) if item.get("tipo") == "POSTE" else []
+        aviso_poste = ("\n\n%s ficam no lugar onde o poste está, sem o vínculo."
+                       % quantos(len(no_poste), "equipamento preso nele", "equipamentos presos nele")
+                       if no_poste else "")
         if not messagebox.askyesno(
                 "Excluir", "Excluir o %s \"%s\"?\n\nEle vai pra lixeira do servidor (da pra "
-                           "recuperar pelo administrador do servidor)."
-                % (item["tipo"] or "diagrama", item["titulo"])):
+                           "recuperar pelo administrador do servidor).%s"
+                % (mapa.ROTULO_TIPO_LOCAL.get(item["tipo"]) or item["tipo"] or "diagrama", item["titulo"],
+                   aviso_poste)):
             return
+        for e in no_poste:
+            # B1.8: solta antes, na coordenada atual do poste
+            preso = self._item(e["id"])
+            if preso is not None and not self.tirar_do_poste_sem_listar(preso):
+                return
         ok, _ = self._chamar(lambda: self.conexao.excluir_diagrama(self.cidade["id"], item["id"]),
                              "Excluir")
         if ok:
@@ -7300,8 +7465,12 @@ class TelaInicio(tk.Frame):
 
     def _atualizar_mapa(self, itens):
         self._itens_mapa = itens
+        # B1.8: o que esta preso num poste nao ganha pino proprio - o pino do
+        # poste mostra quantos equipamentos tem
         marcadores = [{"id": i["id"], "lat": i.get("lat"), "lon": i.get("lon"),
-                       "tipo": i["tipo"], "titulo": i["titulo"]} for i in itens]
+                       "tipo": i["tipo"], "titulo": i["titulo"],
+                       "qtd": len(i.get("no_poste") or [])}
+                      for i in itens if not i.get("poste")]
         self.mapa_cidade.definir_marcadores(marcadores)
         # B0.48: os cabos entre locais (cada um uma vez)
         self._cabos_mapa, feitos, linhas = {}, set(), []
@@ -7379,7 +7548,8 @@ class TelaInicio(tk.Frame):
         for did, linha in self.linhas_diagrama.items():
             linha.marcar(did == item["id"])
         if no_mapa:
-            self.mapa_cidade.escolher(item["id"], centralizar=True)
+            # B1.8: o que esta num poste e mostrado pelo pino do poste
+            self.mapa_cidade.escolher(item.get("poste") or item["id"], centralizar=True)
         self._mostrar_faixa_fotos(item)
 
     # ---------------- fotos do local (B0.87) ----------------
@@ -7415,6 +7585,7 @@ class TelaInicio(tk.Frame):
         if imagens:
             nix_ui.BotaoIcone(cab, t, "image", texto="Ver fotos (%d)" % len(imagens),
                               comando=lambda i=item: self.abrir_fotos(i)).pack(side="right", padx=(0, 6))
+        self._faixa_do_poste(faixa, item)
         # observacao: 2 linhas no maximo (o resto na janela)
         obs = (item.get("observacao") or "").strip()
         linhas = obs.splitlines()
@@ -7452,6 +7623,124 @@ class TelaInicio(tk.Frame):
             mais.pack(side="left", padx=(4, 0))
             mais.bind("<Button-1>", lambda _e, i=item: self.abrir_fotos(i))
 
+    def _faixa_do_poste(self, faixa, item):
+        """B1.8: na faixa do poste, os equipamentos presos nele (clique abre);
+        na de um equipamento preso, o poste onde ele esta."""
+        t, painel, fonte = TEMA, TEMA["ui_painel"], self.app.fonte_ui
+        if item.get("tipo") == "POSTE":
+            linha = tk.Frame(faixa, bg=painel)
+            linha.pack(fill="x", padx=12, pady=(2, 4))
+            nix_ui.BotaoIcone(linha, t, "box", texto="Equipamentos do poste",
+                              comando=lambda i=item: self.abrir_poste(i)).pack(side="right")
+            no_poste = item.get("no_poste") or []
+            if not no_poste:
+                tk.Label(linha, text="Nenhum equipamento neste poste ainda.", bg=painel,
+                         fg=t["ui_texto_fraco"], font=(fonte, 9)).pack(side="left", padx=(2, 0))
+            for e in no_poste[:6]:
+                cor = cor_do_local(e["tipo"])
+                chip = tk.Label(linha, text=" " + e["titulo"], compound="left", cursor="hand2",
+                                image=nix_ui.icone(ICONE_LOCAL.get(e["tipo"], "file-text"), cor or "fraco", 14),
+                                bg=misturar(painel, cor or "#888888", 0.14), fg=t["ui_texto"],
+                                font=(fonte, 9), padx=6, pady=2)
+                chip.pack(side="left", padx=(0, 6))
+                chip.bind("<Button-1>", lambda _e, did=e["id"]: self.abrir_item(did))
+            if len(no_poste) > 6:
+                tk.Label(linha, text="+%d" % (len(no_poste) - 6), bg=painel, fg=t["ui_texto"],
+                         font=(fonte, 9)).pack(side="left")
+        elif item.get("poste"):
+            poste = self._item(item["poste"])
+            if poste is not None:
+                rotulo = tk.Label(faixa, text="No poste %s (a localização é a do poste)" % poste["titulo"],
+                                  image=nix_ui.icone("local-poste", cor_do_local("POSTE"), 14), compound="left",
+                                  bg=painel, fg=t["ui_texto"], font=(fonte, 9), anchor="w", cursor="hand2")
+                rotulo.pack(fill="x", padx=14, pady=(2, 4))
+                rotulo.bind("<Button-1>", lambda _e, p=poste: self.abrir_poste(p))
+
+    def _item(self, did):
+        return next((i for i in self.itens if i["id"] == did), None)
+
+    # ---------------- poste (B1.8) ----------------
+    def abrir_poste(self, poste):
+        """Janela do poste: o que esta preso nele, abrir, tirar, colocar mais."""
+        if not self.cidade or not self.conexao:
+            return
+        while True:
+            poste = self._item(poste["id"]) or poste
+            dialogo = DialogPoste(self.app, self, poste)
+            acao = dialogo.resultado
+            if not acao:
+                return
+            if acao[0] == "abrir":
+                self.abrir_item(acao[1])
+                return
+            if acao[0] == "novo":
+                self.app.novo_diagrama(self.cidade, poste=poste["id"])
+                return
+            # "vincular" / "tirar": grava e reabre a janela com a lista nova
+            if acao[0] == "vincular":
+                self.colocar_no_poste(self._item(acao[1]) or {}, poste)
+            elif acao[0] == "tirar":
+                self.tirar_do_poste(self._item(acao[1]) or {})
+
+    def _gravar_local(self, did, mudar, titulo):
+        """Abre o diagrama no servidor, muda o "local" e salva (False se nao deu)."""
+        cid = self.cidade["id"]
+        ok, dados = self._chamar(lambda: self.conexao.abrir(cid, did), titulo)
+        if not ok:
+            return False
+        conteudo = dados["conteudo"]
+        local = mapa.normalizar_local(conteudo.get("local"))
+        mudar(local)
+        conteudo["local"] = mapa.normalizar_local(local)
+        ok, _ = self._chamar(lambda: self.conexao.salvar(cid, did, conteudo, dados["versao"]), titulo)
+        return ok
+
+    def colocar_no_poste(self, item, poste=None):
+        """Prende um CEO / CTO / Reserva Tecnica num poste: a localizacao passa a ser a do poste."""
+        if not item or item.get("tipo") not in TIPOS_NO_POSTE or not self.cidade:
+            return False
+        if poste is None:
+            postes = [(i["id"], i["titulo"] + ("" if i["tem_coordenada"] else "  (sem localização)"))
+                      for i in self.itens if i["tipo"] == "POSTE"]
+            if not postes:
+                messagebox.showinfo("Colocar num poste", "Esta cidade ainda não tem nenhum poste.")
+                return False
+            escolha = DialogEscolherLista(self.app, "Colocar num poste",
+                                          "Em qual poste fica %s %s?" % (item["tipo"], item["titulo"]),
+                                          postes).resultado
+            poste = self._item(escolha) if escolha else None
+            if poste is None:
+                return False
+
+        def mudar(local):
+            local["poste"] = poste["id"]
+            if poste.get("tem_coordenada"):
+                local["lat"], local["lon"] = poste["lat"], poste["lon"]
+        if not self._gravar_local(item["id"], mudar, "Colocar num poste"):
+            return False
+        self.listar_diagramas()
+        novo = self._item(item["id"])
+        if novo is not None:
+            self._escolher_diagrama(novo, no_mapa=True)
+        return True
+
+    def tirar_do_poste_sem_listar(self, item):
+        """Solta do poste: fica onde o poste esta, sem vinculo."""
+        if not item or not item.get("poste") or not self.cidade:
+            return False
+
+        def mudar(local):
+            local["poste"] = ""
+            if item.get("lat") is not None:
+                local["lat"], local["lon"] = item["lat"], item["lon"]
+        return self._gravar_local(item["id"], mudar, "Tirar do poste")
+
+    def tirar_do_poste(self, item):
+        if not self.tirar_do_poste_sem_listar(item):
+            return False
+        self.listar_diagramas()
+        return True
+
     def editar_observacao(self, item):
         if not self.cidade or not self.conexao:
             return
@@ -7485,6 +7774,14 @@ class TelaInicio(tk.Frame):
         ok, _ = self._chamar(lambda: self.conexao.salvar(cid, did, conteudo, dados["versao"]),
                              "Marcar no mapa")
         if ok:
+            novo_local = mapa.normalizar_local(dialogo.resultado)
+            if item.get("tipo") == "POSTE" and novo_local["lat"] is not None:
+                # B1.8: o servidor ja mostra os equipamentos na coordenada nova do
+                # poste; grava nela tambem, pra quem usa programa antigo / KML
+                for e in item.get("no_poste") or []:
+                    def mudar(local, la=novo_local["lat"], lo=novo_local["lon"]):
+                        local["lat"], local["lon"] = la, lo
+                    self._gravar_local(e["id"], mudar, "Marcar no mapa")
             self.listar_diagramas()
             novo = next((i for i in self.itens if i["id"] == did), None)
             if novo is not None:
@@ -7546,9 +7843,12 @@ class TelaInicio(tk.Frame):
     # ---------------- acoes ----------------
     def abrir_item(self, did):
         """Clique duplo / Abrir: POP, CEO e CTO abrem o diagrama; Reserva Tecnica e
-        Falha (sem diagrama) abrem a observacao e as fotos."""
+        Falha (sem diagrama) abrem a observacao e as fotos; o Poste (B1.8) abre
+        a lista dos equipamentos presos nele."""
         item = next((i for i in self.itens if i["id"] == did), None)
-        if item is not None and sem_diagrama(item):
+        if item is not None and item["tipo"] == "POSTE":
+            self.abrir_poste(item)
+        elif item is not None and sem_diagrama(item):
             self.abrir_fotos(item)
         elif self.cidade:
             self.app.abrir_diagrama(self.cidade, did)
@@ -7645,6 +7945,11 @@ class TelaInicio(tk.Frame):
                     nome = nome_local_sugerido(tipo, usados)
                 usados.add(nome.lower())
                 fila.append((tipo, nome, p))
+        # B1.8: postes primeiro, pra CEO / CTO / Reserva do arquivo ja nascerem presos neles
+        fila.sort(key=lambda f: f[0] != "POSTE")
+        postes = [{"id": i["id"], "nome": i["titulo"], "lat": i.get("lat"), "lon": i.get("lon")}
+                  for i in self.itens if i.get("tipo") == "POSTE"]
+        n_postes = 0
         tracados = [{"nome": l["nome"], "pontos": l["pontos"], "cor": l["cor"], "obs": l["desc"],
                      "pasta": l["pasta"]} for l in dados["linhas"]] if escolha["tracados"] else []
         if escolha["pular"]:
@@ -7665,12 +7970,22 @@ class TelaInicio(tk.Frame):
                 break
             progresso.passo(k, "%s  ·  %s" % (mapa.ROTULO_TIPO_LOCAL.get(tipo, tipo), nome))
             rede = Rede()
-            rede.definir_local({"tipo": tipo, "nome": nome, "cidade": titulo_cidade, "lat": p["lat"],
-                                "lon": p["lon"], "endereco": p.get("endereco") or "",
-                                "obs": (p.get("desc") or "")[:4000]})
+            local = {"tipo": tipo, "nome": nome, "cidade": titulo_cidade, "lat": p["lat"],
+                     "lon": p["lon"], "endereco": p.get("endereco") or "",
+                     "obs": (p.get("desc") or "")[:4000]}
+            if tipo in TIPOS_NO_POSTE:
+                poste = kml.poste_do_ponto(p, postes)
+                if poste:
+                    pp = next(x for x in postes if x["id"] == poste)
+                    local.update(poste=poste, lat=pp["lat"], lon=pp["lon"])
+            rede.definir_local(local)
             try:
-                self.conexao.criar_diagrama(cid, nome, rede.to_dict())
+                criado = self.conexao.criar_diagrama(cid, nome, rede.to_dict())
                 criados += 1
+                if tipo == "POSTE":
+                    postes.append({"id": criado["id"], "nome": nome, "lat": p["lat"], "lon": p["lon"]})
+                elif local.get("poste"):
+                    n_postes += 1
             except nuvem.ErroServidor as erro:
                 if erro.sem_conexao or erro.status == 401:
                     parou = str(erro)
@@ -7689,6 +8004,8 @@ class TelaInicio(tk.Frame):
         self.listar_diagramas()
         self.mapa_cidade.enquadrar()
         partes = ["%s criados no mapa" % quantos(criados, "item", "itens")]
+        if n_postes:
+            partes.append("%s presos em postes" % quantos(n_postes, "equipamento"))
         if tracados:
             partes.append(quantos(n_tr, "traçado"))
         if pulados:
@@ -7712,8 +8029,12 @@ class TelaInicio(tk.Frame):
                 filetypes=[("Google Earth (*.kmz)", "*.kmz"), ("KML (*.kml)", "*.kml")])
             if not caminho:
                 return None
+        titulos = {i["id"]: i.get("titulo") for i in self.itens}
         itens = [{"tipo": i.get("tipo"), "nome": i.get("titulo"), "lat": i.get("lat"), "lon": i.get("lon"),
-                  "obs": i.get("observacao") or "", "endereco": i.get("endereco") or ""}
+                  "obs": i.get("observacao") or "", "endereco": i.get("endereco") or "",
+                  # B1.8: o vinculo com o poste vai no KMZ (e volta ao importar)
+                  "poste": titulos.get(i.get("poste") or "", ""),
+                  "no_poste": [e["titulo"] for e in i.get("no_poste") or []]}
                  for i in self.itens]
         com_local = [i for i in itens if i["lat"] is not None and i["lon"] is not None]
         try:
@@ -9647,18 +9968,29 @@ class App(tk.Tk):
                                                "pode ser criado com o servidor no ar.")
             return None
 
-    def novo_diagrama(self, cidade):
+    def novo_diagrama(self, cidade, poste=""):
         """Cria o diagrama de um local (POP / CEO / CTO) na cidade, direto no
-        servidor, e abre no editor."""
-        existentes = [i.get("titulo") or i.get("nome") or ""
-                      for i in getattr(getattr(self, "tela_inicio", None), "itens", None) or []
-                      if isinstance(i, dict)]
-        dialogo = DialogNovoDiagrama(self, cidade, existentes)
+        servidor, e abre no editor. poste (B1.8): ja nasce preso nesse poste."""
+        itens = [i for i in getattr(getattr(self, "tela_inicio", None), "itens", None) or []
+                 if isinstance(i, dict)]
+        existentes = [i.get("titulo") or i.get("nome") or "" for i in itens]
+        postes = [(i["id"], i.get("titulo") or i["id"]) for i in itens if i.get("tipo") == "POSTE"]
+        extra = {"postes": postes, "poste": poste} if postes or poste else {}
+        dialogo = DialogNovoDiagrama(self, cidade, existentes, **extra)
         if not dialogo.resultado:
             return None
-        tipo, nome, marcar, obs = dialogo.resultado
+        tipo, nome, marcar, obs = dialogo.resultado[:4]
+        poste = dialogo.resultado[4] if len(dialogo.resultado) > 4 else ""
         rede = Rede()
-        rede.definir_local({"tipo": tipo, "nome": nome, "cidade": cidade["titulo"]})
+        local = {"tipo": tipo, "nome": nome, "cidade": cidade["titulo"]}
+        do_poste = next((i for i in itens if i.get("id") == poste), None) if poste else None
+        if do_poste is not None:
+            local["poste"] = poste
+            if do_poste.get("tem_coordenada"):
+                local.update(lat=do_poste["lat"], lon=do_poste["lon"])
+        rede.definir_local(local)
+        if rede.local.get("poste"):
+            marcar = False        # preso no poste: a localizacao ja e a do poste
         criado = self._criar_no_servidor(cidade, nome, rede)
         if not criado:
             return None
@@ -10005,7 +10337,20 @@ class App(tk.Tk):
 
     # ---------------- localizacao (B0.34) ----------------
     def acao_local(self):
-        dialogo = DialogLocal(self, self.rede.local)
+        poste_id = self.rede.local.get("poste")
+        if poste_id:
+            # B1.8: preso num poste - a localizacao e a do poste
+            poste = next((i for i in getattr(self.tela_inicio, "itens", None) or []
+                          if i.get("id") == poste_id), None)
+            if not messagebox.askyesno(
+                    "Localização", "Este equipamento está preso no poste %s: a localização dele é a "
+                                   "do poste (mexa o poste para mudar).\n\nTirar do poste para "
+                                   "marcar outro lugar?" % (poste["titulo"] if poste else poste_id)):
+                return
+            local = dict(self.rede.local, poste="")
+        else:
+            local = self.rede.local
+        dialogo = DialogLocal(self, local)
         if dialogo.resultado is None or dialogo.resultado == self.rede.local:
             return
         self._snapshot()
