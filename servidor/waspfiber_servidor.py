@@ -80,7 +80,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.6"
+VERSAO_SERVIDOR = "B1.7"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -110,6 +110,10 @@ MAX_PROFUNDIDADE_JSON = 64
 # B1.6: DESLIGADA a pedido - o pedido vai direto para o gestor aprovar, sem
 # link no e-mail. EXIGIR_CONFIRMAR_EMAIL = True volta a exigir (com o SMTP).
 EXIGIR_CONFIRMAR_EMAIL = False
+# B1.7: a pedido, quem cria a conta com o e-mail do dominio da empresa ja
+# entra (como tecnico), sem o gestor aprovar. So vale sem a confirmacao do
+# e-mail ligada. LIBERAR_NA_HORA = False volta o pedido para o gestor.
+LIBERAR_NA_HORA = True
 CONFIRMAR_VALIDADE_S = 48 * 3600     # o link do e-mail vale 48 h
 ENVIOS_POR_EMAIL_HORA = 3            # o mesmo endereco nao recebe mais que isso
 ENVIOS_POR_HORA = 30                 # nem o servidor manda mais que isso no total
@@ -221,6 +225,13 @@ def _hash_token(token):
 
 MSG_LOGIN = ("E-mail ou senha incorretos. Se voce acabou de criar a conta, ela ainda "
              "aguarda a aprovacao do administrador.")
+
+
+def _msg_login():
+    """B1.7: sem aprovacao do gestor, nao fala mais em "aguarda a aprovacao"."""
+    if LIBERAR_NA_HORA and not EXIGIR_CONFIRMAR_EMAIL:
+        return "E-mail ou senha incorretos."
+    return MSG_LOGIN
 # backup automatico (B0.40): um .tar.gz por dia, guarda os ultimos 14
 INTERVALO_BACKUP_S = 24 * 3600
 MAX_BACKUPS = 14
@@ -773,7 +784,8 @@ class Armazem:
 
     def criar_conta(self, nome, email, senha):
         """'Criar conta' do programa: so com e-mail do dominio de uma empresa.
-        A conta nasce PENDENTE: o administrador da empresa aprova no programa."""
+        A conta nasce PENDENTE: o administrador da empresa aprova no programa.
+        B1.7: com LIBERAR_NA_HORA (e sem confirmar o e-mail) ja nasce ativa."""
         nome, email = (nome or "").strip(), (email or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+", email):
             raise ErroApi(400, "E-mail invalido.")
@@ -809,8 +821,12 @@ class Armazem:
                 if conta is None:
                     # e-mail que ja tem conta: mesma resposta de um pedido novo (nao
                     # revela quem tem conta) e a conta que existe fica como esta
-                    self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
-                                         _hash=sal_hash)
+                    if LIBERAR_NA_HORA:          # B1.7: ja entra, sem aprovacao
+                        self.definir_usuario(empresa_id, email, nome, senha, "tecnico", "ativo",
+                                             _hash=sal_hash)
+                    else:
+                        self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
+                                             _hash=sal_hash)
             elif self.correio.pode_enviar(email):
                 if conta is None or conta.get("confirmar_hash"):
                     # pedido novo, ou um que ainda nao foi confirmado (o link antigo
@@ -825,6 +841,14 @@ class Armazem:
                     # ja tem conta (ou pedido confirmado): nada muda, so avisa o dono
                     aviso = ("ja_tem", conta.get("status"))
         resposta = {"empresa_nome": empresa["nome"], "status": "pendente"}
+        if not confirmar and LIBERAR_NA_HORA:
+            # B1.7: a mesma resposta para e-mail novo ou que ja tinha conta
+            resposta.update(status="ativo", empresa=empresa["nome"],
+                            mensagem="Conta criada na %s. Já pode entrar com o seu e-mail e a senha."
+                            % empresa["nome"])
+            # programas antigos (B1.6/M1.3) so mostram "Pedido enviado para a <nome>...
+            # assim que o administrador aprovar": o aviso vai junto do nome
+            resposta["empresa_nome"] = "%s (conta já liberada: pode entrar agora)" % empresa["nome"]
         if confirmar:
             if aviso:
                 self._mandar_aviso(email, empresa["nome"], *aviso)
@@ -914,7 +938,7 @@ class Armazem:
             # mesmo tempo, sem gastar CPU com PBKDF2
             _esperar_como_hash()
             time.sleep(1.0)
-            raise ErroApi(401, MSG_LOGIN)
+            raise ErroApi(401, _msg_login())
         return self.entrar(empresa_id, email, senha, dispositivo)
 
     def _bloqueado(self, chave):
@@ -997,7 +1021,7 @@ class Armazem:
                 with self.trava:
                     self.erros_login.pop(chave, None)
             time.sleep(1.0)          # freia tentativa de adivinhar senha
-            raise ErroApi(401, MSG_LOGIN if "@" in login
+            raise ErroApi(401, _msg_login() if "@" in login
                           else "Empresa, usuario ou senha incorretos.")
         with self.trava:
             # so o balde desta tentativa: zerar o "anon" devolveria ao estranho

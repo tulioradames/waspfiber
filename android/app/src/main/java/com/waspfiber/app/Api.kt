@@ -135,9 +135,10 @@ object Api {
                       r.optString("empresa_nome"))
     }
 
-    suspend fun criarConta(nome: String, email: String, senha: String): String =
+    /** M1.4: a resposta inteira (status "ativo" = conta ja liberada, sem aprovacao). */
+    suspend fun criarConta(nome: String, email: String, senha: String): JSONObject =
         pedir("POST", "/api/contas", JSONObject().put("nome", nome).put("email", email)
-            .put("senha", senha)).optString("empresa_nome")
+            .put("senha", senha))
 
     suspend fun conferir(): JSONObject = pedir("GET", "/api/eu")
 

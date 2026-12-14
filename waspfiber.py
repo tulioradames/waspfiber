@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.4"
+VERSAO = "B1.7"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -6470,6 +6470,10 @@ class PainelAcesso(tk.Frame):
             self.mostrar_msg(str(falha))
             return
         self.montar("entrar")
+        if r.get("status") == "ativo":          # B1.7: conta ja liberada, sem aprovacao
+            self.mostrar_msg(r.get("mensagem") or "Conta criada. Já pode entrar com o seu "
+                             "e-mail e a senha.", "ok")
+            return
         self.mostrar_msg("Pedido enviado para a %s. Assim que o administrador aprovar, "
                          "entre com o seu e-mail e a senha." % r.get("empresa_nome", "empresa"),
                          "ok")
