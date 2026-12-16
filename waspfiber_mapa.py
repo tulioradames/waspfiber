@@ -39,8 +39,12 @@ VERDE_PETROLEO = "#087f75"
 # tipos de local que um diagrama pode ser
 TIPOS_LOCAL = (("POP", "POP"), ("CEO", "CEO"), ("CTO", "CTO"),
                # B0.88: itens do mapa sem diagrama de fusao (so observacao e fotos)
-               ("RESERVA", "Reserva Técnica"), ("FALHA", "Falha"))
+               ("RESERVA", "Reserva Técnica"), ("FALHA", "Falha"),
+               # B1.8: o poste e onde CEO, CTO e Reserva Tecnica ficam presas
+               ("POSTE", "Poste"))
 ROTULO_TIPO_LOCAL = dict(TIPOS_LOCAL)
+# B1.8: o que pode ser vinculado a um poste (a localizacao passa a ser a do poste)
+TIPOS_NO_POSTE = ("CEO", "CTO", "RESERVA")
 
 ZOOM_MIN, ZOOM_MAX = 3, 19
 TAM_TILE = 256
@@ -322,7 +326,7 @@ def link_google_earth(lat, lon, altitude_m=300):
 
 def local_vazio():
     return {"tipo": "", "nome": "", "endereco": "", "cidade": "", "lat": None,
-            "lon": None, "obs": ""}
+            "lon": None, "obs": "", "poste": ""}
 
 
 def normalizar_local(dados):
@@ -341,8 +345,11 @@ def normalizar_local(dados):
         base["lat"] = base["lon"] = None
     if base["tipo"] not in ROTULO_TIPO_LOCAL:
         base["tipo"] = ""
-    for chave in ("nome", "endereco", "cidade", "obs"):
+    for chave in ("nome", "endereco", "cidade", "obs", "poste"):
         base[chave] = str(base[chave] or "").strip()
+    # B1.8: so CEO, CTO e Reserva Tecnica ficam num poste
+    if base["tipo"] not in TIPOS_NO_POSTE:
+        base["poste"] = ""
     return base
 
 
@@ -596,7 +603,7 @@ class MapaWidget(tk.Canvas):
     def __init__(self, pai, tema, largura=620, altura=440, ao_marcar=None,
                  baixador=None, fonte=None, centro=None, zoom=None, modo="marcar",
                  ao_escolher=None, ao_abrir=None, icones=None, cores=None,
-                 ao_escolher_linha=None, ao_vertice=None, **kw):
+                 ao_escolher_linha=None, ao_vertice=None, ao_clicar_marcador=None, **kw):
         self.tema = tema
         super().__init__(pai, width=largura, height=altura, bg=tema.get("fundo", "#1c1b19"),
                          highlightthickness=1, highlightbackground=tema.get("ui_borda", "#333"),
@@ -619,6 +626,8 @@ class MapaWidget(tk.Canvas):
         # e modo "rota": cada clique e um ponto da rota (ao_marcar), sem pino
         self.linhas = []
         self.ao_escolher_linha = ao_escolher_linha
+        # B1.8: clique num pino, com a posicao na tela (o poste abre a lista do que tem nele)
+        self.ao_clicar_marcador = ao_clicar_marcador
         # B0.90: alterar um tracado no modo "rota" - a linha com "vertices"
         # (True = so os do meio; "todos" = inclusive as pontas) e editavel:
         # ao_vertice(acao, indice, lat, lon) com acao mover/soltar/tirar/inserir
@@ -838,6 +847,9 @@ class MapaWidget(tk.Canvas):
                 achado = self.marcador_em(evento.x, evento.y)
                 if achado:
                     self.escolher(achado["id"], avisar=True)
+                    if self.ao_clicar_marcador:
+                        self.ao_clicar_marcador(achado["id"], getattr(evento, "x_root", 0),
+                                                getattr(evento, "y_root", 0))
                 else:
                     linha = self.linha_em(evento.x, evento.y)
                     if linha and self.ao_escolher_linha:
@@ -869,7 +881,8 @@ class MapaWidget(tk.Canvas):
 
     # ---------------- varios equipamentos (B0.44) ----------------
     def definir_marcadores(self, marcadores, enquadrar=True):
-        """marcadores: [{id, lat, lon, tipo, titulo}] (sem coordenada ficam de fora)."""
+        """marcadores: [{id, lat, lon, tipo, titulo, qtd?}] (sem coordenada ficam de
+        fora; qtd = equipamentos presos ao poste, desenhado no canto do pino)."""
         self.marcadores = [m for m in marcadores
                            if m.get("lat") is not None and m.get("lon") is not None]
         if self.escolhido not in [m["id"] for m in self.marcadores]:
@@ -1026,6 +1039,14 @@ class MapaWidget(tk.Canvas):
                 width=2 if destaque else 1,
             )
             self.create_image(x, y, image=imagem)
+        qtd = m.get("qtd") or 0
+        if qtd:
+            # B1.8: poste com equipamentos - bolinha com a quantidade no canto
+            canto = imagem.width() / 2 if imagem is not None else 8
+            bx, by = x + canto, y - canto
+            self.create_oval(bx - 9, by - 9, bx + 9, by + 9, fill="#e2702a", outline="#f8fbfa", width=2)
+            self.create_text(bx, by, text=str(qtd) if qtd < 100 else "99+", fill="#ffffff",
+                             font=("TkDefaultFont", 7, "bold"))
         if destaque or m["id"] == self._sobre:
             texto = self.create_text(x + 26, y, text=m.get("titulo", ""), anchor="w",
                                      fill="#eef4f1", font=("TkDefaultFont", 8))

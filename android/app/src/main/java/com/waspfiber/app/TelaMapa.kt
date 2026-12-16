@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import android.location.Location
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.drawable.BitmapDrawable
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.MoreVert
@@ -62,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,6 +82,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.util.BoundingBox
@@ -100,6 +104,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
              aoFusoes: (ItemDiagrama) -> Unit,
              aoAlterarTracado: (Tracado) -> Unit = {},
              aoAlterarCabo: (ItemDiagrama, CaboLigado) -> Unit = { _, _ -> },
+             aoNovoNoPoste: (ItemDiagrama) -> Unit = {},
              tratar: (ErroServidor) -> String) {
     val ctx = LocalContext.current
     val escopo = rememberCoroutineScope()
@@ -118,6 +123,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var resultadoImport by remember { mutableStateOf("") }
     var semLocalAberto by remember { mutableStateOf(false) }
     var corrigir by remember { mutableStateOf<ItemDiagrama?>(null) }
+    var excluir by remember { mutableStateOf<ItemDiagrama?>(null) }   // M1.5
     var pontoNovo by remember { mutableStateOf<GeoPoint?>(null) }       // toque no mapa
     var grupo by remember { mutableStateOf<List<ItemDiagrama>>(emptyList()) } // pinos no mesmo lugar
     var caboEscolhido by remember { mutableStateOf<Pair<ItemDiagrama, CaboLigado>?>(null) }  // B0.48
@@ -246,7 +252,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     }
     LaunchedEffect(recarregar, EstadoOffline.rodada, EstadoOffline.pendentes.size) {
         erro = ""
-        try { itens = Repo.diagramas(cidade.id) } catch (e: ErroServidor) { erro = tratar(e) }
+        // M1.5: o que esta preso num poste fica na coordenada dele
+        try { itens = Postes.resolver(Repo.diagramas(cidade.id)) } catch (e: ErroServidor) { erro = tratar(e) }
         tracados = try { Repo.tracados(cidade.id) } catch (e: ErroServidor) { emptyList() }
     }
 
@@ -256,7 +263,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         val proj = mapa.projection
         val raio = 42 * ctx.resources.displayMetrics.density
         val a = proj.toPixels(GeoPoint(item.lat!!, item.lon!!), null)
-        return itens.orEmpty().filter { it.lat != null && it.lon != null }.filter {
+        return itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty() }.filter {
             val b = proj.toPixels(GeoPoint(it.lat!!, it.lon!!), null)
             val dx = (a.x - b.x).toFloat(); val dy = (a.y - b.y).toFloat()
             dx * dx + dy * dy <= raio * raio
@@ -299,20 +306,25 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         }
         val pontos = mutableListOf<GeoPoint>()
         tracados.forEach { tr -> tr.pontos.forEach { pontos += GeoPoint(it.first, it.second) } }
-        itens.orEmpty().filter { it.lat != null && it.lon != null }
-            .sortedBy { it.id == escolhido?.id }
+        // M1.5: o que esta preso num poste nao ganha pino - o do poste mostra quantos tem
+        itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty() }
+            .sortedBy { it.id == escolhido?.id || it.noLugar.contains(escolhido?.id) }
             .forEach { item ->
                 val ponto = GeoPoint(item.lat!!, item.lon!!)
                 pontos += ponto
                 mapa.overlays.add(Marker(mapa).apply {
                     position = ponto
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo, item.id == escolhido?.id))
+                    icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo,
+                        item.id == escolhido?.id || escolhido?.poste == item.id || escolhido?.juntoDe == item.id,
+                        item.noLugar.size))
                     title = item.titulo
                     setOnMarkerClickListener { _, _ ->
                         pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
                         val perto = vizinhos(item)
-                        if (perto.size > 1) { grupo = perto; escolhido = null }
+                        // M1.5: poste com equipamentos abre direto o cartao dele (com a lista)
+                        if (item.tipo == "POSTE" && item.noLugar.isNotEmpty()) { grupo = emptyList(); escolhido = item }
+                        else if (perto.size > 1) { grupo = perto; escolhido = null }
                         else { grupo = emptyList(); escolhido = item }
                         true
                     }
@@ -357,13 +369,30 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     // M0.13: caiu ou voltou a rede -> troca entre o mapa online e o baixado
     LaunchedEffect(MapaOffline.comRede, Tema.sol) { MapaOffline.aplicar(mapa, ctx, fonte) }
 
+    /** M1.5: prende no poste um item que ja estava no mesmo lugar dele */
+    fun prender(item: ItemDiagrama) {
+        val poste = itens?.firstOrNull { it.id == item.juntoDe } ?: return
+        escopo.launch {
+            try {
+                val d = Repo.abrir(cidade.id, item.id)
+                Local.atualizar(d.conteudo, item.tipo, item.titulo, item.endereco, poste.lat, poste.lon, poste.id)
+                val sv = Repo.salvar(cidade.id, item.id, d.conteudo, d.versao)
+                aviso = "${item.titulo} preso no poste ${poste.titulo}" +
+                        if (sv.enviado) "." else " (salvo no celular, envia quando tiver internet)."
+                recarregar++
+            } catch (e: ErroServidor) { aviso = tratar(e) }
+        }
+    }
+
     fun trocarFonte() {
         fonte = if (fonte == "mapa") "satelite" else "mapa"
         Preferencias.guardarFonteMapa(ctx, fonte)
         MapaOffline.aplicar(mapa, ctx, fonte)
     }
 
-    fun minhaPosicao(): GeoPoint? = if (permitido) eu.myLocation else null
+    /** M1.5: so a leitura de agora (ate 5 s). Sem leitura recente: null, nunca uma posicao velha. */
+    fun leituraAgora(): Location? = if (permitido) eu.lastFix?.takeIf { it.idadeMs() <= GPS_VALIDO_MS } else null
+    fun minhaPosicao(): GeoPoint? = leituraAgora()?.let { GeoPoint(it.latitude, it.longitude) }
 
     val escolherKml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) escopo.launch {
@@ -472,7 +501,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     else aviso = "Procurando o GPS... (ligue a localização do celular)"
                 }) { Icon(Icons.Outlined.MyLocation, "Minha posição") }
                 ExtendedFloatingActionButton(
-                    onClick = { aoEquipamento(null, minhaPosicao() ?: mapa.mapCenter as GeoPoint) },
+                    // M1.5: com GPS permitido, o cadastro abre lendo o GPS na hora (com ou sem internet);
+                    // sem permissao continua sendo o centro do mapa
+                    onClick = { aoEquipamento(null, if (permitido) null else mapa.mapCenter as GeoPoint) },
                     icon = { Icon(Icons.Outlined.Add, null) },
                     text = { Text("Local aqui") })
             }
@@ -596,8 +627,13 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 // a lista pode ter sido recarregada (fotos novas, envio da fila): vale a atual
                 val item = itens?.firstOrNull { it.id == item0.id } ?: item0
                 CartaoEquipamento(item, Modifier.align(Alignment.BottomCenter).padding(10.dp),
+                                  todos = itens.orEmpty(),
+                                  aoEscolher = { escolhido = it },
+                                  aoNovoNoPoste = { aoNovoNoPoste(item) },
+                                  aoPrender = { prender(item) },
                                   aoDetalhes = { aoEquipamento(item, null) },
                                   aoCorrigir = { corrigir = item },
+                                  aoExcluir = { excluir = item },
                                   aoFusoes = { aoFusoes(item) },
                                   aoObservacao = { editarObs = item },
                                   fotos = {
@@ -621,8 +657,10 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             cancelarImport = false
             importando = Triple(0, 1, "Preparando...")
             escopo.launch {
+                val postesAtuais = itens.orEmpty().filter { it.tipo == "POSTE" }
+                    .map { Kml.PosteConhecido(it.id, it.titulo, it.lat, it.lon) }
                 val r = ImportarKml.importar(cidade, lido, escolhas, comTr, pular, itens.orEmpty().map { it.titulo }.toSet(),
-                                             tracados, { cancelarImport }) { f, t, txt -> importando = Triple(f, t, txt) }
+                                             tracados, postesAtuais, { cancelarImport }) { f, t, txt -> importando = Triple(f, t, txt) }
                 importando = null
                 enquadrado = false; recarregar++
                 val partes = ArrayList<String>()
@@ -693,20 +731,42 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             confirmButton = { TextButton(onClick = { semLocalAberto = false }) { Text("Fechar") } },
         )
     }
+    excluir?.let { item ->
+        PerguntaExcluir(item, aoCancelar = { excluir = null }, aoConfirmar = {
+            excluir = null
+            escopo.launch {
+                try {
+                    val foi = excluirLocal(cidade, item)
+                    // "Excluído: Falha 27" (antes "Falha 27 excluído" parecia erro)
+                    aviso = "Excluído: ${item.titulo}" +
+                            if (foi) "" else " (sem internet: sai do servidor quando a internet voltar)"
+                    escolhido = null
+                    recarregar++
+                } catch (e: ErroServidor) { aviso = textoErroExcluir(e, tratar) }
+            }
+        })
+    }
     corrigir?.let { item ->
-        val p = minhaPosicao()
-        val precisao = eu.myLocationProvider?.lastKnownLocation?.accuracy
+        // M1.5: relê o GPS a cada segundo enquanto a pergunta esta aberta
+        var tique by remember { mutableIntStateOf(0) }
+        LaunchedEffect(item.id) { while (true) { delay(1000); tique++ } }
+        val leitura = remember(tique) { leituraAgora() }
+        val p = leitura?.let { GeoPoint(it.latitude, it.longitude) }
+        val precisao = leitura?.accuracy
         AlertDialog(
             onDismissRequest = { corrigir = null },
             title = { Text("Corrigir a localização") },
             text = {
-                Text(if (p == null) "Ainda sem sinal de GPS. Espere uns segundos (ligue a localização do celular)."
+                val poste = itens?.firstOrNull { it.id == item.poste }
+                if (poste != null) Text("${item.titulo} está preso no poste ${poste.titulo}: a localização é a do poste. " +
+                                        "Corrija a posição do poste (ou tire do poste em Detalhes).")
+                else Text(if (p == null) "Ainda sem sinal de GPS. Espere uns segundos (ligue a localização do celular)."
                      else "Colocar ${item.titulo} na sua posição atual?\n\n" +
                          "%.6f, %.6f".format(p.latitude, p.longitude) +
                          (precisao?.let { "\nPrecisao do GPS: ±%.0f m".format(it) } ?: ""))
             },
             confirmButton = {
-                TextButton(enabled = p != null, onClick = {
+                TextButton(enabled = p != null && item.poste.isEmpty(), onClick = {
                     corrigir = null
                     escopo.launch {
                         try {
@@ -751,7 +811,10 @@ fun Selo(tipo: String) {
 @Composable
 private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                               aoDetalhes: () -> Unit, aoCorrigir: () -> Unit, aoFusoes: () -> Unit,
-                              aoObservacao: () -> Unit = {}, fotos: @Composable () -> Unit = {}) {
+                              aoObservacao: () -> Unit = {}, fotos: @Composable () -> Unit = {},
+                              todos: List<ItemDiagrama> = emptyList(), aoEscolher: (ItemDiagrama) -> Unit = {},
+                              aoNovoNoPoste: () -> Unit = {}, aoPrender: () -> Unit = {},
+                              aoExcluir: () -> Unit = {}) {
     Card(modifier = modifier.fillMaxWidth(),
          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) {
@@ -759,10 +822,58 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 IconeTipo(item.tipo, 26)
                 Spacer(Modifier.width(10.dp))
                 Selo(if (item.semDiagrama) Tipos.rotulo(item.tipo).uppercase() else item.tipo)
-                Text(item.titulo, fontSize = 18.sp)
+                Text(item.titulo, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = aoExcluir) {
+                    Icon(Icons.Outlined.Delete, "Excluir", tint = MaterialTheme.colorScheme.error)
+                }
             }
             if (item.endereco.isNotEmpty()) Text(item.endereco, fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            // M1.5: preso num poste - toque leva ao poste
+            todos.firstOrNull { it.id == item.poste }?.let { poste ->
+                androidx.compose.material3.Surface(onClick = { aoEscolher(poste) }, color = Color.Transparent,
+                                                   modifier = Modifier.padding(top = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconeTipo("POSTE", 16); Spacer(Modifier.width(6.dp))
+                        Text("No poste ${poste.titulo} (a localização é a do poste)", fontSize = 13.sp)
+                    }
+                }
+            }
+            todos.firstOrNull { it.id == item.juntoDe }?.let { poste ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    androidx.compose.material3.Surface(onClick = { aoEscolher(poste) }, color = Color.Transparent,
+                                                       modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconeTipo("POSTE", 16); Spacer(Modifier.width(6.dp))
+                            Text("No mesmo lugar do poste ${poste.titulo} (sem vínculo)", fontSize = 13.sp)
+                        }
+                    }
+                    if (item.tipo in Tipos.noPoste) TextButton(onClick = aoPrender) { Text("Prender") }
+                }
+            }
+            // M1.5: o poste nao tem diagrama - mostra o que esta preso nele
+            if (item.tipo == "POSTE") {
+                val presos = item.noPoste.mapNotNull { id -> todos.firstOrNull { it.id == id } }
+                val juntos = item.noLocal.mapNotNull { id -> todos.firstOrNull { it.id == id } }
+                Text(if (presos.isEmpty() && juntos.isEmpty()) "Nenhum equipamento neste poste"
+                     else "Equipamentos neste poste (${presos.size + juntos.size})",
+                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                     modifier = Modifier.padding(top = 8.dp))
+                for (e in presos + juntos) androidx.compose.material3.Surface(onClick = { aoEscolher(e) },
+                        shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconeTipo(e.tipo, 20); Spacer(Modifier.width(10.dp))
+                        Selo(if (e.semDiagrama) Tipos.rotulo(e.tipo).uppercase() else e.tipo)
+                        Text(e.titulo, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        if (e.juntoDe.isNotEmpty()) Text("sem vínculo", fontSize = 11.sp,
+                                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                OutlinedButton(onClick = aoNovoNoPoste, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text("Adicionar equipamento no poste")
+                }
+            }
             if (!item.semDiagrama)
                 Text("${item.equipamentos} equipamento${if (item.equipamentos == 1) "" else "s"}  ·  ${item.fusoes} fusões" +
                      (if (item.alteradoPor.isNotEmpty()) "  ·  por ${item.alteradoPor}" else ""),

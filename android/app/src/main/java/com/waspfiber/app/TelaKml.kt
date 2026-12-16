@@ -73,6 +73,7 @@ object ImportarKml {
     /** cria os itens (um por ponto; sem internet ficam na fila) e manda os traçados */
     suspend fun importar(cidade: Cidade, lido: Kml.Lido, escolhas: Map<String, String>, comTracados: Boolean,
                          pular: Boolean, usados0: Set<String>, tracadosAtuais: List<Tracado>,
+                         postesAtuais: List<Kml.PosteConhecido> = emptyList(),
                          cancelado: () -> Boolean, progresso: (Int, Int, String) -> Unit): Resultado {
         val usados = usados0.map { it.trim().lowercase() }.toMutableSet()
         val fila = mutableListOf<Triple<String, String, Kml.Ponto>>()
@@ -93,6 +94,9 @@ object ImportarKml {
                 fila += Triple(tipo, nome, p)
             }
         }
+        // M1.5: postes primeiro, pra CEO / CTO / Reserva do arquivo ja nascerem presos neles
+        fila.sortBy { it.first != "POSTE" }
+        val postes = postesAtuais.toMutableList()
         var tracados = if (comTracados) lido.linhas else emptyList()
         if (pular) {
             fun chave(nome: String, pts: List<Pair<Double, Double>>): String {
@@ -112,8 +116,11 @@ object ImportarKml {
             if (cancelado()) { parou = "Cancelado no meio: o que já foi criado ficou."; break }
             progresso(k, total, "${Tipos.rotulo(tipo)} · $nome")
             try {
-                Repo.criarDiagrama(cidade.id, nome, Local.novoDiagrama(tipo, nome, cidade.titulo, p.endereco,
-                                                                       p.lat, p.lon, p.desc.take(4000)))
+                val poste = if (tipo in Tipos.noPoste) postes.firstOrNull { it.id == Kml.posteDoPonto(p, postes) } else null
+                val criado = Repo.criarDiagrama(cidade.id, nome, Local.novoDiagrama(
+                    tipo, nome, cidade.titulo, p.endereco, poste?.lat ?: p.lat, poste?.lon ?: p.lon,
+                    p.desc.take(4000), poste?.id.orEmpty()))
+                if (tipo == "POSTE") postes += Kml.PosteConhecido(criado.id, nome, p.lat, p.lon)
                 criados++
             } catch (e: ErroServidor) {
                 if (e.status == 401) { parou = e.message.orEmpty(); break }

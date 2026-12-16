@@ -191,3 +191,11 @@ MASCARAS.update({
     ('upload', 14): 'eNpjYMAELS1InAlfvkyAcyY+X7To+UQoR/qixsSJGhelEbITkU3BwdMSABIlJUBCQIuB4VIATEHAJXTeho1pULBxAwOD6uYzULBZFc3BABNMIts=',
     ('upload', 18): 'eNpjYMAFbG3RBIL+/g1CFfj1/v2vIBSBQwcOHEIS0v91iGvfPq5Dv/RhIlr9XAz79jFw9WshmwQUQQN4RdhNkUVM2RkYSr+DmWVlYOp7KQND7X9kzf9rsYlk/rdECFj+z2RgEHr5Hwm8FAKKCyWkwUGCELagAgAofzu7',
 })
+
+# B1.8: Poste (desenho nosso: poste com cruzeta, isoladores e mao-francesa)
+MASCARAS.update({
+    ('local-poste', 14): 'eNpjYMAEOTlwpksEw/z5DBEuYI7E/O0O24FovgSI1/8fCvohSnlu//59mweuU+fzZx0kMxcvRrYBaCZRPJ6Yw4dj4Gaa3L5//7YJpnsBWBEiYw==',
+    ('local-poste', 18): 'eNpjYMAFHBzQRfbvR+Yl3IeI3E+ACgj0/1dQOH5cQeF/vwBE5PV/OHgNEXFJSLj+//Xr/9cTElzgJul8/v//sw6KVRH//0eg2X74MH73UE/kPsjB91H82gAECbhCCgDh+jb7',
+    ('local-poste', 24): 'eNpjYCAbnD+PXfz/f+xKweKomsBCCAIKQhr+/29ogBMhMPHv/1HAd4T6hobn/+//B6LnQGYIsg02v0FKf9tgOKkAJF6AxfnL//9fjs1bPP//8xDr38Enfh4SZueJFScWAACNrmJN',
+    ('local-poste', 32): 'eNrt07ENhSAQBmAKS8ewcIAbhQGutLBwB8e4gmEcgFEsLSx+TwlBjZAXY/n+kBDywRUHGPNpiMoMFDcwwM9ipU3eir37AkkuWO4OuOQOuGBlFSZmFkB0mnSbrZKPeMj4u2t95n4F/DHWXpfn+iFdPNlluuMCu1z3ar+zr7PtbWZgbgr9H4Dh3f383VB8P5R7+zH0xvf6IfThh90Agdqwkw==',
+})

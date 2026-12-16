@@ -11,6 +11,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -54,6 +55,14 @@ object Preferencias {
 }
 
 // ---------------- GPS ----------------
+/** Ha quanto tempo (ms) o GPS fez esta leitura. Usa o relogio do aparelho desde o boot,
+ *  que nao depende da hora certa nem de internet. */
+fun Location.idadeMs(): Long = (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000
+
+/** M1.5: leitura com mais que isso nao e "onde estou agora" (o Android guarda a ultima
+ *  posicao conhecida por horas, as vezes de outra cidade). */
+const val GPS_VALIDO_MS = 5000L
+
 /** Ouve o GPS (e a rede, que acha mais rapido) e entrega cada posicao nova.
  *  Chamar parar() ao sair da tela. */
 class Gps(private val ctx: Context, private val aoReceber: (Location) -> Unit) {
@@ -72,7 +81,7 @@ class Gps(private val ctx: Context, private val aoReceber: (Location) -> Unit) {
             try {
                 if (gerente.isProviderEnabled(prov)) {
                     gerente.requestLocationUpdates(prov, 1000L, 0f, ouvinte, Looper.getMainLooper())
-                    gerente.getLastKnownLocation(prov)?.let(aoReceber)
+                    gerente.getLastKnownLocation(prov)?.takeIf { it.idadeMs() <= GPS_VALIDO_MS }?.let(aoReceber)
                     algum = true
                 }
             } catch (_: SecurityException) {
@@ -107,18 +116,20 @@ fun fonteDeTiles(nome: String) = if (nome == "satelite") SateliteEsri else TileS
 object Tipos {
     private val cores = mapOf("POP" to 0xFF406695.toInt(), "CEO" to 0xFF925A23.toInt(),
                               "CTO" to 0xFF236E62.toInt(), "RESERVA" to 0xFF6A4C9C.toInt(),
-                              "FALHA" to 0xFFB3362F.toInt())
+                              "FALHA" to 0xFFB3362F.toInt(), "POSTE" to 0xFF5B6470.toInt())
     private val coresEscuras = mapOf("POP" to 0xFFA3BDE4.toInt(), "CEO" to 0xFFE0B17D.toInt(),
                                      "CTO" to 0xFF8CCAB8.toInt(), "RESERVA" to 0xFFC4B1E6.toInt(),
-                                     "FALHA" to 0xFFF2A199.toInt())
+                                     "FALHA" to 0xFFF2A199.toInt(), "POSTE" to 0xFFB8C0CA.toInt())
     val icones = mapOf("POP" to R.drawable.ic_local_pop, "CEO" to R.drawable.ic_local_ceo,
                        "CTO" to R.drawable.ic_local_cto, "RESERVA" to R.drawable.ic_local_reserva,
-                       "FALHA" to R.drawable.ic_local_falha)
-    /** M0.37: todos os itens do mapa; Reserva Tecnica e Falha nao tem diagrama de fusao */
-    val todos = listOf("POP", "CEO", "CTO", "RESERVA", "FALHA")
-    val semDiagrama = setOf("RESERVA", "FALHA")
-    private val rotulos = mapOf("RESERVA" to "Reserva Técnica", "FALHA" to "Falha")
-    private val prefixos = mapOf("RESERVA" to "Reserva", "FALHA" to "Falha")
+                       "FALHA" to R.drawable.ic_local_falha, "POSTE" to R.drawable.ic_local_poste)
+    /** M0.37: todos os itens do mapa; Reserva Tecnica, Falha e Poste (M1.5) nao tem diagrama de fusao */
+    val todos = listOf("POP", "CEO", "CTO", "RESERVA", "FALHA", "POSTE")
+    val semDiagrama = setOf("RESERVA", "FALHA", "POSTE")
+    /** M1.5: o que pode ficar preso num poste (a localizacao passa a ser a do poste) */
+    val noPoste = setOf("CEO", "CTO", "RESERVA")
+    private val rotulos = mapOf("RESERVA" to "Reserva Técnica", "FALHA" to "Falha", "POSTE" to "Poste")
+    private val prefixos = mapOf("RESERVA" to "Reserva", "FALHA" to "Falha", "POSTE" to "Poste")
     fun rotulo(tipo: String) = rotulos[tipo] ?: tipo
     fun prefixoNome(tipo: String) = prefixos[tipo] ?: tipo
     private const val CONTORNO_CLARO = 0xFFF8FBFA.toInt()
@@ -130,7 +141,7 @@ object Tipos {
             ?: if (claro) 0xFF526560.toInt() else 0xFFA4B2AC.toInt()
 
     /** O próprio ícone do equipamento fica centralizado na coordenada. */
-    fun marcador(ctx: Context, tipo: String, escolhido: Boolean): Bitmap {
+    fun marcador(ctx: Context, tipo: String, escolhido: Boolean, qtd: Int = 0): Bitmap {
         val d = ctx.resources.displayMetrics.density
         val lado = (52 * d).toInt()
         val bmp = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
@@ -164,6 +175,20 @@ object Tipos {
             icone.setBounds(margem, margem, lado - margem, lado - margem)
             icone.setTint(CONTORNO_CLARO)
             icone.draw(c)
+            if (qtd > 0) {
+                // M1.5: poste com equipamentos - bolinha com a quantidade no canto
+                val r = 9f * d
+                val bx = limiteFundo - 2f * d; val by = margemFundo + 2f * d
+                val bola = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE2702A.toInt() }
+                c.drawCircle(bx, by, r, bola)
+                bola.style = Paint.Style.STROKE; bola.color = CONTORNO_CLARO; bola.strokeWidth = 1.5f * d
+                c.drawCircle(bx, by, r, bola)
+                val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFFFFF.toInt(); textSize = 11f * d; textAlign = Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                }
+                c.drawText(if (qtd < 100) qtd.toString() else "99+", bx, by - (txt.descent() + txt.ascent()) / 2, txt)
+            }
         }
         return bmp
     }

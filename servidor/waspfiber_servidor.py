@@ -80,7 +80,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.7"
+VERSAO_SERVIDOR = "B1.8"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -245,8 +245,27 @@ ASSINATURAS_IMAGEM = {"jpg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n"}
 TIPO_DA_IMAGEM = {"jpg": "image/jpeg", "png": "image/png"}
 MAX_TRACADOS = 5000                    # B0.89: tracados (linhas do KML) por cidade
 MAX_PONTOS_TRACADO = 20000
+TIPOS_NO_POSTE = ("CEO", "CTO", "RESERVA")  # B1.8: o que pode ficar preso num poste
 MAX_OBSERVACAO = 4000                  # B0.88: letras da observacao do local
 ID_IMAGEM = re.compile(r"[0-9a-f]{64}\.(jpg|png)")
+
+
+def resolver_postes(itens):
+    """B1.8: CEO / CTO / Reserva Tecnica presa num poste fica na coordenada do
+    poste (mexeu o poste, vai junto); o poste ganha "no_poste" com o que esta
+    nele. Vinculo com poste que nao existe mais (ou nao e poste) e ignorado."""
+    postes = {i["id"]: i for i in itens if i.get("tipo") == "POSTE"}
+    for p in postes.values():
+        p["no_poste"] = []
+    for i in itens:
+        p = postes.get(i.get("poste") or "")
+        if p is None or i.get("tipo") not in TIPOS_NO_POSTE:
+            i["poste"] = ""
+            continue
+        p["no_poste"].append({"id": i["id"], "tipo": i["tipo"], "titulo": i["titulo"]})
+        if p.get("tem_coordenada"):
+            i.update(lat=p["lat"], lon=p["lon"], tem_coordenada=True)
+    return itens
 
 
 def tipo_da_imagem(bruto):
@@ -1318,7 +1337,7 @@ class Armazem:
         item = {"id": did, "titulo": did, "tipo": "", "endereco": "", "equipamentos": 0,
                 "fusoes": 0, "tem_coordenada": False, "modificado": os.path.getmtime(caminho),
                 "versao": versao_de(bruto), "alterado_por": "", "erro": "", "imagens": [],
-                "observacao": "", "observacao_por": "", "observacao_em": ""}
+                "observacao": "", "observacao_por": "", "observacao_em": "", "poste": ""}
         try:
             dados = json.loads(bruto.decode("utf-8"))
             local = dados.get("local") or {}
@@ -1329,7 +1348,10 @@ class Armazem:
                         tem_coordenada=False,
                         equipamentos=len(dados.get("equipamentos") or []),
                         fusoes=len(dados.get("fusoes") or []),
-                        alterado_por=meta.get("alterado_por", ""))
+                        alterado_por=meta.get("alterado_por", ""),
+                        # B1.8: CEO / CTO / Reserva Tecnica presa num poste (id do poste)
+                        poste=str(local.get("poste") or "").strip()
+                        if str(local.get("tipo") or "") in TIPOS_NO_POSTE else "")
             # B0.48: cabos ligados a outro local (pro mapa da cidade desenhar a rota)
             cabos = []
             for eq in dados.get("equipamentos") or []:
@@ -1366,8 +1388,9 @@ class Armazem:
         for nome in os.listdir(pasta) if os.path.isdir(pasta) else []:
             if nome.endswith(EXTENSAO):
                 itens.append(self._resumo(os.path.join(pasta, nome), nome[:-len(EXTENSAO)]))
-        ordem = {"POP": 0, "CEO": 1, "CTO": 2, "RESERVA": 3, "FALHA": 4}
-        return sorted(itens, key=lambda i: (ordem.get(i["tipo"], 5), slug(i["titulo"])))
+        resolver_postes(itens)
+        ordem = {"POP": 0, "CEO": 1, "CTO": 2, "RESERVA": 3, "FALHA": 4, "POSTE": 5}
+        return sorted(itens, key=lambda i: (ordem.get(i["tipo"], 6), slug(i["titulo"])))
 
     def ler_diagrama(self, empresa_id, cidade_id, diagrama_id):
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)

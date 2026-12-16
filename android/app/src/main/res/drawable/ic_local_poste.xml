@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- B1.8 / M1.5: poste com cruzeta (o mesmo desenho do programa de PC) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12,3 V21 M5,7.5 H19 M7,7.5 V5 M17,7.5 V5 M12,12 L8.5,7.5 M12,12 L15.5,7.5 M9,21 H15" />
+</vector>

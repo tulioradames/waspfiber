@@ -897,6 +897,36 @@ checar(os.path.getsize(PASTA_TESTE + "/t_desbal.pdf") > 1000
        "SVG, PDF, relatorio e CSV com desbalanceado")
 pendencias(_volta)
 
+print("== poste (B1.8) ==")
+import waspfiber_kml as kml
+checar(mapa.normalizar_local({"tipo": "CTO", "poste": " poste-1 "})["poste"] == "poste-1"
+       and mapa.normalizar_local({"tipo": "POP", "poste": "poste-1"})["poste"] == ""
+       and mapa.normalizar_local({"tipo": "FALHA", "poste": "poste-1"})["poste"] == "",
+       "so CEO, CTO e Reserva ficam presas em poste")
+_postes = [{"id": "p1", "nome": "Poste 12", "lat": -7.0, "lon": -35.0},
+           {"id": "p2", "nome": "Poste 13", "lat": -7.001, "lon": -35.0}]
+checar(kml.poste_do_ponto({"poste": "poste 13", "lat": -7.0, "lon": -35.0}, _postes) == "p2",
+       "KMZ: o nome do poste (wasp_poste) vale primeiro")
+checar(kml.poste_do_ponto({"lat": -7.00001, "lon": -35.00001}, _postes) == "p1"
+       and kml.poste_do_ponto({"lat": -7.0005, "lon": -35.0}, _postes) == "",
+       "KMZ: sem nome, so o poste a ate 3 m")
+checar([kml.adivinhar_tipo(n) for n in ("Poste 33", "PST-12", "CTO Poste 33", "Reserva poste 4")]
+       == ["POSTE", "POSTE", "CTO", "RESERVA"], "adivinha Poste pelo nome sem roubar CTO/Reserva")
+_it = [{"id": "p", "tipo": "POSTE", "titulo": "P", "lat": -7.0, "lon": -35.0, "tem_coordenada": True},
+       {"id": "c", "tipo": "CTO", "titulo": "C", "poste": "p", "tem_coordenada": False},
+       {"id": "x", "tipo": "POP", "titulo": "X", "poste": "p", "tem_coordenada": False}]
+resolver_postes(_it)
+checar(_it[1]["lat"] == -7.0 and _it[2]["poste"] == "" and [e["id"] for e in _it[0]["no_poste"]] == ["c"],
+       "resolver_postes no programa (servidor antigo)")
+_it = [{"id": "p", "tipo": "POSTE", "titulo": "P", "lat": -7.0, "lon": -35.0, "tem_coordenada": True},
+       {"id": "c", "tipo": "CTO", "titulo": "C", "lat": -7.00001, "lon": -35.00001, "tem_coordenada": True},
+       {"id": "f", "tipo": "FALHA", "titulo": "F", "lat": -7.0, "lon": -35.0, "tem_coordenada": True},
+       {"id": "l", "tipo": "CEO", "titulo": "L", "lat": -7.001, "lon": -35.0, "tem_coordenada": True}]
+resolver_postes(_it)
+checar([e["id"] for e in _it[0]["no_local"]] == ["c", "f"] and _it[1]["junto_de"] == "p"
+       and _it[3]["junto_de"] == "" and _it[1]["poste"] == "" and len(no_lugar_do_poste(_it[0])) == 2,
+       "sem vinculo mas no mesmo lugar do poste: o poste conta e lista (longe nao)")
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))

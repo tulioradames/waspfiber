@@ -33,7 +33,9 @@ sealed interface Tela {
     data object Mapas : Tela
     data class Mapa(val cidade: Cidade) : Tela
     /** item == null: equipamento novo (no ponto sugerido) */
-    data class Equipamento(val cidade: Cidade, val item: ItemDiagrama?, val ponto: GeoPoint?) : Tela
+    data class Equipamento(val cidade: Cidade, val item: ItemDiagrama?, val ponto: GeoPoint?,
+                           /** M1.5: equipamento novo ja preso neste poste */
+                           val poste: String = "") : Tela
     /** o diagrama de fusao do POP / CEO / CTO */
     data class Fusoes(val cidade: Cidade, val item: ItemDiagrama) : Tela
     /** M0.39: alterar o desenho de um tracado (KML) ou de um cabo entre locais */
@@ -209,11 +211,16 @@ fun App() {
                                  aoFusoes = { ir(Tela.Fusoes(tela.cidade, it)) },
                                  aoAlterarTracado = { ir(Tela.AlterarTracado(tela.cidade, it)) },
                                  aoAlterarCabo = { item, cabo -> ir(Tela.AlterarCabo(tela.cidade, item, cabo)) },
+                                 aoNovoNoPoste = { p ->
+                                     ir(Tela.Equipamento(tela.cidade, null,
+                                                         if (p.lat != null && p.lon != null) GeoPoint(p.lat, p.lon) else null, p.id))
+                                 },
                                  tratar = ::tratar)
         is Tela.AlterarTracado -> TelaAlterarTracado(tela.cidade, tela.tracado, aoVoltar = ::voltar, tratar = ::tratar)
         is Tela.AlterarCabo -> TelaAlterarRotaCabo(tela.cidade, tela.item, tela.cabo, aoVoltar = ::voltar,
                                                    tratar = ::tratar)
         is Tela.Equipamento -> TelaEquipamento(tela.cidade, tela.item, tela.ponto,
+                                               posteInicial = tela.poste,
                                                aoVoltar = ::voltar,
                                                aoFusoes = { ir(Tela.Fusoes(tela.cidade, it)) },
                                                tratar = ::tratar)

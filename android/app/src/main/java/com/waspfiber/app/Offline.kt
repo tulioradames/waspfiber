@@ -21,7 +21,9 @@ import java.util.Locale
 
 /** um diagrama alterado (ou criado) neste celular sem internet */
 data class Pendente(val cidade: String, val diagrama: String, val titulo: String, val criar: Boolean,
-                    val conflito: String, val erro: String, val quando: Long)
+                    val conflito: String, val erro: String, val quando: Long,
+                    /** M1.5: exclusao feita sem internet, esperando ir ao servidor */
+                    val excluir: Boolean = false)
 
 /** o que as telas mostram sobre o modo offline */
 object EstadoOffline {
@@ -69,6 +71,10 @@ object Repo {
     private fun arqCidades() = File(pasta("cache"), "cidades.json")
     private fun arqFila(cid: String, did: String) = File(pasta("fila"), "${cid}__${did}.json")
     private fun arqRenomeados() = File(pasta("cache"), "renomeados.json")
+    /** M1.5: exclusoes feitas sem internet */
+    private fun arqExcluir(cid: String, did: String) = File(pasta("fila_excluir"), "${cid}__${did}.json")
+    private fun excluidosDa(cid: String): Set<String> = pasta("fila_excluir").listFiles().orEmpty()
+        .mapNotNull { ler(it) }.filter { it.optString("cidade") == cid }.map { it.optString("diagrama") }.toSet()
     /** cidades criadas sem internet (M0.9): enviadas antes dos locais delas */
     private fun pastaCidadesNovas() = pasta("fila_cidades")
     private const val PREFIXO_CIDADE = "local-cidade-"
@@ -151,6 +157,7 @@ object Repo {
                 for (k in listOf("observacao", "observacao_por", "observacao_em")) novo.put(k, antigo.optString(k))
             itens[did] = novo
         }
+        for (d in excluidosDa(cid)) itens.remove(d)        // M1.5: excluido aqui, ainda nao enviado
         for ((did, j) in itens) {
             val antes = InfoImagem.lista(j.optJSONArray("imagens"))
             val depois = comFotosPendentes(cid, did, antes)
@@ -284,6 +291,39 @@ object Repo {
             offline(0)
             Salvo(vb, false)
         }
+    }
+
+    /** M1.5: exclui um local (no servidor ele vai pra lixeira). Sem internet: fica na fila e some
+     *  do mapa deste celular ja. Devolve se ja chegou ao servidor. */
+    suspend fun excluirDiagrama(cid0: String, did0: String, titulo: String): Boolean {
+        val cid = resolver(cid0)
+        val did = resolver(did0)
+        fun limpar() { arqFila(cid, did).delete(); arqCache(cid, did).delete(); tirarDaLista(cid, did); atualizarEstado() }
+        // criado sem internet e ainda nao enviado: basta esquecer
+        if (cidadeLocal(cid) || ler(arqFila(cid, did))?.optBoolean("criar") == true) { limpar(); return true }
+        return try {
+            Api.excluirDiagrama(cid, did)
+            limpar(); online(); true
+        } catch (e: ErroServidor) {
+            when {
+                e.status == 404 -> { limpar(); true }        // ja tinha sido excluido
+                e.semConexao -> {
+                    arqFila(cid, did).delete()               // alteracao que ia subir perde o sentido
+                    gravar(arqExcluir(cid, did), JSONObject().put("cidade", cid).put("diagrama", did)
+                        .put("titulo", titulo).put("quando", System.currentTimeMillis()).put("erro", ""))
+                    atualizarEstado(); offline(0); false
+                }
+                else -> throw e
+            }
+        }
+    }
+
+    private fun tirarDaLista(cid: String, did: String) {
+        val c = ler(arqLista(cid)) ?: return
+        val l = c.optJSONArray("lista") ?: return
+        val nova = JSONArray()
+        for (i in 0 until l.length()) l.optJSONObject(i)?.let { if (it.optString("id") != did) nova.put(it) }
+        gravar(arqLista(cid), c.put("lista", nova))
     }
 
     private fun enfileirar(cid: String, did: String, conteudo: JSONObject, versaoBase: String,
@@ -452,6 +492,10 @@ object Repo {
         }.plus(pastaCidadesNovas().listFiles().orEmpty().mapNotNull { f ->
             val c = ler(f) ?: return@mapNotNull null
             Pendente(c.optString("id"), "", "Cidade " + c.optString("titulo"), true, "", c.optString("erro"), c.optLong("quando"))
+        }).plus(pasta("fila_excluir").listFiles().orEmpty().mapNotNull { f ->
+            val e = ler(f) ?: return@mapNotNull null
+            Pendente(e.optString("cidade"), e.optString("diagrama"), "Excluir " + e.optString("titulo"), false, "",
+                     e.optString("erro"), e.optLong("quando"), excluir = true)
         }).sortedBy { it.quando }
     }
 
@@ -540,6 +584,24 @@ object Repo {
                     }
                 }
             }
+            // M1.5: exclusoes (depois das alteracoes: ex. soltar os presos num poste antes de excluir o poste)
+            for (f in pasta("fila_excluir").listFiles().orEmpty().sortedBy { it.name }) {
+                val e0 = ler(f) ?: continue
+                if (e0.optString("erro").isNotEmpty()) continue
+                val cid = e0.optString("cidade"); val did = e0.optString("diagrama")
+                try {
+                    try { Api.excluirDiagrama(cid, did) } catch (e: ErroServidor) { if (e.status != 404) throw e }
+                    f.delete(); arqCache(cid, did).delete(); tirarDaLista(cid, did)
+                    enviados++
+                    withContext(Dispatchers.Main) { EstadoOffline.semConexao = false }
+                } catch (e: ErroServidor) {
+                    when {
+                        e.semConexao -> { withContext(Dispatchers.Main) { EstadoOffline.semConexao = true }; break }
+                        e.status == 401 -> break
+                        else -> gravar(f, e0.put("erro", e.message ?: "erro"))
+                    }
+                }
+            }
             // M0.36: fotos dos locais (depois dos locais criados sem internet ganharem id)
             if (fotosPendentes() > 0 && enviarFotosDosLocais()) enviados++
         } finally {
@@ -582,6 +644,11 @@ object Repo {
 
     /** conflito: manter a versao deste celular (manda por cima) */
     fun manterMinha(p: Pendente) {
+        if (p.excluir) {                        // M1.5: exclusao recusada: tenta de novo
+            val fe = arqExcluir(p.cidade, p.diagrama)
+            ler(fe)?.let { gravar(fe, it.put("erro", "")) }
+            atualizarEstado(); enviarDepois(); return
+        }
         if (p.diagrama.isEmpty()) {             // cidade recusada: tenta de novo
             val fc = File(pastaCidadesNovas(), "${p.cidade}.json")
             ler(fc)?.let { gravar(fc, it.put("erro", "")) }
@@ -594,6 +661,10 @@ object Repo {
 
     /** conflito: ficar com a do servidor (descarta o que foi feito aqui) */
     fun usarDoServidor(p: Pendente) {
+        if (p.excluir) {                        // M1.5: desiste de excluir
+            arqExcluir(p.cidade, p.diagrama).delete()
+            atualizarEstado(); EstadoOffline.rodada++; return
+        }
         if (p.diagrama.isEmpty()) {             // desiste da cidade (e do que foi feito nela)
             File(pastaCidadesNovas(), "${p.cidade}.json").delete()
             pasta("fila").listFiles().orEmpty().filter { ler(it)?.optString("cidade") == p.cidade }.forEach { it.delete() }
@@ -612,6 +683,7 @@ object Repo {
             .put("equipamentos", c.optJSONArray("equipamentos")?.length() ?: 0)
             .put("fusoes", c.optJSONArray("fusoes")?.length() ?: 0).put("alterado_por", "")
             .put("versao", "").put("observacao", local.optString("obs").trim())
+            .put("poste", if (local.optString("tipo") in Tipos.noPoste) local.optString("poste") else "")
         if (local.has("lat") && !local.isNull("lat") && local.has("lon") && !local.isNull("lon")) {
             r.put("lat", local.optDouble("lat")).put("lon", local.optDouble("lon"))
         }

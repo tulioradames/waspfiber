@@ -20,10 +20,13 @@ object Kml {
     const val MAX_KML = 100 * 1024 * 1024
     const val COR_TRACADO = "#e2702a"
     val CORES = mapOf("POP" to "#406695", "CEO" to "#925a23", "CTO" to "#236e62",
-                      "RESERVA" to "#6a4c9c", "FALHA" to "#b3362f")
+                      "RESERVA" to "#6a4c9c", "FALHA" to "#b3362f", "POSTE" to "#5b6470")
+    /** M1.5: sem wasp_poste, um CEO/CTO/Reserva a ate esta distancia de um poste fica preso nele */
+    const val RAIO_POSTE_M = 3.0
 
+    /** poste: o nome do poste onde o ponto fica (ExtendedData wasp_poste) */
     data class Ponto(val nome: String, val lat: Double, val lon: Double, val desc: String,
-                     val pasta: String, val tipo: String, val endereco: String = "")
+                     val pasta: String, val tipo: String, val endereco: String = "", val poste: String = "")
     data class Linha(val nome: String, val pontos: List<Pair<Double, Double>>, val cor: String,
                      val desc: String, val pasta: String)
     data class Lido(val titulo: String, val pontos: List<Ponto>, val linhas: List<Linha>, val poligonos: Int)
@@ -41,6 +44,8 @@ object Kml {
         "POP" to Regex("\\bpops?\\b|\\bpop[-_ ]|\\bcpd\\b|\\bolt\\b"),
         "CEO" to Regex("\\bceos?\\b|\\bceo[-_ 0-9]|\\bemenda|\\bcx\\.? ?emenda"),
         "CTO" to Regex("\\bctos?\\b|\\bcto[-_ 0-9]|\\bnaps?\\b|\\bcaixa de atendimento|\\bterminal"),
+        // M1.5: depois das caixas - "CTO Poste 33" e CTO
+        "POSTE" to Regex("\\bpostes?\\b|\\bposte[-_ 0-9]|\\bpst[-_ ]?[0-9]"),
     )
 
     fun adivinharTipo(vararg textos: String): String {
@@ -192,12 +197,17 @@ object Kml {
             if (desc.isEmpty()) desc = ext.filter { it.value.isNotEmpty() && !it.key.startsWith("wasp_") }
                 .entries.joinToString("\n") { "${it.key}: ${it.value}" }
             val tipoWasp = ext["wasp_tipo"].orEmpty().uppercase(Locale.ROOT)
+            // M1.5: as linhas do poste que o proprio WaspFiber escreve nao viram observacao
+            if (tipoWasp.isNotEmpty()) desc = desc.lines()
+                .filter { !it.startsWith("No poste: ") && !it.startsWith("Equipamentos no poste: ") }
+                .joinToString("\n").trim()
             var nLinha = 0
             for (g in geometrias(pm)) when (tag(g)) {
                 "Point" -> coordenadas(texto(g, "coordinates")).firstOrNull()?.let { (la, lo) ->
                     pontos += Ponto(nome, la, lo, desc, pasta,
                                     if (tipoWasp in Tipos.todos) tipoWasp else adivinharTipo(nome, pasta),
-                                    texto(pm, "address").ifEmpty { ext["wasp_endereco"].orEmpty() })
+                                    texto(pm, "address").ifEmpty { ext["wasp_endereco"].orEmpty() },
+                                    ext["wasp_poste"].orEmpty().trim())
                 }
                 "LineString", "LinearRing" -> coordenadas(texto(g, "coordinates")).takeIf { it.size >= 2 }?.let {
                     nLinha++
@@ -224,6 +234,30 @@ object Kml {
         Grupo(pasta, lista, sugerido, tipos.toSet().size > 1)
     }
 
+    /** distancia em metros (haversine) */
+    fun distanciaM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val f1 = Math.toRadians(lat1); val f2 = Math.toRadians(lat2)
+        val df = f2 - f1; val dl = Math.toRadians(lon2 - lon1)
+        val a = Math.sin(df / 2).let { it * it } + Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2).let { it * it }
+        return 2 * 6371000.0 * Math.asin(minOf(1.0, Math.sqrt(a)))
+    }
+
+    data class PosteConhecido(val id: String, val nome: String, val lat: Double?, val lon: Double?)
+
+    /** M1.5: o poste onde um CEO/CTO/Reserva do KMZ fica: primeiro o nome (wasp_poste),
+     *  senao o poste mais perto a ate [raio] metros. "" = nenhum. */
+    fun posteDoPonto(p: Ponto, postes: List<PosteConhecido>, raio: Double = RAIO_POSTE_M): String {
+        val nome = semAcento(p.poste).trim()
+        if (nome.isNotEmpty()) postes.firstOrNull { semAcento(it.nome).trim() == nome }?.let { return it.id }
+        var melhor = ""; var menor = raio
+        for (q in postes) {
+            if (q.lat == null || q.lon == null) continue
+            val d = distanciaM(p.lat, p.lon, q.lat, q.lon)
+            if (d <= menor) { melhor = q.id; menor = d }
+        }
+        return melhor
+    }
+
     // ------------------------------------------------------------ escrever
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;")
@@ -236,17 +270,26 @@ object Kml {
             "<scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon>" +
             "</IconStyle><LabelStyle><scale>0.8</scale></LabelStyle></Style>\n")
         val comLocal = itens.filter { it.lat != null && it.lon != null }
+        val titulos = itens.associate { it.id to it.titulo }
         for (t in Tipos.todos + "") {
             val lista = comLocal.filter { if (t.isEmpty()) it.tipo !in Tipos.todos else it.tipo == t }
             if (lista.isEmpty()) continue
             sb.append("<Folder><name>").append(esc(if (t.isEmpty()) "Outros" else Tipos.rotulo(t))).append("</name>\n")
             for (it in lista.sortedBy { it.titulo.lowercase(Locale.ROOT) }) {
-                val desc = listOf(it.endereco, it.observacao).filter { s -> s.isNotEmpty() }.joinToString("\n")
+                // M1.5: o vinculo com o poste vai no KMZ (e volta ao importar)
+                val poste = titulos[it.poste].orEmpty()
+                val noPoste = it.noPoste.mapNotNull { id -> titulos[id] }
+                val desc = listOf(it.endereco, if (poste.isNotEmpty()) "No poste: $poste" else "",
+                                  if (noPoste.isNotEmpty()) "Equipamentos no poste: " + noPoste.joinToString(", ") else "",
+                                  it.observacao).filter { s -> s.isNotEmpty() }.joinToString("\n")
                 sb.append("<Placemark><name>").append(esc(it.titulo)).append("</name>")
                 if (desc.isNotEmpty()) sb.append("<description>").append(esc(desc)).append("</description>")
                 if (t.isNotEmpty()) sb.append("<styleUrl>#wasp-${t.lowercase(Locale.ROOT)}</styleUrl>")
                 sb.append("<ExtendedData><Data name=\"wasp_tipo\"><value>").append(esc(it.tipo)).append("</value></Data>")
                 if (it.endereco.isNotEmpty()) sb.append("<Data name=\"wasp_endereco\"><value>").append(esc(it.endereco)).append("</value></Data>")
+                if (poste.isNotEmpty()) sb.append("<Data name=\"wasp_poste\"><value>").append(esc(poste)).append("</value></Data>")
+                if (noPoste.isNotEmpty()) sb.append("<Data name=\"wasp_equipamentos\"><value>")
+                    .append(esc(noPoste.joinToString(" | "))).append("</value></Data>")
                 sb.append("</ExtendedData><Point><coordinates>")
                     .append(String.format(Locale.US, "%.7f,%.7f,0", it.lon, it.lat)).append("</coordinates></Point></Placemark>\n")
             }
