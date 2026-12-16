@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.MoreVert
@@ -122,6 +123,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var resultadoImport by remember { mutableStateOf("") }
     var semLocalAberto by remember { mutableStateOf(false) }
     var corrigir by remember { mutableStateOf<ItemDiagrama?>(null) }
+    var excluir by remember { mutableStateOf<ItemDiagrama?>(null) }   // M1.5
     var pontoNovo by remember { mutableStateOf<GeoPoint?>(null) }       // toque no mapa
     var grupo by remember { mutableStateOf<List<ItemDiagrama>>(emptyList()) } // pinos no mesmo lugar
     var caboEscolhido by remember { mutableStateOf<Pair<ItemDiagrama, CaboLigado>?>(null) }  // B0.48
@@ -631,6 +633,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                   aoPrender = { prender(item) },
                                   aoDetalhes = { aoEquipamento(item, null) },
                                   aoCorrigir = { corrigir = item },
+                                  aoExcluir = { excluir = item },
                                   aoFusoes = { aoFusoes(item) },
                                   aoObservacao = { editarObs = item },
                                   fotos = {
@@ -728,6 +731,20 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             confirmButton = { TextButton(onClick = { semLocalAberto = false }) { Text("Fechar") } },
         )
     }
+    excluir?.let { item ->
+        PerguntaExcluir(item, aoCancelar = { excluir = null }, aoConfirmar = {
+            excluir = null
+            escopo.launch {
+                try {
+                    val foi = excluirLocal(cidade, item)
+                    aviso = "${item.titulo} excluído" +
+                            if (foi) "." else " (sem internet: some do servidor quando a internet voltar)."
+                    escolhido = null
+                    recarregar++
+                } catch (e: ErroServidor) { aviso = textoErroExcluir(e, tratar) }
+            }
+        })
+    }
     corrigir?.let { item ->
         // M1.5: relê o GPS a cada segundo enquanto a pergunta esta aberta
         var tique by remember { mutableIntStateOf(0) }
@@ -795,7 +812,8 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                               aoDetalhes: () -> Unit, aoCorrigir: () -> Unit, aoFusoes: () -> Unit,
                               aoObservacao: () -> Unit = {}, fotos: @Composable () -> Unit = {},
                               todos: List<ItemDiagrama> = emptyList(), aoEscolher: (ItemDiagrama) -> Unit = {},
-                              aoNovoNoPoste: () -> Unit = {}, aoPrender: () -> Unit = {}) {
+                              aoNovoNoPoste: () -> Unit = {}, aoPrender: () -> Unit = {},
+                              aoExcluir: () -> Unit = {}) {
     Card(modifier = modifier.fillMaxWidth(),
          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) {
@@ -803,7 +821,10 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 IconeTipo(item.tipo, 26)
                 Spacer(Modifier.width(10.dp))
                 Selo(if (item.semDiagrama) Tipos.rotulo(item.tipo).uppercase() else item.tipo)
-                Text(item.titulo, fontSize = 18.sp)
+                Text(item.titulo, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = aoExcluir) {
+                    Icon(Icons.Outlined.Delete, "Excluir", tint = MaterialTheme.colorScheme.error)
+                }
             }
             if (item.endereco.isNotEmpty()) Text(item.endereco, fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))

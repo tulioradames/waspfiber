@@ -200,56 +200,18 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         mensagem = ""
         escopo.launch {
             try {
-                if (alvo.tipo == "POSTE") {
-                    // solta os presos antes, deixando-os na coordenada do poste (igual ao PC)
-                    for (preso in Repo.diagramas(cidade.id).filter { it.poste == alvo.id && it.id != alvo.id }) {
-                        val d = Repo.abrir(cidade.id, preso.id)
-                        val c = JSONObject(d.conteudo.toString())
-                        val loc = c.optJSONObject("local") ?: JSONObject()
-                        loc.put("poste", "")
-                        if (alvo.lat != null && alvo.lon != null) loc.put("lat", alvo.lat).put("lon", alvo.lon)
-                        c.put("local", loc)
-                        Repo.salvar(cidade.id, preso.id, c, d.versao)
-                    }
-                }
-                Repo.excluirDiagrama(cidade.id, alvo.id, alvo.titulo)
-                EstadoOffline.rodada++
+                excluirLocal(cidade, alvo)
                 aoVoltar()
             } catch (e: ErroServidor) {
-                mensagem = if (e.status == 409) "Outra pessoa alterou um equipamento preso neste poste. Atualize e tente de novo."
-                           else tratar(e)
+                mensagem = textoErroExcluir(e, tratar)
             } finally {
                 excluindo = false
             }
         }
     }
-    if (perguntarExcluir && item != null) {
-        val presos = if (item.tipo == "POSTE") item.noPoste.size else 0
-        val d = diagrama?.conteudo
-        val nEq = d?.optJSONArray("equipamentos")?.length() ?: 0
-        val nFus = d?.optJSONArray("fusoes")?.length() ?: 0
-        AlertDialog(
-            onDismissRequest = { perguntarExcluir = false },
-            title = { Text("Excluir ${Tipos.rotulo(item.tipo)}?") },
-            text = {
-                Text("\"${item.titulo}\" sai do mapa e vai para a lixeira do servidor " +
-                     "(o administrador consegue recuperar)." +
-                     (if (item.tipo !in Tipos.semDiagrama && (nEq > 0 || nFus > 0))
-                         "\n\nO diagrama de fusão vai junto: ${quantos(nEq, "equipamento")} e " +
-                         "${quantos(nFus, "fusão", "fusões")}." else "") +
-                     (if (presos > 0) "\n\n${quantos(presos, "equipamento preso", "equipamentos presos")} " +
-                         "nele fica${if (presos > 1) "m" else ""} no lugar do poste, sem o vínculo." else "") +
-                     (if (EstadoOffline.semConexao) "\n\nSem internet: some do mapa agora e é excluído " +
-                         "no servidor quando a internet voltar." else ""))
-            },
-            confirmButton = {
-                TextButton(onClick = { perguntarExcluir = false; excluir() }) {
-                    Text("Excluir", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { perguntarExcluir = false }) { Text("Cancelar") } },
-        )
-    }
+    if (perguntarExcluir && item != null)
+        PerguntaExcluir(item, aoConfirmar = { perguntarExcluir = false; excluir() },
+                        aoCancelar = { perguntarExcluir = false })
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -399,4 +361,52 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             dismissButton = { TextButton(onClick = { conflito = "" }) { Text("Cancelar") } },
         )
     }
+}
+
+// ---------------- M1.5: excluir local (detalhes e cartao do mapa) ----------------
+/** Exclui o local (vai pra lixeira do servidor; sem internet, fica na fila). Poste: solta os
+ *  presos antes, deixando-os na coordenada do poste (igual ao PC). Devolve se ja chegou ao servidor. */
+suspend fun excluirLocal(cidade: Cidade, alvo: ItemDiagrama): Boolean {
+    if (alvo.tipo == "POSTE") {
+        for (preso in Repo.diagramas(cidade.id).filter { it.poste == alvo.id && it.id != alvo.id }) {
+            val d = Repo.abrir(cidade.id, preso.id)
+            val c = JSONObject(d.conteudo.toString())
+            val loc = c.optJSONObject("local") ?: JSONObject()
+            loc.put("poste", "")
+            if (alvo.lat != null && alvo.lon != null) loc.put("lat", alvo.lat).put("lon", alvo.lon)
+            c.put("local", loc)
+            Repo.salvar(cidade.id, preso.id, c, d.versao)
+        }
+    }
+    val foi = Repo.excluirDiagrama(cidade.id, alvo.id, alvo.titulo)
+    EstadoOffline.rodada++
+    return foi
+}
+
+fun textoErroExcluir(e: ErroServidor, tratar: (ErroServidor) -> String): String =
+    if (e.status == 409) "Outra pessoa alterou um equipamento preso neste poste. Atualize e tente de novo."
+    else tratar(e)
+
+@Composable
+fun PerguntaExcluir(item: ItemDiagrama, aoConfirmar: () -> Unit, aoCancelar: () -> Unit) {
+    val presos = if (item.tipo == "POSTE") item.noPoste.size else 0
+    AlertDialog(
+        onDismissRequest = aoCancelar,
+        title = { Text("Excluir ${Tipos.rotulo(item.tipo)}?") },
+        text = {
+            Text("\"${item.titulo}\" sai do mapa e vai para a lixeira do servidor " +
+                 "(o administrador consegue recuperar)." +
+                 (if (item.tipo !in Tipos.semDiagrama && (item.equipamentos > 0 || item.fusoes > 0))
+                     "\n\nO diagrama de fusão vai junto: ${quantos(item.equipamentos, "equipamento")} e " +
+                     "${quantos(item.fusoes, "fusão", "fusões")}." else "") +
+                 (if (presos > 0) "\n\n${quantos(presos, "equipamento preso", "equipamentos presos")} " +
+                     "nele fica${if (presos > 1) "m" else ""} no lugar do poste, sem o vínculo." else "") +
+                 (if (EstadoOffline.semConexao) "\n\nSem internet: some do mapa agora e é excluído " +
+                     "no servidor quando a internet voltar." else ""))
+        },
+        confirmButton = {
+            TextButton(onClick = aoConfirmar) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = aoCancelar) { Text("Cancelar") } },
+    )
 }
