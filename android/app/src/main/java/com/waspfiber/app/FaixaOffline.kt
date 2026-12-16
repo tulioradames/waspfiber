@@ -67,8 +67,8 @@ fun FaixaOffline() {
                      color = texto, fontSize = 12.sp)
             }
             Row {
-                TextButton(onClick = { Repo.manterMinha(p) }) { Text("Manter a minha", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
-                TextButton(onClick = { Repo.usarDoServidor(p) }) { Text("Usar a do servidor", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
+                TextButton(onClick = { Repo.manterMinha(p) }) { Text(if (p.excluir) "Tentar de novo" else "Manter a minha", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
+                TextButton(onClick = { Repo.usarDoServidor(p) }) { Text(if (p.excluir) "Não excluir" else "Usar a do servidor", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
             }
         }
     }

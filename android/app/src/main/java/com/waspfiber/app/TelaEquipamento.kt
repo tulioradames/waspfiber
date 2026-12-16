@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -190,12 +191,80 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         }
     }
 
+    // M1.5: excluir o local pelo celular (vai pra lixeira do servidor, igual ao PC)
+    var perguntarExcluir by remember { mutableStateOf(false) }
+    var excluindo by remember { mutableStateOf(false) }
+    fun excluir() {
+        val alvo = item ?: return
+        excluindo = true
+        mensagem = ""
+        escopo.launch {
+            try {
+                if (alvo.tipo == "POSTE") {
+                    // solta os presos antes, deixando-os na coordenada do poste (igual ao PC)
+                    for (preso in Repo.diagramas(cidade.id).filter { it.poste == alvo.id && it.id != alvo.id }) {
+                        val d = Repo.abrir(cidade.id, preso.id)
+                        val c = JSONObject(d.conteudo.toString())
+                        val loc = c.optJSONObject("local") ?: JSONObject()
+                        loc.put("poste", "")
+                        if (alvo.lat != null && alvo.lon != null) loc.put("lat", alvo.lat).put("lon", alvo.lon)
+                        c.put("local", loc)
+                        Repo.salvar(cidade.id, preso.id, c, d.versao)
+                    }
+                }
+                Repo.excluirDiagrama(cidade.id, alvo.id, alvo.titulo)
+                EstadoOffline.rodada++
+                aoVoltar()
+            } catch (e: ErroServidor) {
+                mensagem = if (e.status == 409) "Outra pessoa alterou um equipamento preso neste poste. Atualize e tente de novo."
+                           else tratar(e)
+            } finally {
+                excluindo = false
+            }
+        }
+    }
+    if (perguntarExcluir && item != null) {
+        val presos = if (item.tipo == "POSTE") item.noPoste.size else 0
+        val d = diagrama?.conteudo
+        val nEq = d?.optJSONArray("equipamentos")?.length() ?: 0
+        val nFus = d?.optJSONArray("fusoes")?.length() ?: 0
+        AlertDialog(
+            onDismissRequest = { perguntarExcluir = false },
+            title = { Text("Excluir ${Tipos.rotulo(item.tipo)}?") },
+            text = {
+                Text("\"${item.titulo}\" sai do mapa e vai para a lixeira do servidor " +
+                     "(o administrador consegue recuperar)." +
+                     (if (item.tipo !in Tipos.semDiagrama && (nEq > 0 || nFus > 0))
+                         "\n\nO diagrama de fusão vai junto: ${quantos(nEq, "equipamento")} e " +
+                         "${quantos(nFus, "fusão", "fusões")}." else "") +
+                     (if (presos > 0) "\n\n${quantos(presos, "equipamento preso", "equipamentos presos")} " +
+                         "nele fica${if (presos > 1) "m" else ""} no lugar do poste, sem o vínculo." else "") +
+                     (if (EstadoOffline.semConexao) "\n\nSem internet: some do mapa agora e é excluído " +
+                         "no servidor quando a internet voltar." else ""))
+            },
+            confirmButton = {
+                TextButton(onClick = { perguntarExcluir = false; excluir() }) {
+                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { perguntarExcluir = false }) { Text("Cancelar") } },
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
                 title = { Text(if (item == null) "Novo local" else item.titulo, fontSize = 19.sp) },
+                actions = {
+                    if (item != null) {
+                        if (excluindo) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        else IconButton(onClick = { perguntarExcluir = true }, enabled = !salvando) {
+                            Icon(Icons.Outlined.Delete, "Excluir")
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
             FaixaOffline()

@@ -603,6 +603,11 @@ object Api {
         pedir("PUT", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/observacao",
               JSONObject().put("texto", texto))
 
+    /** M1.5: exclui o local (no servidor vai pra lixeira da cidade) */
+    suspend fun excluirDiagrama(cidadeId: String, diagramaId: String) {
+        pedir("DELETE", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}")
+    }
+
     suspend fun removerFotoLocal(cidadeId: String, diagramaId: String, id: String): List<InfoImagem> =
         InfoImagem.lista(pedir("DELETE", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/imagens/${q(id)}")
                              .optJSONArray("imagens"))
