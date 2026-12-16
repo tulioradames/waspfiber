@@ -85,12 +85,19 @@ class KmlTest {
         val r = Postes.resolver(listOf(item("p", "Poste 12", "POSTE", -7.0, -35.0),
                                        item("c", "CTO 1", "CTO", -8.0, -36.0, poste = "p"),
                                        item("f", "Falha", "FALHA", -8.0, -36.0, poste = "p"),
-                                       item("e", "CEO", "CEO", -9.0, -37.0, poste = "sumiu"))).associateBy { it.id }
+                                       item("e", "CEO", "CEO", -9.0, -37.0, poste = "sumiu"),
+                                       item("j", "CTO junto", "CTO", -7.00001, -35.00001))).associateBy { it.id }
         assertEquals(-7.0, r["c"]!!.lat!!, 0.0)
         assertEquals(listOf("c"), r["p"]!!.noPoste)
         assertEquals("", r["f"]!!.poste)
         assertEquals("", r["e"]!!.poste)
         assertEquals(-9.0, r["e"]!!.lat!!, 0.0)
+        // sem vinculo, mas no mesmo lugar (a ~1,5 m): o poste conta; longe nao
+        assertEquals(listOf("j"), r["p"]!!.noLocal)
+        assertEquals("p", r["j"]!!.juntoDe)
+        assertEquals("", r["f"]!!.juntoDe)
+        assertEquals("", r["e"]!!.juntoDe)
+        assertEquals(2, r["p"]!!.noLugar.size)
     }
 
     @Test

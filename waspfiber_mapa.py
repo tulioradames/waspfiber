@@ -603,7 +603,7 @@ class MapaWidget(tk.Canvas):
     def __init__(self, pai, tema, largura=620, altura=440, ao_marcar=None,
                  baixador=None, fonte=None, centro=None, zoom=None, modo="marcar",
                  ao_escolher=None, ao_abrir=None, icones=None, cores=None,
-                 ao_escolher_linha=None, ao_vertice=None, **kw):
+                 ao_escolher_linha=None, ao_vertice=None, ao_clicar_marcador=None, **kw):
         self.tema = tema
         super().__init__(pai, width=largura, height=altura, bg=tema.get("fundo", "#1c1b19"),
                          highlightthickness=1, highlightbackground=tema.get("ui_borda", "#333"),
@@ -626,6 +626,8 @@ class MapaWidget(tk.Canvas):
         # e modo "rota": cada clique e um ponto da rota (ao_marcar), sem pino
         self.linhas = []
         self.ao_escolher_linha = ao_escolher_linha
+        # B1.8: clique num pino, com a posicao na tela (o poste abre a lista do que tem nele)
+        self.ao_clicar_marcador = ao_clicar_marcador
         # B0.90: alterar um tracado no modo "rota" - a linha com "vertices"
         # (True = so os do meio; "todos" = inclusive as pontas) e editavel:
         # ao_vertice(acao, indice, lat, lon) com acao mover/soltar/tirar/inserir
@@ -845,6 +847,9 @@ class MapaWidget(tk.Canvas):
                 achado = self.marcador_em(evento.x, evento.y)
                 if achado:
                     self.escolher(achado["id"], avisar=True)
+                    if self.ao_clicar_marcador:
+                        self.ao_clicar_marcador(achado["id"], getattr(evento, "x_root", 0),
+                                                getattr(evento, "y_root", 0))
                 else:
                     linha = self.linha_em(evento.x, evento.y)
                     if linha and self.ao_escolher_linha:

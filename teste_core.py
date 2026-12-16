@@ -918,6 +918,14 @@ _it = [{"id": "p", "tipo": "POSTE", "titulo": "P", "lat": -7.0, "lon": -35.0, "t
 resolver_postes(_it)
 checar(_it[1]["lat"] == -7.0 and _it[2]["poste"] == "" and [e["id"] for e in _it[0]["no_poste"]] == ["c"],
        "resolver_postes no programa (servidor antigo)")
+_it = [{"id": "p", "tipo": "POSTE", "titulo": "P", "lat": -7.0, "lon": -35.0, "tem_coordenada": True},
+       {"id": "c", "tipo": "CTO", "titulo": "C", "lat": -7.00001, "lon": -35.00001, "tem_coordenada": True},
+       {"id": "f", "tipo": "FALHA", "titulo": "F", "lat": -7.0, "lon": -35.0, "tem_coordenada": True},
+       {"id": "l", "tipo": "CEO", "titulo": "L", "lat": -7.001, "lon": -35.0, "tem_coordenada": True}]
+resolver_postes(_it)
+checar([e["id"] for e in _it[0]["no_local"]] == ["c", "f"] and _it[1]["junto_de"] == "p"
+       and _it[3]["junto_de"] == "" and _it[1]["poste"] == "" and len(no_lugar_do_poste(_it[0])) == 2,
+       "sem vinculo mas no mesmo lugar do poste: o poste conta e lista (longe nao)")
 
 print()
 if FALHAS:

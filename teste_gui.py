@@ -1101,6 +1101,26 @@ checar([b.nome_icone for b in tela.linhas_diagrama[_p8].botoes_acao][:2] == ["bo
        [b.nome_icone for b in tela.linhas_diagrama[_p8].botoes_acao])
 _ac8 = [b.nome_icone for b in tela.linhas_diagrama[_r8].botoes_acao]
 checar("x" in _ac8 and "map-pin" not in _ac8, "reserva presa: tirar do poste, sem marcar no mapa", _ac8)
+# sem vinculo, no mesmo lugar do poste (servidor antigo / KMZ): o poste conta e mostra
+_j8 = app.conexao.criar_diagrama(_cid8, "CEO junto", {"versao": "B1.8", "equipamentos": [], "fusoes": [],
+                                                     "local": {"tipo": "CEO", "nome": "CEO junto",
+                                                               "lat": -23.97011, "lon": -46.34011}})["id"]
+tela.listar_diagramas()
+_marc8 = {m["id"]: m for m in tela.mapa_cidade.marcadores}
+checar(_j8 not in _marc8 and _marc8[_p8]["qtd"] == 3 and tela._item(_j8)["junto_de"] == _p8
+       and tela._item(_j8)["poste"] == "", "item no mesmo lugar some sob o poste: o pino conta 3", _marc8.get(_p8))
+_menu8 = tela._menu_do_poste(tela._item(_p8))
+_rot8 = [_menu8.entrycget(k, "label") for k in range(_menu8.index("end") + 1)
+         if _menu8.type(k) == "command"]
+checar(any("CTO-101" in r for r in _rot8) and any("CEO junto" in r for r in _rot8)
+       and "No mesmo lugar (sem vínculo)" in _rot8 and _rot8[-1] == "Equipamentos do poste...",
+       "clique no pino do poste: lista presos e os do mesmo lugar", _rot8)
+_menu8.destroy()
+checar(tela.colocar_no_poste(tela._item(_j8), tela._item(_p8)) and tela._item(_j8)["poste"] == _p8,
+       "prender no poste o que ja estava no mesmo lugar")
+app.conexao.excluir_diagrama(_cid8, _j8)
+tela.listar_diagramas()
+_cto8 = tela._item(_cto8["id"])
 tela._escolher_diagrama(_cto8, no_mapa=True)
 checar(tela.mapa_cidade.escolhido == _p8, "escolher a CTO destaca o pino do poste", tela.mapa_cidade.escolhido)
 _vistos_dp = {}

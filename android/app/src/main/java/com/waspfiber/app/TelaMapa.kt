@@ -258,7 +258,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         val proj = mapa.projection
         val raio = 42 * ctx.resources.displayMetrics.density
         val a = proj.toPixels(GeoPoint(item.lat!!, item.lon!!), null)
-        return itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() }.filter {
+        return itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty() }.filter {
             val b = proj.toPixels(GeoPoint(it.lat!!, it.lon!!), null)
             val dx = (a.x - b.x).toFloat(); val dy = (a.y - b.y).toFloat()
             dx * dx + dy * dy <= raio * raio
@@ -302,8 +302,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         val pontos = mutableListOf<GeoPoint>()
         tracados.forEach { tr -> tr.pontos.forEach { pontos += GeoPoint(it.first, it.second) } }
         // M1.5: o que esta preso num poste nao ganha pino - o do poste mostra quantos tem
-        itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() }
-            .sortedBy { it.id == escolhido?.id || it.noPoste.contains(escolhido?.id) }
+        itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty() }
+            .sortedBy { it.id == escolhido?.id || it.noLugar.contains(escolhido?.id) }
             .forEach { item ->
                 val ponto = GeoPoint(item.lat!!, item.lon!!)
                 pontos += ponto
@@ -311,12 +311,15 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     position = ponto
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo,
-                        item.id == escolhido?.id || escolhido?.poste == item.id, item.noPoste.size))
+                        item.id == escolhido?.id || escolhido?.poste == item.id || escolhido?.juntoDe == item.id,
+                        item.noLugar.size))
                     title = item.titulo
                     setOnMarkerClickListener { _, _ ->
                         pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
                         val perto = vizinhos(item)
-                        if (perto.size > 1) { grupo = perto; escolhido = null }
+                        // M1.5: poste com equipamentos abre direto o cartao dele (com a lista)
+                        if (item.tipo == "POSTE" && item.noLugar.isNotEmpty()) { grupo = emptyList(); escolhido = item }
+                        else if (perto.size > 1) { grupo = perto; escolhido = null }
                         else { grupo = emptyList(); escolhido = item }
                         true
                     }
@@ -360,6 +363,21 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
 
     // M0.13: caiu ou voltou a rede -> troca entre o mapa online e o baixado
     LaunchedEffect(MapaOffline.comRede, Tema.sol) { MapaOffline.aplicar(mapa, ctx, fonte) }
+
+    /** M1.5: prende no poste um item que ja estava no mesmo lugar dele */
+    fun prender(item: ItemDiagrama) {
+        val poste = itens?.firstOrNull { it.id == item.juntoDe } ?: return
+        escopo.launch {
+            try {
+                val d = Repo.abrir(cidade.id, item.id)
+                Local.atualizar(d.conteudo, item.tipo, item.titulo, item.endereco, poste.lat, poste.lon, poste.id)
+                val sv = Repo.salvar(cidade.id, item.id, d.conteudo, d.versao)
+                aviso = "${item.titulo} preso no poste ${poste.titulo}" +
+                        if (sv.enviado) "." else " (salvo no celular, envia quando tiver internet)."
+                recarregar++
+            } catch (e: ErroServidor) { aviso = tratar(e) }
+        }
+    }
 
     fun trocarFonte() {
         fonte = if (fonte == "mapa") "satelite" else "mapa"
@@ -603,6 +621,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                   todos = itens.orEmpty(),
                                   aoEscolher = { escolhido = it },
                                   aoNovoNoPoste = { aoNovoNoPoste(item) },
+                                  aoPrender = { prender(item) },
                                   aoDetalhes = { aoEquipamento(item, null) },
                                   aoCorrigir = { corrigir = item },
                                   aoFusoes = { aoFusoes(item) },
@@ -765,7 +784,7 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                               aoDetalhes: () -> Unit, aoCorrigir: () -> Unit, aoFusoes: () -> Unit,
                               aoObservacao: () -> Unit = {}, fotos: @Composable () -> Unit = {},
                               todos: List<ItemDiagrama> = emptyList(), aoEscolher: (ItemDiagrama) -> Unit = {},
-                              aoNovoNoPoste: () -> Unit = {}) {
+                              aoNovoNoPoste: () -> Unit = {}, aoPrender: () -> Unit = {}) {
     Card(modifier = modifier.fillMaxWidth(),
          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp)) {
@@ -787,19 +806,35 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                     }
                 }
             }
+            todos.firstOrNull { it.id == item.juntoDe }?.let { poste ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    androidx.compose.material3.Surface(onClick = { aoEscolher(poste) }, color = Color.Transparent,
+                                                       modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconeTipo("POSTE", 16); Spacer(Modifier.width(6.dp))
+                            Text("No mesmo lugar do poste ${poste.titulo} (sem vínculo)", fontSize = 13.sp)
+                        }
+                    }
+                    if (item.tipo in Tipos.noPoste) TextButton(onClick = aoPrender) { Text("Prender") }
+                }
+            }
             // M1.5: o poste nao tem diagrama - mostra o que esta preso nele
             if (item.tipo == "POSTE") {
                 val presos = item.noPoste.mapNotNull { id -> todos.firstOrNull { it.id == id } }
-                Text(if (presos.isEmpty()) "Nenhum equipamento neste poste" else "Equipamentos neste poste (${presos.size})",
+                val juntos = item.noLocal.mapNotNull { id -> todos.firstOrNull { it.id == id } }
+                Text(if (presos.isEmpty() && juntos.isEmpty()) "Nenhum equipamento neste poste"
+                     else "Equipamentos neste poste (${presos.size + juntos.size})",
                      fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                      modifier = Modifier.padding(top = 8.dp))
-                for (e in presos) androidx.compose.material3.Surface(onClick = { aoEscolher(e) },
+                for (e in presos + juntos) androidx.compose.material3.Surface(onClick = { aoEscolher(e) },
                         shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconeTipo(e.tipo, 20); Spacer(Modifier.width(10.dp))
                         Selo(if (e.semDiagrama) Tipos.rotulo(e.tipo).uppercase() else e.tipo)
-                        Text(e.titulo, fontSize = 15.sp)
+                        Text(e.titulo, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        if (e.juntoDe.isNotEmpty()) Text("sem vínculo", fontSize = 11.sp,
+                                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 OutlinedButton(onClick = aoNovoNoPoste, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {

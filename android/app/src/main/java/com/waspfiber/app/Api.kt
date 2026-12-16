@@ -50,7 +50,13 @@ data class ItemDiagrama(
     val poste: String = "",
     /** M1.5: no poste, os ids do que esta preso nele (preenchido por Postes.resolver) */
     val noPoste: List<String> = emptyList(),
+    /** M1.5: sem vinculo, mas no mesmo lugar deste poste (ate Kml.RAIO_POSTE_M) - so pra mostrar */
+    val juntoDe: String = "",
+    /** M1.5: no poste, os ids do que esta no mesmo lugar sem estar preso */
+    val noLocal: List<String> = emptyList(),
 ) {
+    /** tudo o que aparece no poste: preso nele e so no mesmo lugar */
+    val noLugar get() = noPoste + noLocal
     val semDiagrama get() = tipo in Tipos.semDiagrama
 }
 
@@ -69,7 +75,22 @@ object Postes {
                 if (p.lat != null && p.lon != null) i.copy(lat = p.lat, lon = p.lon) else i
             }
         }
-        return meio.map { if (it.tipo == "POSTE") it.copy(noPoste = presos[it.id].orEmpty()) else it }
+        // o que nao esta preso mas fica no mesmo lugar do poste sumia embaixo do pino dele
+        val comLugar = postes.values.filter { it.lat != null && it.lon != null }
+        val juntos = HashMap<String, MutableList<String>>()
+        val fim = meio.map { i ->
+            if (i.tipo == "POSTE" || i.poste.isNotEmpty() || i.lat == null || i.lon == null || comLugar.isEmpty()) i
+            else {
+                val perto = comLugar.minByOrNull { Kml.distanciaM(i.lat, i.lon, it.lat!!, it.lon!!) }!!
+                if (Kml.distanciaM(i.lat, i.lon, perto.lat!!, perto.lon!!) <= Kml.RAIO_POSTE_M) {
+                    juntos.getOrPut(perto.id) { mutableListOf() } += i.id
+                    i.copy(juntoDe = perto.id)
+                } else i
+            }
+        }
+        return fim.map {
+            if (it.tipo == "POSTE") it.copy(noPoste = presos[it.id].orEmpty(), noLocal = juntos[it.id].orEmpty()) else it
+        }
     }
 }
 

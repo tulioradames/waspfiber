@@ -5813,7 +5813,26 @@ def resolver_postes(itens):
         p["no_poste"].append({"id": i["id"], "tipo": i["tipo"], "titulo": i["titulo"]})
         if p.get("tem_coordenada") and p.get("lat") is not None:
             i.update(lat=p["lat"], lon=p["lon"], tem_coordenada=True)
+    # B1.8: o que nao esta preso mas fica no mesmo lugar do poste (ate kml.RAIO_POSTE_M)
+    # sumia embaixo do pino dele: o poste passa a contar e listar ("no_local") e o
+    # item ganha "junto_de" (so pra mostrar; o vinculo continua sendo o "poste")
+    com_lugar = [p for p in postes.values() if p.get("tem_coordenada") and p.get("lat") is not None]
+    for p in postes.values():
+        p["no_local"] = []
+    for i in itens:
+        i["junto_de"] = ""
+        if i.get("tipo") == "POSTE" or i.get("poste") or i.get("lat") is None or not com_lugar:
+            continue
+        perto = min(com_lugar, key=lambda p: kml.distancia_m(i["lat"], i["lon"], p["lat"], p["lon"]))
+        if kml.distancia_m(i["lat"], i["lon"], perto["lat"], perto["lon"]) <= kml.RAIO_POSTE_M:
+            i["junto_de"] = perto["id"]
+            perto["no_local"].append({"id": i["id"], "tipo": i["tipo"], "titulo": i["titulo"]})
     return itens
+
+
+def no_lugar_do_poste(poste):
+    """B1.8: tudo o que aparece no poste - preso nele e so no mesmo lugar."""
+    return list((poste or {}).get("no_poste") or []) + list((poste or {}).get("no_local") or [])
 
 
 def nome_local_sugerido(tipo, existentes):
@@ -5967,6 +5986,23 @@ class DialogPoste(DialogoBase):
                        command=lambda d=e["id"]: self._fim(("tirar", d))).pack(side="right")
             ttk.Button(linha, text="Diagrama" if not sem_diagrama(e) else "Abrir",
                        command=lambda d=e["id"]: self._fim(("abrir", d))).pack(side="right", padx=(0, 6))
+        juntos = [self.tela._item(e["id"]) or e for e in p.get("no_local") or []]
+        if juntos:
+            ttk.Label(master, text="No mesmo lugar, sem vínculo (%d):" % len(juntos)).pack(anchor="w")
+            lista2 = ttk.Frame(master)
+            lista2.pack(fill="x", pady=(4, 10))
+            for e in juntos:
+                linha = ttk.Frame(lista2)
+                linha.pack(fill="x", pady=2)
+                ttk.Label(linha, compound="left", width=40,
+                          text="  %s  ·  %s" % (mapa.ROTULO_TIPO_LOCAL.get(e["tipo"], e["tipo"] or "?"), e["titulo"]),
+                          image=nix_ui.icone(ICONE_LOCAL.get(e["tipo"], "file-text"),
+                                             cor_do_local(e["tipo"]) or "fraco", 14)).pack(side="left")
+                if e.get("tipo") in TIPOS_NO_POSTE:
+                    ttk.Button(linha, text="Prender no poste",
+                               command=lambda d=e["id"]: self._fim(("vincular", d))).pack(side="right")
+                ttk.Button(linha, text="Diagrama" if not sem_diagrama(e) else "Abrir",
+                           command=lambda d=e["id"]: self._fim(("abrir", d))).pack(side="right", padx=(0, 6))
         botoes = ttk.Frame(master)
         botoes.pack(fill="x")
         ttk.Button(botoes, text="Novo equipamento no poste", style="Acento.TButton",
@@ -6891,7 +6927,8 @@ class TelaInicio(tk.Frame):
             ao_escolher=self._escolheu_no_mapa,
             ao_abrir=lambda did: self.abrir_item(did),
             icones=self._icones_mapa.get, cores=COR_LOCAL,
-            ao_escolher_linha=self._escolheu_cabo)
+            ao_escolher_linha=self._escolheu_cabo,
+            ao_clicar_marcador=self._clicou_no_pino)
         self.mapa_cidade.pack(side="left", fill="both", expand=True)
         self._mostrar_fonte_mapa()
 
@@ -7205,10 +7242,12 @@ class TelaInicio(tk.Frame):
             if item.get("poste") and not item["erro"]:
                 # B1.8: preso num poste - a localizacao e a dele
                 partes.append("no poste %s" % titulos.get(item["poste"], "?"))
+            elif item.get("junto_de") and not item["erro"]:
+                partes.append("no mesmo lugar do poste %s" % titulos.get(item["junto_de"], "?"))
             if item["erro"]:
                 partes.append(item["erro"])
             elif item["tipo"] == "POSTE":
-                no_poste = item.get("no_poste") or []
+                no_poste = no_lugar_do_poste(item)
                 partes.append(("%s: %s" % (quantos(len(no_poste), "equipamento").replace(" ", "\u00a0"),
                                            ", ".join(e["titulo"] for e in no_poste[:4])
                                            + (", ..." if len(no_poste) > 4 else "")))
@@ -7469,8 +7508,8 @@ class TelaInicio(tk.Frame):
         # poste mostra quantos equipamentos tem
         marcadores = [{"id": i["id"], "lat": i.get("lat"), "lon": i.get("lon"),
                        "tipo": i["tipo"], "titulo": i["titulo"],
-                       "qtd": len(i.get("no_poste") or [])}
-                      for i in itens if not i.get("poste")]
+                       "qtd": len(no_lugar_do_poste(i))}
+                      for i in itens if not i.get("poste") and not i.get("junto_de")]
         self.mapa_cidade.definir_marcadores(marcadores)
         # B0.48: os cabos entre locais (cada um uma vez)
         self._cabos_mapa, feitos, linhas = {}, set(), []
@@ -7549,7 +7588,8 @@ class TelaInicio(tk.Frame):
             linha.marcar(did == item["id"])
         if no_mapa:
             # B1.8: o que esta num poste e mostrado pelo pino do poste
-            self.mapa_cidade.escolher(item.get("poste") or item["id"], centralizar=True)
+            self.mapa_cidade.escolher(item.get("poste") or item.get("junto_de") or item["id"],
+                                      centralizar=True)
         self._mostrar_faixa_fotos(item)
 
     # ---------------- fotos do local (B0.87) ----------------
@@ -7632,7 +7672,7 @@ class TelaInicio(tk.Frame):
             linha.pack(fill="x", padx=12, pady=(2, 4))
             nix_ui.BotaoIcone(linha, t, "box", texto="Equipamentos do poste",
                               comando=lambda i=item: self.abrir_poste(i)).pack(side="right")
-            no_poste = item.get("no_poste") or []
+            no_poste = no_lugar_do_poste(item)
             if not no_poste:
                 tk.Label(linha, text="Nenhum equipamento neste poste ainda.", bg=painel,
                          fg=t["ui_texto_fraco"], font=(fonte, 9)).pack(side="left", padx=(2, 0))
@@ -7647,14 +7687,47 @@ class TelaInicio(tk.Frame):
             if len(no_poste) > 6:
                 tk.Label(linha, text="+%d" % (len(no_poste) - 6), bg=painel, fg=t["ui_texto"],
                          font=(fonte, 9)).pack(side="left")
-        elif item.get("poste"):
-            poste = self._item(item["poste"])
+        elif item.get("poste") or item.get("junto_de"):
+            poste = self._item(item.get("poste") or item["junto_de"])
             if poste is not None:
-                rotulo = tk.Label(faixa, text="No poste %s (a localização é a do poste)" % poste["titulo"],
+                rotulo = tk.Label(faixa, text=(
+                    "No poste %s (a localização é a do poste)" % poste["titulo"] if item.get("poste")
+                    else "No mesmo lugar do poste %s, sem vínculo (clique para ver o poste)" % poste["titulo"]),
                                   image=nix_ui.icone("local-poste", cor_do_local("POSTE"), 14), compound="left",
                                   bg=painel, fg=t["ui_texto"], font=(fonte, 9), anchor="w", cursor="hand2")
                 rotulo.pack(fill="x", padx=14, pady=(2, 4))
                 rotulo.bind("<Button-1>", lambda _e, p=poste: self.abrir_poste(p))
+
+    def _clicou_no_pino(self, did, x, y):
+        """B1.8: clique no pino do poste com equipamentos - abre a lista ali mesmo."""
+        poste = self._item(did)
+        if poste is None or poste.get("tipo") != "POSTE" or not no_lugar_do_poste(poste):
+            return
+        menu = self._menu_do_poste(poste)
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def _menu_do_poste(self, poste):
+        t = TEMA
+        menu = tk.Menu(self, tearoff=0, bg=t["ui_painel"], fg=t["ui_texto"],
+                       activebackground=t["ui_acento"], activeforeground=t["ui_acento_texto"])
+        menu.add_command(label="Poste %s" % poste["titulo"], state="disabled")
+        for titulo, lista in (("Presos no poste", poste.get("no_poste") or []),
+                              ("No mesmo lugar (sem vínculo)", poste.get("no_local") or [])):
+            if not lista:
+                continue
+            menu.add_separator()
+            menu.add_command(label=titulo, state="disabled")
+            for e in lista:
+                menu.add_command(
+                    label="   %s  ·  %s" % (mapa.ROTULO_TIPO_LOCAL.get(e["tipo"], e["tipo"] or "?"), e["titulo"]),
+                    image=nix_ui.icone(ICONE_LOCAL.get(e["tipo"], "file-text"), cor_do_local(e["tipo"]) or "fraco", 14),
+                    compound="left", command=lambda did=e["id"]: self.abrir_item(did))
+        menu.add_separator()
+        menu.add_command(label="Equipamentos do poste...", command=lambda p=poste: self.abrir_poste(p))
+        return menu
 
     def _item(self, did):
         return next((i for i in self.itens if i["id"] == did), None)
