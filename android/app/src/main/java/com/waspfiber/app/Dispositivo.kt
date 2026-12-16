@@ -11,6 +11,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -54,6 +55,14 @@ object Preferencias {
 }
 
 // ---------------- GPS ----------------
+/** Ha quanto tempo (ms) o GPS fez esta leitura. Usa o relogio do aparelho desde o boot,
+ *  que nao depende da hora certa nem de internet. */
+fun Location.idadeMs(): Long = (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000
+
+/** M1.5: leitura com mais que isso nao e "onde estou agora" (o Android guarda a ultima
+ *  posicao conhecida por horas, as vezes de outra cidade). */
+const val GPS_VALIDO_MS = 5000L
+
 /** Ouve o GPS (e a rede, que acha mais rapido) e entrega cada posicao nova.
  *  Chamar parar() ao sair da tela. */
 class Gps(private val ctx: Context, private val aoReceber: (Location) -> Unit) {
@@ -72,7 +81,7 @@ class Gps(private val ctx: Context, private val aoReceber: (Location) -> Unit) {
             try {
                 if (gerente.isProviderEnabled(prov)) {
                     gerente.requestLocationUpdates(prov, 1000L, 0f, ouvinte, Looper.getMainLooper())
-                    gerente.getLastKnownLocation(prov)?.let(aoReceber)
+                    gerente.getLastKnownLocation(prov)?.takeIf { it.idadeMs() <= GPS_VALIDO_MS }?.let(aoReceber)
                     algum = true
                 }
             } catch (_: SecurityException) {

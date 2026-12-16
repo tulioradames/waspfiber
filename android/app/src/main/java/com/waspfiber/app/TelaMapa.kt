@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import android.location.Location
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.drawable.BitmapDrawable
@@ -62,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,6 +81,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.util.BoundingBox
@@ -385,7 +388,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         MapaOffline.aplicar(mapa, ctx, fonte)
     }
 
-    fun minhaPosicao(): GeoPoint? = if (permitido) eu.myLocation else null
+    /** M1.5: so a leitura de agora (ate 5 s). Sem leitura recente: null, nunca uma posicao velha. */
+    fun leituraAgora(): Location? = if (permitido) eu.lastFix?.takeIf { it.idadeMs() <= GPS_VALIDO_MS } else null
+    fun minhaPosicao(): GeoPoint? = leituraAgora()?.let { GeoPoint(it.latitude, it.longitude) }
 
     val escolherKml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) escopo.launch {
@@ -494,7 +499,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     else aviso = "Procurando o GPS... (ligue a localização do celular)"
                 }) { Icon(Icons.Outlined.MyLocation, "Minha posição") }
                 ExtendedFloatingActionButton(
-                    onClick = { aoEquipamento(null, minhaPosicao() ?: mapa.mapCenter as GeoPoint) },
+                    // M1.5: com GPS permitido, o cadastro abre lendo o GPS na hora (com ou sem internet);
+                    // sem permissao continua sendo o centro do mapa
+                    onClick = { aoEquipamento(null, if (permitido) null else mapa.mapCenter as GeoPoint) },
                     icon = { Icon(Icons.Outlined.Add, null) },
                     text = { Text("Local aqui") })
             }
@@ -722,8 +729,12 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         )
     }
     corrigir?.let { item ->
-        val p = minhaPosicao()
-        val precisao = eu.myLocationProvider?.lastKnownLocation?.accuracy
+        // M1.5: relê o GPS a cada segundo enquanto a pergunta esta aberta
+        var tique by remember { mutableIntStateOf(0) }
+        LaunchedEffect(item.id) { while (true) { delay(1000); tique++ } }
+        val leitura = remember(tique) { leituraAgora() }
+        val p = leitura?.let { GeoPoint(it.latitude, it.longitude) }
+        val precisao = leitura?.accuracy
         AlertDialog(
             onDismissRequest = { corrigir = null },
             title = { Text("Corrigir a localização") },

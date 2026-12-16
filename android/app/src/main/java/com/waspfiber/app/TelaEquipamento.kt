@@ -115,6 +115,16 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         permitido = r.values.any { it }
         gpsLigado = permitido
     }
+    // M1.5: equipamento novo pelo "Local aqui" (sem ponto): ja abre lendo o GPS e usa a
+    // posicao de agora assim que chegar uma leitura boa (o GPS nao precisa de internet)
+    var automatico by remember { mutableStateOf(item == null && ponto == null && posteInicial.isEmpty()) }
+    LaunchedEffect(Unit) {
+        if (automatico) {
+            if (permitido) gpsLigado = true
+            else pedirPermissao.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                                               Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
 
     // equipamento existente: busca o diagrama inteiro (o servidor precisa dele pra salvar)
     LaunchedEffect(item?.id) {
@@ -126,10 +136,12 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
     // GPS: so fica ligado enquanto a pessoa esta "usando minha posicao"
     DisposableEffect(gpsLigado, permitido) {
         val gps = if (gpsLigado && permitido) Gps(ctx) { leitura ->
-            // fica com a leitura mais precisa
+            // M1.5: vale a leitura mais nova (onde a pessoa esta agora). So segura a anterior
+            // por ate 3 s, e so se ela for bem mais precisa (ex.: a da rede piscando no meio do GPS)
             val atual = ultimaLeitura
-            if (atual == null || leitura.accuracy <= atual.accuracy ||
-                leitura.time - atual.time > 15000) ultimaLeitura = leitura
+            if (leitura.idadeMs() <= GPS_VALIDO_MS &&
+                (atual == null || leitura.accuracy <= atual.accuracy + 5 ||
+                 leitura.elapsedRealtimeNanos - atual.elapsedRealtimeNanos > 3_000_000_000L)) ultimaLeitura = leitura
         } else null
         if (gps != null && !gps.comecar()) mensagem = "Ligue a localização (GPS) do celular."
         onDispose { gps?.parar() }
@@ -139,7 +151,12 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         ultimaLeitura?.let {
             lat = it.latitude; lon = it.longitude; origem = "gps"
             gpsLigado = false
+            automatico = false
         }
+    }
+    LaunchedEffect(ultimaLeitura) {
+        val l = ultimaLeitura
+        if (automatico && gpsLigado && l != null && l.accuracy <= 25) usarLeitura()
     }
 
     fun salvar(forcar: Boolean = false) {
@@ -248,7 +265,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                          fontSize = 18.sp)
                     Text(when (origem) {
                         "gps" -> "Da sua posição (GPS)"
-                        "mapa" -> "Ponto do mapa / da sua posição ao abrir"
+                        "mapa" -> "Ponto do mapa / sua posição ao tocar"
                         "salva" -> "A que já estava salva"
                         else -> "Use o GPS na frente da caixa"
                     }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -268,7 +285,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(onClick = { usarLeitura() }, enabled = ultimaLeitura != null,
                                    modifier = Modifier.weight(1f)) { Text("Usar esta posição") }
-                            OutlinedButton(onClick = { gpsLigado = false }) { Text("Cancelar") }
+                            OutlinedButton(onClick = { gpsLigado = false; automatico = false }) { Text("Cancelar") }
                         }
                     } else {
                         OutlinedButton(onClick = {
