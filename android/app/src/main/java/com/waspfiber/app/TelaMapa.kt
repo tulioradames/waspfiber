@@ -737,8 +737,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             escopo.launch {
                 try {
                     val foi = excluirLocal(cidade, item)
-                    aviso = "${item.titulo} excluído" +
-                            if (foi) "." else " (sem internet: some do servidor quando a internet voltar)."
+                    // "Excluído: Falha 27" (antes "Falha 27 excluído" parecia erro)
+                    aviso = "Excluído: ${item.titulo}" +
+                            if (foi) "" else " (sem internet: sai do servidor quando a internet voltar)"
                     escolhido = null
                     recarregar++
                 } catch (e: ErroServidor) { aviso = textoErroExcluir(e, tratar) }
