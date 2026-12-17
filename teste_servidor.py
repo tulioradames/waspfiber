@@ -10,8 +10,6 @@ import time
 os.environ["APPDATA"] = tempfile.mkdtemp(prefix="waspfiber_appdata_")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "servidor"))
 import waspfiber_servidor as ws
-_LIBERAR_PADRAO = ws.LIBERAR_NA_HORA
-ws.LIBERAR_NA_HORA = False     # B1.7: o fluxo de aprovacao continua no codigo: os testes antigos usam ele
 import waspfiber_nuvem as nuvem
 from waspfiber import Rede, TIPO_DIO, TIPO_CABO
 
@@ -224,14 +222,16 @@ checar(os.path.isdir(lix_c) and any(n.startswith(cid2["id"]) for n in os.listdir
        "cidade vai pra lixeira (com os diagramas dela)")
 
 print("== bloqueio e backup (B0.40) ==")
-checar(ws.TRAVA_LOGIN is False, "B1.5: a trava de 15 min vem desligada")
-ws.TRAVA_LOGIN = True        # o bloqueio continua no codigo (TRAVA_LOGIN = True): testa ele
+checar(ws.TRAVA_LOGIN is True and ws.MAX_ERROS_LOGIN == 10 and ws.BLOQUEIO_S == 60,
+       "B1.9: a trava vem ligada: 10 senhas erradas -> espera 1 minuto")
+checar(ws._texto_espera(59.4) == "1 minuto" and ws._texto_espera(30) == "30 segundos"
+       and ws._texto_espera(1) == "1 segundo", "B1.9: a mensagem diz quanto tempo esperar")
 ws.BLOQUEIO_S = 2
-for _ in range(5):
+for _ in range(ws.MAX_ERROS_LOGIN):
     erro_de(lambda: nuvem.Conexao.entrar(url, "outro-provedor", "ana", "errada"))
 e = erro_de(lambda: nuvem.Conexao.entrar(url, "outro-provedor", "ana", "outra-senha-456"))
-checar(e and e.status == 429 and "Muitas tentativas" in str(e),
-       "5 senhas erradas: bloqueia ate a senha certa", e and str(e))
+checar(e and e.status == 429 and "Muitas tentativas" in str(e) and "Aguarde" in str(e) and "segundo" in str(e),
+       "10 senhas erradas: bloqueia ate a senha certa (e diz quanto esperar)", e and str(e))
 checar(nuvem.Conexao.entrar_email("tulio@juniortelecom.com.br", "senha-forte-123", url).token,
        "o bloqueio e so daquele login (os outros entram)")
 time.sleep(2.1)
@@ -277,7 +277,7 @@ try:
     _st = 200
 except ws.ErroApi as _e:
     _st = _e.status
-checar(_st == 429, "estranho errando 5x: sem dispositivo fica travado", _st)
+checar(_st == 429, "estranho errando 10x: sem dispositivo fica travado", _st)
 _r = arm.entrar("outro-provedor", "ana", "outra-senha-456", _disp)
 checar(_r["token"] and _r["dispositivo"] == _disp, "o dono, no aparelho de sempre, entra mesmo assim")
 _falso = "x" * 43
@@ -302,8 +302,49 @@ try:
     _st = 200
 except ws.ErroApi as _e:
     _st = _e.status
-checar(_outra and _st == 429, "dispositivo tambem trava com 5 erros (e vale so pra sua conta)", _st)
+checar(_outra and _st == 429, "dispositivo tambem trava com 10 erros (e vale so pra sua conta)", _st)
 time.sleep(2.1)
+
+print("== B1.9: reserva da vaga antes do PBKDF2 e limpeza dos erros ==")
+arm.erros_login.clear()
+_sts_par = []
+
+
+def _chute_par():
+    try:
+        arm.entrar("outro-provedor", "ana", "chute-paralelo")
+        _sts_par.append(200)
+    except ws.ErroApi as _e:
+        _sts_par.append(_e.status)
+
+
+_ths = [threading.Thread(target=_chute_par) for _ in range(40)]
+[_t.start() for _t in _ths]
+[_t.join() for _t in _ths]
+checar(_sts_par.count(401) == ws.MAX_ERROS_LOGIN and _sts_par.count(429) == 40 - ws.MAX_ERROS_LOGIN,
+       "40 senhas em paralelo direto no armazem: exatamente %d conferidas" % ws.MAX_ERROS_LOGIN,
+       "401=%d 429=%d" % (_sts_par.count(401), _sts_par.count(429)))
+checar(not arm._tentando, "nenhuma vaga fica presa depois das tentativas", arm._tentando)
+time.sleep(2.1)
+arm.erros_login.clear()
+_velho = time.time() - 2 * ws.JANELA_ERROS_S
+for _i in range(50):
+    arm.erros_login[("anon", "outro-provedor", "inventado-%d" % _i)] = [_velho]
+arm._podado_em = 0
+with arm.trava:
+    arm._bloqueado(("anon", "outro-provedor", "qualquer"))
+checar(not any(k[2].startswith("inventado-") for k in arm.erros_login),
+       "erros de logins inventados (velhos) saem da memoria", len(arm.erros_login))
+_max_antes = ws.MAX_CHAVES_ERROS
+ws.MAX_CHAVES_ERROS = 5
+for _i in range(20):
+    arm.erros_login[("anon", "outro-provedor", "novo-%d" % _i)] = [time.time() - 20 + _i]
+with arm.trava:
+    arm._bloqueado(("anon", "outro-provedor", "qualquer"))
+checar(len(arm.erros_login) <= 5 and ("anon", "outro-provedor", "novo-19") in arm.erros_login,
+       "com logins inventados demais, os mais velhos saem (limite de memoria)", len(arm.erros_login))
+ws.MAX_CHAVES_ERROS = _max_antes
+arm.erros_login.clear()
 
 print("== B1.5: sem a trava, senha errada nao bloqueia ==")
 ws.TRAVA_LOGIN = False
@@ -317,6 +358,7 @@ for _ in range(ws.MAX_ERROS_LOGIN * 2):
 checar(set(_sts) == {401}, "10 senhas erradas seguidas: todas so 'senha incorreta' (nenhum 429)", _sts)
 checar(arm.entrar("outro-provedor", "ana", "outra-senha-456")["token"],
        "depois de errar 10x, a senha certa entra na hora")
+ws.TRAVA_LOGIN = True        # B1.9: volta ao padrao
 
 print("== tempo de resposta nao revela quem tem conta ==")
 
@@ -879,7 +921,6 @@ ws.hashlib.pbkdf2_hmac = _pb
 checar(not _contagem, "dominio inexistente: so espera, nao gasta CPU com PBKDF2")
 
 # --- login do dono nao devolve as tentativas do estranho ---
-ws.TRAVA_LOGIN = True        # B1.5: so com a trava ligada (vem desligada)
 _okr = arm.entrar("rodada2", "chefe@rodada2.com", "senha-chefe-r2")
 for _ in range(ws.MAX_ERROS_LOGIN):
     try:
@@ -894,7 +935,6 @@ except ws.ErroApi as _e:
     _st = _e.status
 checar(_st == 429, "o dono entrar pelo aparelho dele nao destrava o estranho", _st)
 arm.erros_login.clear()
-ws.TRAVA_LOGIN = False
 
 # --- senha nova derruba sessoes e dispositivos ---
 _ses = arm.entrar("rodada2", "chefe@rodada2.com", "senha-chefe-r2", _okr["dispositivo"])
@@ -1045,8 +1085,8 @@ checar(_rs.status == 206 and _rs2.status == 206 and _rs3.status == 200,
 srv.shutdown()
 
 print("== B1.3: confirmacao do e-mail no Criar conta ==")
-checar(ws.EXIGIR_CONFIRMAR_EMAIL is False, "B1.6: a confirmacao do e-mail vem desligada")
-ws.EXIGIR_CONFIRMAR_EMAIL = True     # o fluxo continua no codigo: testa ele ligado
+checar(ws.EXIGIR_CONFIRMAR_EMAIL is True, "B1.9: a confirmacao do e-mail vem ligada")
+checar(not hasattr(ws, "LIBERAR_NA_HORA"), "B1.9: conta liberada sem confirmar nada (B1.7) foi retirada")
 import re as _re
 import urllib.parse as _up
 dados = tempfile.mkdtemp(prefix="waspfiber_dados_email_")
@@ -1107,8 +1147,11 @@ checar("nova@correio.com" not in [p["email"] for p in chefe.pedidos()],
        "pedido sem o e-mail confirmado nao aparece para o gestor")
 checar(erro_de(lambda: chefe.decidir_pedido("nova@correio.com", True)) is not None,
        "pedido sem o e-mail confirmado nao pode ser aprovado")
-checar(erro_de(lambda: nuvem.Conexao.entrar_email("nova@correio.com", "senha-da-nova", url)) is not None,
-       "conta sem confirmar nao entra")
+_e9 = erro_de(lambda: nuvem.Conexao.entrar_email("nova@correio.com", "senha-da-nova", url))
+checar(_e9 is not None and _e9.status == 401 and "confirme o seu e-mail pelo link" in str(_e9),
+       "conta sem confirmar nao entra (e a mensagem pede para confirmar o e-mail)", _e9 and str(_e9))
+_e9b = erro_de(lambda: nuvem.Conexao.entrar_email("chefe@correio.com", "senha-errada-9", url))
+checar(_e9b and str(_e9b) == str(_e9), "senha errada: a mesma mensagem (nao revela quem tem conta)")
 
 _st, _txt = _pagina("GET", "/confirmar?t=" + _tok1)
 checar(_st == 200 and 'method="post"' in _txt and _tok1 in _txt,
@@ -1127,14 +1170,18 @@ checar(len(_caixa) == 2 and _tok2 and _tok2 != _tok1, "pedir de novo manda outro
 _st, _txt = _confirmar(_tok1)
 checar("inválido" in _txt, "o link antigo deixa de valer")
 _st, _txt = _confirmar(_tok2)
-checar(_st == 200 and "E-mail confirmado" in _txt and "Correio SA" in _txt, "o link novo confirma", _txt[-300:])
-checar("nova@correio.com" in [p["email"] for p in chefe.pedidos()],
-       "depois de confirmar o pedido aparece para o gestor")
+checar(_st == 200 and "E-mail confirmado" in _txt and "Correio SA" in _txt and "liberada" in _txt
+       and "administrador" not in _txt, "o link novo confirma e a conta ja fica liberada", _txt[-300:])
+checar("nova@correio.com" not in [p["email"] for p in chefe.pedidos()],
+       "B1.9: confirmado, nao vira pedido para o gestor")
 _st, _txt = _confirmar(_tok2)
 checar("inválido" in _txt, "o mesmo link nao serve duas vezes")
-chefe.decidir_pedido("nova@correio.com", True, "tecnico")
-checar(nuvem.Conexao.entrar_email("nova@correio.com", "senha-da-nova-2", url) is not None,
-       "aprovado, entra com a senha do ultimo pedido")
+_nova9 = nuvem.Conexao.entrar_email("nova@correio.com", "senha-da-nova-2", url)
+checar(_nova9 is not None and _nova9.info.get("papel") == "tecnico",
+       "B1.9: confirmou o e-mail, entra na hora como tecnico (sem o gestor), com a senha do ultimo pedido")
+checar("administrador" not in _caixa[1].get_content() and "liberada" in _caixa[1].get_content()
+       and "administrador" not in r.get("mensagem", ""),
+       "B1.9: e-mail e resposta nao falam mais em esperar o administrador", r.get("mensagem"))
 
 # e-mail que ja tem conta: mesma resposta, a conta fica como esta, o dono e avisado
 _antes = len(_caixa)
@@ -1293,9 +1340,8 @@ checar(_sha == _novo, "mapa trocado: o sha256 e recalculado", _sha[:12])
 srv.shutdown()
 srv4.shutdown()
 
-print("== B1.7: conta com o e-mail da empresa ja entra ==")
-checar(_LIBERAR_PADRAO is True, "B1.7: liberar na hora vem ligado")
-ws.LIBERAR_NA_HORA = True
+print("== B1.9: sem SMTP, Criar conta fica para o gestor (nada de liberar sem confirmar) ==")
+ws.EXIGIR_CONFIRMAR_EMAIL = True
 dados = tempfile.mkdtemp(prefix="waspfiber_dados_b17_")
 srv = ws.criar_servidor(dados, "127.0.0.1", 0)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1306,20 +1352,17 @@ arm.definir_dominio("direta", "direta.net")
 arm.definir_usuario("direta", "chefe@direta.net", "Chefe", "senha-do-chefe", "admin")
 arm.definir_usuario("direta", "velho@direta.net", "Velho", "senha-do-velho", "tecnico")
 r7 = nuvem.Conexao.criar_conta("Nova Tec", "nova@direta.net", "senha-da-nova", url)
-checar(r7.get("status") == "ativo" and "Já pode entrar" in r7.get("mensagem", "")
-       and r7.get("empresa") == "Direta Net", "Criar conta responde: conta ja liberada", r7)
-checar("pode entrar agora" in r7.get("empresa_nome", ""),
-       "programas antigos tambem mostram que ja pode entrar (no nome da empresa)", r7.get("empresa_nome"))
-_c7 = nuvem.Conexao.entrar_email("nova@direta.net", "senha-da-nova", url)
-checar(_c7 is not None and _c7.info.get("papel") == "tecnico",
-       "entra na hora, como tecnico, sem o gestor aprovar", _c7 and _c7.info)
+checar(r7.get("status") == "pendente" and "pode entrar" not in str(r7),
+       "B1.9: sem SMTP a conta NAO e liberada na hora (fica pendente)", r7)
+_e7 = erro_de(lambda: nuvem.Conexao.entrar_email("nova@direta.net", "senha-da-nova", url))
+checar(_e7 and _e7.status == 401 and "aprovacao" in str(_e7), "pendente nao entra", _e7 and str(_e7))
 _chefe7 = nuvem.Conexao.entrar_email("chefe@direta.net", "senha-do-chefe", url)
-checar(_chefe7.pedidos() == [], "nao sobra pedido para o gestor")
-_e7 = erro_de(lambda: nuvem.Conexao.entrar_email("nova@direta.net", "senha-errada-7", url))
-checar(_e7 and "aprovacao" not in str(_e7), "senha errada nao fala mais em aguardar aprovacao", _e7 and str(_e7))
+checar([p["email"] for p in _chefe7.pedidos()] == ["nova@direta.net"], "o pedido fica para o gestor")
+_chefe7.decidir_pedido("nova@direta.net", True)
+_c7 = nuvem.Conexao.entrar_email("nova@direta.net", "senha-da-nova", url)
+checar(_c7 is not None and _c7.info.get("papel") == "tecnico", "aprovado pelo gestor, entra")
 r7b = nuvem.Conexao.criar_conta("Intruso", "velho@direta.net", "senha-do-intruso", url)
-checar(r7b.get("status") == "ativo" and r7b.get("mensagem") == r7.get("mensagem").replace("Direta Net", "Direta Net"),
-       "e-mail que ja tem conta: mesma resposta (nao revela quem tem conta)", r7b)
+checar(r7b == r7, "e-mail que ja tem conta: mesma resposta (nao revela quem tem conta)", r7b)
 checar(nuvem.Conexao.entrar_email("velho@direta.net", "senha-do-velho", url) is not None
        and erro_de(lambda: nuvem.Conexao.entrar_email("velho@direta.net", "senha-do-intruso", url)),
        "a conta que ja existia continua com a senha dela")
@@ -1359,6 +1402,302 @@ checar((l8[c8]["lat"], l8[c8]["lon"]) == (-7.25, -35.9), "mexeu o poste: a CTO v
 for d in (p8, c8, r8, f8, s8):
     c6.excluir_diagrama(cid6["id"], d)
 srv.shutdown()
+
+
+
+def _cru_em(servidor, metodo, caminho, dados=None, token=None, bruto=False):
+    """B1.9: pedido HTTP direto num servidor (status, dict)."""
+    con = _hc.HTTPConnection("127.0.0.1", servidor.server_address[1], timeout=20)
+    h = {"Authorization": "Bearer " + token} if token else {}
+    corpo = None
+    if dados is not None:
+        corpo = dados if bruto else _js.dumps(dados).encode("utf-8")
+    con.request(metodo, caminho, body=corpo, headers=h)
+    resp = con.getresponse()
+    texto = resp.read()
+    con.close()
+    try:
+        return resp.status, _js.loads(texto.decode("utf-8") or "{}")
+    except ValueError:
+        return resp.status, {}
+
+
+print("== B1.9: revisao de seguranca e dados do servidor ==")
+import socket as _so
+dados9 = tempfile.mkdtemp(prefix="waspfiber_dados_b19_")
+srv9 = ws.criar_servidor(dados9, "127.0.0.1", 0)
+threading.Thread(target=srv9.serve_forever, daemon=True).start()
+url9 = "http://127.0.0.1:%d" % srv9.server_address[1]
+a9 = srv9.RequestHandlerClass.armazem
+a9.criar_empresa("nove", "Nove Net")
+a9.definir_usuario("nove", "admin9", "Admin Nove", "senha-admin-9", "admin")
+a9.definir_usuario("nove", "gestor9", "Gestor Nove", "senha-gestor-9", "gestor")
+a9.definir_usuario("nove", "tec9", "Tec Nove", "senha-tec-999", "tecnico")
+_adm9 = nuvem.Conexao.entrar(url9, "nove", "admin9", "senha-admin-9")
+_ges9 = nuvem.Conexao.entrar(url9, "nove", "gestor9", "senha-gestor-9")
+_tec9 = nuvem.Conexao.entrar(url9, "nove", "tec9", "senha-tec-999")
+
+
+def _st9(f):
+    e = erro_de(f)
+    return e.status if e else 200
+
+
+# --- 2. sessoes so com o hash ---
+with open(os.path.join(dados9, "sessoes.json"), encoding="utf-8") as _f:
+    _ses_txt = _f.read()
+checar(_tec9.token not in _ses_txt and ws._hash_token(_tec9.token) in _ses_txt,
+       "sessoes.json guarda so o hash do token (o backup nao leva tokens)")
+_d_mig = tempfile.mkdtemp(prefix="waspfiber_mig_")
+_tok_velho = "token-antigo-em-texto-puro-0123456789abcdef"
+ws._gravar_json(os.path.join(_d_mig, "sessoes.json"), {_tok_velho: {
+    "empresa": "x", "usuario": "y", "papel": "tecnico", "nome": "Y", "expira": time.time() + 999}})
+_a_mig = ws.Armazem(_d_mig)
+with open(os.path.join(_d_mig, "sessoes.json"), encoding="utf-8") as _f:
+    _mig_txt = _f.read()
+checar(_tok_velho not in _mig_txt and ws._hash_token(_tok_velho) in _a_mig.sessoes,
+       "sessoes.json antigo (token em texto puro) vira hash ao ligar, sem deslogar ninguem")
+
+# --- 1. tirar o acesso vale na hora; papel de agora ---
+_us9 = os.path.join(dados9, "empresas", "nove", "usuarios.json")
+with open(_us9, encoding="utf-8") as _f:
+    _u = _js.load(_f)
+_u["tec9"]["papel"] = "gestor"
+time.sleep(0.02)
+ws._gravar_json(_us9, _u)
+checar(_tec9.pedir("GET", "/api/eu")["papel"] == "gestor" and _tec9.pedidos() == [],
+       "papel trocado no usuarios.json vale na hora (a sessao nao guarda o papel)")
+_u["tec9"]["papel"] = "tecnico"
+time.sleep(0.02)
+ws._gravar_json(_us9, _u)
+checar(_st9(lambda: _tec9.pedidos()) == 403, "e voltou a tecnico: 403 de novo")
+checar(_st9(lambda: _tec9.pedir("POST", "/api/usuarios/desativar", {"login": "gestor9"})) == 403,
+       "tecnico nao desativa ninguem")
+checar(_st9(lambda: _ges9.pedir("POST", "/api/usuarios/desativar", {"login": "gestor9"})) == 400,
+       "gestor nao desativa a propria conta")
+checar(_st9(lambda: _ges9.pedir("POST", "/api/usuarios/desativar", {"login": "admin9"})) == 403,
+       "gestor nao desativa o administrador")
+_r9 = _ges9.pedir("POST", "/api/usuarios/desativar", {"login": "tec9"})
+checar(_r9.get("status") == "inativo" and _st9(lambda: _tec9.cidades()) == 401,
+       "gestor desativa o tecnico: a sessao dele cai na hora", _r9)
+_e9 = erro_de(lambda: nuvem.Conexao.entrar(url9, "nove", "tec9", "senha-tec-999"))
+checar(_e9 and _e9.status == 403 and "desativada" in str(_e9), "conta desativada nao entra (senha certa: 403)",
+       _e9 and str(_e9))
+checar("tec9" not in [u["login"] for u in _adm9.pedir("GET", "/api/usuarios")["usuarios"]],
+       "desativado sai da lista de tecnicos")
+_ges9.pedir("POST", "/api/usuarios/ativar", {"login": "tec9"})
+checar(_st9(lambda: _tec9.cidades()) == 401, "reativado: a sessao antiga continua encerrada")
+_tec9 = nuvem.Conexao.entrar(url9, "nove", "tec9", "senha-tec-999")
+checar(_tec9.cidades() == [], "reativado: entra de novo")
+# pela linha de comando (com o servidor rodando)
+ws.main(["desativar-usuario", "--dados", dados9, "nove", "tec9"])
+checar(_st9(lambda: _tec9.cidades()) == 401 and a9._usuarios("nove")["tec9"]["status"] == "inativo",
+       "linha de comando desativar-usuario: o acesso cai na hora")
+ws.main(["ativar-usuario", "--dados", dados9, "nove", "tec9"])
+_tec9 = nuvem.Conexao.entrar(url9, "nove", "tec9", "senha-tec-999")
+checar(_tec9.cidades() == [], "linha de comando ativar-usuario: entra de novo")
+try:
+    ws.main(["desativar-usuario", "--dados", dados9, "nove", "ninguem"])
+    _saiu = None
+except SystemExit as _x:
+    _saiu = str(_x.code)
+checar(_saiu and "encontrado" in _saiu, "desativar quem nao existe: mensagem (sem traceback)", _saiu)
+
+# --- 11. renomear usuario ---
+try:
+    a9.renomear_usuario("nove", "tec9", "Nome Com Espaco!")
+    _ok11 = False
+except ValueError:
+    _ok11 = True
+checar(_ok11 and "tec9" in a9._usuarios("nove"), "renomear para login invalido: recusa")
+_cid9 = _tec9.criar_cidade("Nove Cidade", "PB")
+_adm9.pedir("POST", "/api/cidades/%s/tecnicos" % _cid9["id"], {"tecnicos": ["tec9"]})
+a9.renomear_usuario("nove", "tec9", "tec9@nove.net")
+_eu = _tec9.pedir("GET", "/api/eu")
+checar(_eu["usuario"] == "tec9@nove.net", "renomear leva a sessao junto (continua logado)", _eu)
+checar(next(c for c in _tec9.cidades() if c["id"] == _cid9["id"])["tecnicos"] == ["tec9@nove.net"],
+       "renomear troca o login nas cidades em que a pessoa e tecnica")
+
+# --- 3. criar diagrama sem repetir (fila offline) ---
+_vz = {"equipamentos": [], "fusoes": [], "local": {"tipo": "CTO", "nome": "CTO Fila"}}
+_cam9 = "/api/cidades/%s/diagramas" % _cid9["id"]
+_s1, _r1 = _cru_em(srv9, "POST", _cam9, {"nome": "CTO Fila", "conteudo": _vz, "id_cliente": "app-123.abc_X"}, _tec9.token)
+_s2, _r2 = _cru_em(srv9, "POST", _cam9, {"nome": "CTO Fila", "conteudo": _vz, "id_cliente": "app-123.abc_X"}, _tec9.token)
+checar(_s1 == 201 and _s2 == 200 and _r2.get("repetido") is True and _r2["id"] == _r1["id"]
+       and _r2["versao"] == _r1["versao"], "mesmo id_cliente de novo: 200 com o mesmo diagrama", (_s1, _s2, _r2))
+checar(len(_tec9.diagramas(_cid9["id"])) == 1, "nao criou copia")
+_s3, _r3 = _cru_em(srv9, "POST", _cam9, {"nome": "CTO Fila", "conteudo": _vz}, _tec9.token)
+checar(_s3 == 201 and _r3["id"] != _r1["id"] and "repetido" not in _r3, "sem id_cliente: cria como antes (201)")
+for _ruim in ("a" * 101, "com espaco", 5, "x/y"):
+    checar(_cru_em(srv9, "POST", _cam9, {"nome": "n", "conteudo": _vz, "id_cliente": _ruim}, _tec9.token)[0] == 400,
+           "id_cliente invalido (%r): 400" % (_ruim if not isinstance(_ruim, str) else _ruim[:12]))
+_tec9.excluir_diagrama(_cid9["id"], _r1["id"])
+_s4, _r4 = _cru_em(srv9, "POST", _cam9, {"nome": "CTO Fila", "conteudo": _vz, "id_cliente": "app-123.abc_X"}, _tec9.token)
+checar(_s4 == 201 and not _r4.get("repetido"), "id_cliente de um diagrama ja excluido: cria de novo")
+
+# --- 10. excluir com versao_base ---
+_v4 = _tec9.abrir(_cid9["id"], _r4["id"])["versao"]
+_s, _r = _cru_em(srv9, "DELETE", "%s/%s?versao_base=versao-velha" % (_cam9, _r4["id"]), None, _tec9.token)
+checar(_s == 409 and _r.get("versao_atual") == _v4 and _tec9.abrir(_cid9["id"], _r4["id"]),
+       "excluir com versao_base velha: 409 e o diagrama fica", (_s, _r))
+_s, _r = _cru_em(srv9, "DELETE", "%s/%s?versao_base=%s" % (_cam9, _r4["id"], _v4), None, _tec9.token)
+checar(_s == 200 and _st9(lambda: _tec9.abrir(_cid9["id"], _r4["id"])) == 404,
+       "excluir com a versao_base certa: exclui")
+
+# --- 13. observacao com versao_base ---
+_d13 = _tec9.criar_diagrama(_cid9["id"], "Obs", _vz)
+_ve = next(i for i in _tec9.diagramas(_cid9["id"]) if i["id"] == _d13["id"])["versao_extra"]
+_o1 = _tec9.pedir("PUT", "%s/%s/observacao" % (_cam9, _d13["id"]), {"texto": "primeira", "versao_base": _ve})
+_s, _r = _cru_em(srv9, "PUT", "%s/%s/observacao" % (_cam9, _d13["id"]), {"texto": "segunda", "versao_base": _ve},
+                 _tec9.token)
+checar(_ve == "" and _o1["versao_extra"] and _s == 409 and _r.get("observacao") == "primeira",
+       "observacao com versao_base velha: 409 (nao apaga o texto de outra pessoa)", (_s, _r))
+_o2 = _tec9.pedir("PUT", "%s/%s/observacao" % (_cam9, _d13["id"]),
+                  {"texto": "segunda", "versao_base": _o1["versao_extra"]})
+checar(_o2["observacao"] == "segunda" and _tec9.observacao_local(_cid9["id"], _d13["id"], "sem versao")["observacao"]
+       == "sem versao", "com a versao certa (ou sem versao_base, como antes): grava")
+
+# --- 9. arquivos com defeito ---
+_p_d = os.path.join(a9._p_cidade("nove", _cid9["id"]), "diagramas", _d13["id"] + ".wasp.json")
+with open(_p_d, "w", encoding="utf-8") as _f:
+    _f.write("{quebrado")
+_s, _r = _cru_em(srv9, "GET", "%s/%s" % (_cam9, _d13["id"]), None, _tec9.token)
+checar(_s == 500 and "defeito" in _r.get("erro", ""), "abrir diagrama com defeito: 500 com mensagem clara", _r)
+_s, _r = _cru_em(srv9, "POST", "%s/%s/renomear" % (_cam9, _d13["id"]), {"nome": "X"}, _tec9.token)
+checar(_s == 409 and "defeito" in _r.get("erro", ""), "renomear diagrama com defeito: 409 com mensagem", _r)
+_l9 = {i["id"]: i for i in _tec9.diagramas(_cid9["id"])}
+checar(_l9[_d13["id"]]["erro"] and len(_l9) >= 2, "a lista continua (o com defeito vem marcado com erro)")
+_cid_ruim = _tec9.criar_cidade("Cidade Ruim", "PB")
+ws._gravar_json(os.path.join(a9._p_empresa("nove"), "cidades", _cid_ruim["id"], "cidade.json"), [1, 2])
+checar([c["id"] for c in _tec9.cidades()] == [_cid9["id"]], "cidade.json que nao e objeto fica de fora da lista")
+with open(_us9, encoding="utf-8") as _f:
+    _us_bom = _f.read()
+with open(_us9, "w", encoding="utf-8") as _f:
+    _f.write('{"admin9": {"nome": "corta')
+try:
+    a9.definir_usuario("nove", "novo9", "Novo", "senha-novo-999")
+    _st_c = 200
+except ws.ErroApi as _e:
+    _st_c = _e.status
+with open(_us9, encoding="utf-8") as _f:
+    _depois = _f.read()
+checar(_st_c == 500 and _depois == '{"admin9": {"nome": "corta', "usuarios.json com defeito: 500 e NAO grava por cima",
+       _st_c)
+checar(_st9(lambda: _tec9.cidades()) == 500, "com o arquivo de usuarios quebrado o pedido da 500 (nao entra ninguem)")
+with open(_us9, "w", encoding="utf-8") as _f:
+    _f.write(_us_bom)
+
+# --- 7. fsync ---
+_fsyncs = []
+_fs = ws.os.fsync
+ws.os.fsync = lambda fd: (_fsyncs.append(fd), _fs(fd))[1]
+try:
+    _tec9.salvar(_cid9["id"], _r3["id"], _vz, None, forcar=True)
+finally:
+    ws.os.fsync = _fs
+checar(len(_fsyncs) >= 1, "salvar diagrama faz fsync antes do os.replace", len(_fsyncs))
+
+# --- 12. auditoria ---
+with open(os.path.join(dados9, "auditoria.log"), encoding="utf-8") as _f:
+    _aud = [_js.loads(l) for l in _f if l.strip()]
+_acoes = {l["acao"] for l in _aud}
+checar({"desativar_usuario", "ativar_usuario", "excluir_diagrama", "forcar_salvar", "renomear_usuario"} <= _acoes,
+       "auditoria.log registra exclusao, salvar forcado e (des)ativacao", sorted(_acoes))
+_l_des = next(l for l in _aud if l["acao"] == "desativar_usuario")
+checar(_l_des["empresa"] == "nove" and _l_des["usuario"] == "gestor9" and _l_des["alvo"] == "tec9"
+       and _l_des["quando"], "linha da auditoria: quando, empresa, quem, acao e alvo", _l_des)
+
+# --- 5. cota de imagens e limite por hora ---
+_cota_antes, _hora_antes = ws.COTA_IMAGENS_EMPRESA, ws.IMAGENS_POR_HORA
+import struct as _st         # o nome _st foi reaproveitado mais acima (status)
+_img_a = png_teste((1, 2, 3))
+checar(_tec9.enviar_imagem(_img_a), "imagem dentro da cota: sobe")
+ws.COTA_IMAGENS_EMPRESA = len(_img_a) + 10
+_s, _r = _cru_em(srv9, "POST", "/api/imagens", png_teste((9, 9, 9)), _tec9.token, bruto=True)
+checar(_s == 413 and "limite de espaço" in _r.get("erro", ""), "passou da cota da empresa: 413 com mensagem", _r)
+checar(_cru_em(srv9, "POST", "/api/imagens", _img_a, _tec9.token, bruto=True)[0] == 201,
+       "a mesma imagem de novo (ja guardada) nao gasta cota")
+ws.COTA_IMAGENS_EMPRESA = _cota_antes
+ws.IMAGENS_POR_HORA = 3
+_sts_img = [_cru_em(srv9, "POST", "/api/imagens", png_teste((i, 0, 0)), _adm9.token, bruto=True)[0] for i in range(5)]
+checar(_sts_img[-1] == 429 and _sts_img.count(429) == 2, "mais imagens que o limite por hora: 429", _sts_img)
+ws.IMAGENS_POR_HORA = _hora_antes
+
+# --- 6. backup: imagens, status e limpeza ---
+_bk9 = tempfile.mkdtemp(prefix="waspfiber_bk9_")
+_cid_p = a9._p_cidade("nove", _cid9["id"])
+_lix9 = os.path.join(_cid_p, "lixeira")
+os.makedirs(_lix9, exist_ok=True)
+_velho_n = "cto-velha-20200101-120000-abc123.wasp.json"
+_novo_n = "cto-nova-%s-abc123.wasp.json" % time.strftime("%Y%m%d-%H%M%S")
+for _n in (_velho_n, _novo_n):
+    open(os.path.join(_lix9, _n), "w").write("{}")
+_hist9 = os.path.join(_cid_p, "historico", "x")
+os.makedirs(_hist9, exist_ok=True)
+open(os.path.join(_hist9, "20200101-120000-abc123.wasp.json"), "w").write("{}")
+_lix_emp = os.path.join(a9._p_empresa("nove"), "lixeira", "cidade-20200101-120000-abc123")
+os.makedirs(_lix_emp)
+_st_bk = ws.rodar_backup(dados9, _bk9)
+_img_bk = os.path.join(_bk9, "imagens", "nove")
+_status = ws._ler_json(os.path.join(_bk9, "ultimo-status.json"))
+checar(_st_bk["ok"] and _status["ok"] and _status["ultimo_ok_em"] and os.path.isfile(_status["arquivo"]),
+       "backup grava ultimo-status.json com o resultado", _status)
+checar(os.path.isdir(_img_bk) and nuvem.id_da_imagem(_img_a) in os.listdir(_img_bk),
+       "backup das imagens: copia em backups/imagens/<empresa>/")
+checar(ws.rodar_backup(dados9, _bk9)["imagens_copiadas"] == 0, "imagens ja copiadas nao sao copiadas de novo")
+checar(not os.path.exists(os.path.join(_lix9, _velho_n)) and os.path.exists(os.path.join(_lix9, _novo_n))
+       and not os.listdir(_hist9) and not os.path.exists(_lix_emp) and os.path.isfile(_p_d),
+       "lixeira e historico com mais de 180 dias saem; o recente e os dados em uso ficam")
+try:
+    ws.rodar_backup(os.path.join(dados9, "nao-existe"), _bk9)
+    _falhou = False
+except Exception:
+    _falhou = True
+_status = ws._ler_json(os.path.join(_bk9, "ultimo-status.json"))
+checar(_falhou and _status["ok"] is False and _status.get("erro") and _status["ultimo_ok_em"],
+       "backup que falha fica visivel no ultimo-status.json (com a data do ultimo que deu certo)", _status)
+
+# --- 8. so no localhost ---
+_svc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "servidor", "waspfiber.service"),
+            encoding="utf-8").read()
+checar("--endereco 127.0.0.1" in _svc, "waspfiber.service escuta so no 127.0.0.1 (o Funnel chega por la)")
+
+# --- 4. conexao parada e limite de conexoes ---
+srv9.RequestHandlerClass.timeout = 1
+_sk = _so.create_connection(("127.0.0.1", srv9.server_address[1]), timeout=10)
+_sk.sendall(b"GET /api/saude HTTP/1.1\r\n")      # e para no meio (slowloris)
+_t0 = time.time()
+try:
+    _fim = _sk.recv(100)
+except OSError:
+    _fim = b""
+checar(time.time() - _t0 < 5 and b"200" not in _fim, "conexao parada e fechada pelo servidor (timeout)",
+       round(time.time() - _t0, 2))
+_sk.close()
+srv9.RequestHandlerClass.timeout = 5
+srv9._vagas = threading.BoundedSemaphore(2)
+_presos = []
+for _ in range(2):
+    _presos.append(_so.create_connection(("127.0.0.1", srv9.server_address[1]), timeout=10))
+    time.sleep(0.2)
+_sk = _so.create_connection(("127.0.0.1", srv9.server_address[1]), timeout=5)
+_resp = b""             # o 503 vem logo ao conectar (sem nem ler o pedido)
+try:
+    while True:
+        _b = _sk.recv(4096)
+        if not _b:
+            break
+        _resp += _b
+except OSError:
+    pass
+_sk.close()
+checar(b" 503 " in _resp.split(b"\r\n")[0] and b"ocupado" in _resp, "conexoes demais: 503 na hora",
+       _resp[:40])
+for _p in _presos:
+    _p.close()
+time.sleep(0.3)
+checar(nuvem.Conexao(url9).saude()["versao"] == "B1.9", "liberou as vagas: atende de novo")
+srv9.shutdown()
 
 print()
 if FALHAS:

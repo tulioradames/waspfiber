@@ -5,7 +5,10 @@ import org.json.JSONObject
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.text.Normalizer
 import java.util.Locale
 import java.util.zip.ZipEntry
@@ -57,33 +60,37 @@ object Kml {
     }
 
     // ------------------------------------------------------------ ler
-    /** bytes de um .kml ou .kmz (zip) -> o texto do KML */
-    fun xmlDe(bytes: ByteArray): ByteArray {
-        if (bytes.size >= 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
-            ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
-                var achado: ByteArray? = null
-                var e: ZipEntry? = z.nextEntry
-                while (e != null) {
-                    val nome = e.name.lowercase(Locale.ROOT)
-                    if (nome.endsWith(".kml") && (achado == null || nome == "doc.kml")) {
-                        val saida = ByteArrayOutputStream()
-                        val buf = ByteArray(65536)
-                        while (true) {
-                            val n = z.read(buf)
-                            if (n < 0) break
-                            saida.write(buf, 0, n)
-                            if (saida.size() > MAX_KML) throw ErroKml("O KML de dentro do KMZ é grande demais.")
-                        }
-                        achado = saida.toByteArray()
-                        if (nome == "doc.kml") break
-                    }
-                    e = z.nextEntry
-                }
-                return achado ?: throw ErroKml("Este KMZ não tem nenhum .kml dentro.")
+    /** M1.6: fluxo que para com ErroKml passado o limite e que o parser XML nao fecha
+     *  (o ZipInputStream continua aberto pra procurar o doc.kml) */
+    private class Limitado(ent: InputStream, private val limite: Long, private val msg: String) : FilterInputStream(ent) {
+        private var lidos = 0L
+        private fun contar(n: Long) { if (n > 0) { lidos += n; if (lidos > limite) throw ErroKml(msg) } }
+        override fun read(): Int = super.read().also { if (it >= 0) contar(1) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { contar(it.toLong()) }
+        override fun close() {}
+    }
+
+    /** M1.6: le o KML de um fluxo (arquivo .kml ou .kmz) sem carregar o arquivo inteiro em
+     *  bytes: o KMZ e aberto direto como zip e o .kml de dentro vai direto pro parser. */
+    fun lerFluxo(ent0: InputStream): Lido {
+        val ent = BufferedInputStream(ent0, 65536)
+        ent.mark(4)
+        val zip = ent.read() == 'P'.code && ent.read() == 'K'.code
+        ent.reset()
+        if (!zip) return lerKml(Limitado(ent, MAX_KML.toLong(), "Arquivo KML grande demais."))
+        val z = ZipInputStream(ent)
+        var achado: Lido? = null
+        var e: ZipEntry? = z.nextEntry
+        while (e != null) {
+            val nome = e.name.lowercase(Locale.ROOT)
+            // o doc.kml vale mais; sem ele, o primeiro .kml (o mesmo de antes)
+            if (nome.endsWith(".kml") && (achado == null || nome == "doc.kml")) {
+                achado = lerKml(Limitado(z, MAX_KML.toLong(), "O KML de dentro do KMZ é grande demais."))
+                if (nome == "doc.kml") break
             }
+            e = z.nextEntry
         }
-        if (bytes.size > MAX_KML) throw ErroKml("Arquivo KML grande demais.")
-        return bytes
+        return achado ?: throw ErroKml("Este KMZ não tem nenhum .kml dentro.")
     }
 
     private fun tag(n: Node) = (n.localName ?: n.nodeName).substringAfter(':')
@@ -135,16 +142,25 @@ object Kml {
         }
     }
 
-    fun ler(bytes: ByteArray): Lido {
-        val xml = xmlDe(bytes)
-        val cabeca = String(xml, 0, minOf(xml.size, 4096), Charsets.ISO_8859_1).uppercase(Locale.ROOT)
+    fun ler(bytes: ByteArray): Lido = lerFluxo(ByteArrayInputStream(bytes))
+
+    /** o KML (texto) de um fluxo: confere o comeco (sem DOCTYPE/entidades) e monta o Lido */
+    private fun lerKml(ent0: InputStream): Lido {
+        val ent = BufferedInputStream(ent0, 65536)
+        ent.mark(4096)
+        val inicio = ByteArray(4096)
+        var n = 0
+        while (n < inicio.size) { val k = ent.read(inicio, n, inicio.size - n); if (k < 0) break; n += k }
+        ent.reset()
+        val cabeca = String(inicio, 0, n, Charsets.ISO_8859_1).uppercase(Locale.ROOT)
         if ("<!ENTITY" in cabeca || "<!DOCTYPE" in cabeca) throw ErroKml("KML com DOCTYPE/entidades não é aceito.")
         val doc = try {
             val f = DocumentBuilderFactory.newInstance()
             f.isNamespaceAware = true
             runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
             f.isExpandEntityReferences = false
-            f.newDocumentBuilder().parse(ByteArrayInputStream(xml))
+            f.newDocumentBuilder().parse(ent)
+        } catch (e: ErroKml) { throw e
         } catch (e: Exception) { throw ErroKml("Não consegui ler o KML: ${e.message}") }
         val raiz = doc.documentElement ?: throw ErroKml("Arquivo vazio.")
         if (tag(raiz) !in setOf("kml", "Document", "Folder")) throw ErroKml("Isto não parece um arquivo KML.")

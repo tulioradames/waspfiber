@@ -38,7 +38,8 @@ fun FaixaOffline() {
     val pend = EstadoOffline.pendentes
     val conflitos = pend.filter { it.conflito.isNotEmpty() || it.erro.isNotEmpty() }
     val aguardando = pend.size - conflitos.size
-    if (!sem && pend.isEmpty()) return
+    val recusadas = EstadoOffline.fotosRecusadas
+    if (!sem && pend.isEmpty() && recusadas.isEmpty()) return
     val sol = Tema.sol
     val destaque = if (sol) SOL_TEXTO else AMARELO
     val texto = if (sol) SOL_TEXTO else Color(0xFFEEF1F4)
@@ -58,17 +59,49 @@ fun FaixaOffline() {
             if (EstadoOffline.enviando) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             else TextButton(onClick = { Repo.enviarDepois() }) { Text("Enviar agora", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
         }
+        val corBotao = if (sol) SOL_TEXTO else Color.Unspecified
         for (p in conflitos) Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Warning, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (p.conflito.isNotEmpty()) "${p.titulo}: ${p.conflito} salvou antes de você enviar."
-                     else "${p.titulo}: o servidor recusou (${p.erro}).",
+                Text(when {
+                         // M1.6: exclusao recusada porque o local mudou no servidor depois
+                         p.excluir && p.conflito.isNotEmpty() -> "${p.titulo}: ${p.conflito} alterou este local depois. Excluir mesmo assim?"
+                         // M1.6: excluido no servidor (ex.: no PC) antes desta alteracao subir
+                         p.apagado -> "${p.titulo}: este local foi excluído no servidor. Criar de novo com as suas alterações?"
+                         p.conflito.isNotEmpty() -> "${p.titulo}: ${p.conflito} salvou antes de você enviar."
+                         else -> "${p.titulo}: o servidor recusou (${p.erro})."
+                     },
                      color = texto, fontSize = 12.sp)
             }
             Row {
-                TextButton(onClick = { Repo.manterMinha(p) }) { Text(if (p.excluir) "Tentar de novo" else "Manter a minha", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
-                TextButton(onClick = { Repo.usarDoServidor(p) }) { Text(if (p.excluir) "Não excluir" else "Usar a do servidor", fontSize = 12.sp, color = if (sol) SOL_TEXTO else Color.Unspecified) }
+                when {
+                    p.apagado -> {
+                        TextButton(onClick = { Repo.recriar(p) }) { Text("Recriar", fontSize = 12.sp, color = corBotao) }
+                        TextButton(onClick = { Repo.usarDoServidor(p) }) { Text("Descartar", fontSize = 12.sp, color = corBotao) }
+                    }
+                    p.excluir -> {
+                        TextButton(onClick = { Repo.manterMinha(p) }) {
+                            Text(if (p.conflito.isNotEmpty()) "Excluir mesmo assim" else "Tentar de novo", fontSize = 12.sp, color = corBotao) }
+                        TextButton(onClick = { Repo.usarDoServidor(p) }) { Text("Não excluir", fontSize = 12.sp, color = corBotao) }
+                    }
+                    else -> {
+                        TextButton(onClick = { Repo.manterMinha(p) }) { Text("Manter a minha", fontSize = 12.sp, color = corBotao) }
+                        TextButton(onClick = { Repo.usarDoServidor(p) }) { Text("Usar a do servidor", fontSize = 12.sp, color = corBotao) }
+                    }
+                }
+            }
+        }
+        // M1.6: foto recusada pelo servidor (ex.: grande demais) fica no celular ate a pessoa decidir
+        if (recusadas.isNotEmpty()) Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Warning, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(recusadas, color = texto, fontSize = 12.sp)
+            }
+            Row {
+                TextButton(onClick = { Repo.fotosRecusadas(tentarDeNovo = true) }) { Text("Tentar de novo", fontSize = 12.sp, color = corBotao) }
+                TextButton(onClick = { Repo.fotosRecusadas(tentarDeNovo = false) }) { Text("Descartar", fontSize = 12.sp, color = corBotao) }
             }
         }
     }

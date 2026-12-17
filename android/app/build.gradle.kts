@@ -7,8 +7,9 @@ plugins {
 }
 
 // Assinatura do APK: lida de android/assinatura.properties (fora do git) ou das
-// variaveis de ambiente do GitHub Actions. Sem nada disso, sai assinado com a
-// chave de debug (serve pra testar, nao pra distribuir).
+// variaveis de ambiente do GitHub Actions. M1.6: sem nada disso o build de
+// release FALHA (antes saia assinado com a chave de debug sem avisar - um APK
+// assim nao atualiza o app instalado). O debug continua com a chave de debug.
 val assinatura = Properties().apply {
     val arquivo = rootProject.file("assinatura.properties")
     if (arquivo.exists()) arquivo.inputStream().use { load(it) }
@@ -25,8 +26,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // -PcodigoTeste=N gera um APK "mais novo" so pra testar a atualizacao automatica
-        versionCode = (project.findProperty("codigoTeste") as String?)?.toInt() ?: 47
-        versionName = if (project.hasProperty("codigoTeste")) "M0.${project.property("codigoTeste")}" else "M1.5"
+        versionCode = (project.findProperty("codigoTeste") as String?)?.toInt() ?: 48
+        versionName = if (project.hasProperty("codigoTeste")) "M0.${project.property("codigoTeste")}" else "M1.6"
     }
 
     signingConfigs {
@@ -52,7 +53,8 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // M1.6: nunca cai na chave de debug (ver a checagem no fim do arquivo)
+            signingConfig = signingConfigs.findByName("release")
             // -PservidorTeste=http://10.0.2.2:PORTA: release falando com um servidor de teste
             val servidorTeste = project.findProperty("servidorTeste") as String?
             buildConfigField("String", "SERVIDOR", "\"${servidorTeste ?: "https://servidor.taild43fdd.ts.net"}\"")
@@ -95,4 +97,19 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+// M1.6: pediu um APK/AAB de release sem a chave de assinatura? para com uma mensagem clara
+gradle.taskGraph.whenReady {
+    val semChave = android.signingConfigs.findByName("release") == null
+    val pediuRelease = allTasks.any { t ->
+        t.project == project && t.name.contains("Release") &&
+            (t.name.startsWith("assemble") || t.name.startsWith("bundle") || t.name.startsWith("package"))
+    }
+    if (semChave && pediuRelease) {
+        throw GradleException(
+            "Build de release sem a chave de assinatura: crie android/assinatura.properties " +
+            "(arquivo, senha, alias) ou defina WASP_KEYSTORE / WASP_KEYSTORE_SENHA / WASP_KEY_ALIAS, " +
+            "e confira se o arquivo da chave existe. O release nao e mais assinado com a chave de debug.")
+    }
 }

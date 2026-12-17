@@ -367,8 +367,10 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
 /** Exclui o local (vai pra lixeira do servidor; sem internet, fica na fila). Poste: solta os
  *  presos antes, deixando-os na coordenada do poste (igual ao PC). Devolve se ja chegou ao servidor. */
 suspend fun excluirLocal(cidade: Cidade, alvo: ItemDiagrama): Boolean {
+    val soltos = mutableListOf<String>()
     if (alvo.tipo == "POSTE") {
         for (preso in Repo.diagramas(cidade.id).filter { it.poste == alvo.id && it.id != alvo.id }) {
+            soltos += preso.id
             val d = Repo.abrir(cidade.id, preso.id)
             val c = JSONObject(d.conteudo.toString())
             val loc = c.optJSONObject("local") ?: JSONObject()
@@ -378,13 +380,15 @@ suspend fun excluirLocal(cidade: Cidade, alvo: ItemDiagrama): Boolean {
             Repo.salvar(cidade.id, preso.id, c, d.versao)
         }
     }
-    val foi = Repo.excluirDiagrama(cidade.id, alvo.id, alvo.titulo)
+    // M1.6: com a versao que este celular viu (409 se mudou depois) e os presos soltos
+    val foi = Repo.excluirDiagrama(cidade.id, alvo.id, alvo.titulo, versaoBase = alvo.versao, soltos = soltos)
     EstadoOffline.rodada++
     return foi
 }
 
 fun textoErroExcluir(e: ErroServidor, tratar: (ErroServidor) -> String): String =
-    if (e.status == 409) "Outra pessoa alterou um equipamento preso neste poste. Atualize e tente de novo."
+    if (e.status == 409) "Outra pessoa alterou este local (ou um equipamento preso nele) depois que você abriu. " +
+        "Atualize e tente de novo."
     else tratar(e)
 
 @Composable

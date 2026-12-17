@@ -1,4 +1,4 @@
-WASPFIBER - diagramas de fusao e fibra optica (FTTX)         versao B0.45
+WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.9 / M1.6
 =========================================================================
 
 COMO ABRIR
@@ -6,6 +6,60 @@ COMO ABRIR
 Clique duas vezes em WaspFiber.exe. E isso - nao precisa instalar nada.
 Na primeira vez o Windows pode avisar "O Windows protegeu o computador":
 clique em "Mais informacoes" > "Executar assim mesmo".
+Depois disso o programa se atualiza sozinho quando sai versao nova.
+O app do celular (Android) e baixado no site do servidor e tambem se
+atualiza sozinho.
+
+O QUE MUDOU NA B1.9 / M1.6 (seguranca e nada se perde)
+------------------------------------------------------
+- CRIAR CONTA: quem cria a conta com o e-mail da empresa recebe um link
+  no e-mail. Depois de tocar em "Confirmar", ja entra (sem esperar o
+  gestor). Antes de confirmar, a conta nao entra.
+- SENHA ERRADA: depois de 10 erros seguidos na mesma conta, espera 1
+  minuto para tentar de novo.
+- TIRAR ACESSO: o gestor (ou o administrador do servidor) pode desativar
+  uma conta; ela sai na hora de todos os aparelhos.
+- NADA SE PERDE QUANDO O SERVIDOR CAI: se o servidor nao responde, o PC e o
+  celular guardam o que foi salvo e enviam sozinhos depois, inclusive as
+  fotos. A copia de recuperacao do PC ficou mais segura e cada janela
+  aberta tem a sua.
+- CELULAR: local criado sem internet nao duplica mais, CEO/CTO presas no
+  poste continuam presas depois de enviar, excluir sem internet avisa se
+  alguem mexeu no local, mapa mais leve com muitos pontos, foto recusada
+  nao some, download da atualizacao pode ser cancelado.
+- ERROS: o PC grava os erros inesperados em erros.log
+  (%LOCALAPPDATA%\WaspFiber) e avisa na tela.
+- SERVIDOR: backup diario tambem das fotos, limpeza da lixeira com mais de
+  180 dias, registro de quem excluiu ou forcou o que (auditoria.log).
+- KML/KMZ: aceita coordenadas com espaco depois da virgula e mantem as
+  CTO/CEO presas no poste na ida e volta.
+
+
+RESUMO DAS VERSOES B0.46 A B1.8 (PC, celular e servidor)
+--------------------------------------------------------
+- CELULAR (M0.1 em diante): app do tecnico com login, mapa da cidade, GPS,
+  diagrama de fusao, cadastro de locais no mapa e cabo entre locais.
+- SEM INTERNET (M0.8/M0.9): o celular trabalha offline e envia tudo quando
+  a rede volta; o mapa de ruas do Nordeste pode ser baixado para usar sem
+  internet (baixa e retoma de onde parou, conferindo o arquivo).
+- ACOMODADOR E SPLITTERS (B0.46/B0.47): CEO e CTO com cabo, acomodador e
+  splitters; B1.4: splitter desbalanceado (10/90, 30/70...).
+- GESTOR E TECNICO (B0.51): cidade por estado e roteiro dos tecnicos.
+- SITE E ATUALIZACAO AUTOMATICA (B0.84): o servidor tem um site de download
+  e o PC e o celular se atualizam sozinhos (o arquivo baixado e conferido).
+- ABAS CIDADES E BACKBONE (B0.85).
+- FOTOS (B0.86/B0.87): imagens nos equipamentos e fotos do local.
+- RESERVA TECNICA, FALHA E OBSERVACAO nos itens do mapa (B0.88).
+- KML/KMZ (B0.89/B0.90): importar e exportar, camada de tracados e
+  alterar o tracado do cabo direto no mapa.
+- LIXEIRA (B0.92): todos podem excluir cidade, local e tracado; o que foi
+  excluido vai para a lixeira do servidor e pode ser recuperado.
+- SEGURANCA (B1.1/B1.2): token por aparelho, varias correcoes.
+- CRIAR CONTA (B1.3 a B1.7): conta so com o e-mail do dominio da empresa.
+- POSTE (B1.8/M1.5): novo item Poste; CEO, CTO e Reserva Tecnica podem
+  ficar presas nele. O pino mostra quantos equipamentos estao no poste;
+  clicar abre a lista. Pelo celular da para excluir locais, tambem sem
+  internet.
 
 
 O QUE MUDOU NA B0.45 (editar e excluir)

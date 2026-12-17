@@ -3,7 +3,8 @@
 
 Os diagramas ficam no servidor, nao no computador. Aqui ficam:
 - Conexao: login e as chamadas da API (cidades, diagramas, salvar);
-- a sessao lembrada (servidor, empresa, usuario e o token - nunca a senha)
+- a sessao lembrada (servidor, empresa, usuario e o token - nunca a senha;
+  B1.9: o token fica cifrado com a conta do Windows, DPAPI)
   em %APPDATA%\\WaspFiber\\servidor.json;
 - a FILA DE ENVIO: se a internet ou o servidor cair na hora de salvar, o
   diagrama fica guardado em %APPDATA%\\WaspFiber\\pendentes\\ so ate
@@ -12,11 +13,14 @@ Os diagramas ficam no servidor, nao no computador. Aqui ficam:
 So biblioteca padrao (urllib).
 """
 
+import base64
 import hashlib
 import json
 import os
 import re
 import socket
+import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -34,11 +38,39 @@ TEMPO_LIMITE = 15
 
 class ErroServidor(Exception):
     """sem_conexao=True: nao chegou no servidor (internet, servidor fora).
-    status 401: sessao vencida; 409: outra pessoa salvou antes."""
+    status 401: sessao vencida; 409: outra pessoa salvou antes.
+    B1.9: temporario=True (junto com sem_conexao): o servidor respondeu, mas
+    com 5xx/429 (proxy/Funnel fora, servidor reiniciando, muitos pedidos) - quem
+    chama trata como sem conexao (guarda na fila e tenta depois)."""
 
-    def __init__(self, mensagem, status=0, extra=None, sem_conexao=False):
+    def __init__(self, mensagem, status=0, extra=None, sem_conexao=False, temporario=False):
         super().__init__(mensagem)
-        self.status, self.extra, self.sem_conexao = status, extra or {}, sem_conexao
+        self.status, self.extra = status, extra or {}
+        self.sem_conexao = sem_conexao or temporario
+        self.temporario = temporario
+
+
+def status_temporario(status):
+    """B1.9: 429 e 502/503/504 (proxy/Funnel fora, servidor reiniciando) passam: vale
+    tentar de novo depois. 500 nao: e erro do servidor com aquele pedido (repetir nao
+    resolve e prenderia a fila nele) - aparece como erro, como antes."""
+    return int(status or 0) in (429, 502, 503, 504)
+
+
+def _erro_http(erro):
+    """HTTPError -> ErroServidor (B1.9: 5xx/429 viram 'temporario')."""
+    try:
+        detalhe = json.loads(erro.read().decode("utf-8"))
+        if not isinstance(detalhe, dict):
+            detalhe = {}
+    except Exception:
+        detalhe = {}
+    if status_temporario(erro.code):
+        return ErroServidor(detalhe.get("erro") or "O servidor não está respondendo agora (%d). "
+                            "Tente de novo daqui a pouco." % erro.code,
+                            erro.code, detalhe, temporario=True)
+    return ErroServidor(detalhe.get("erro") or "O servidor respondeu %d." % erro.code,
+                        erro.code, detalhe)
 
 
 # ============================================================================
@@ -58,20 +90,106 @@ def _gravar_json(caminho, dados):
     tmp = caminho + ".novo"
     with open(tmp, "w", encoding="utf-8") as fp:
         json.dump(dados, fp, ensure_ascii=False)
+        fp.flush()
+        os.fsync(fp.fileno())          # B1.9: queda de energia nao deixa o arquivo vazio
     os.replace(tmp, caminho)
+
+
+# ---------------- B1.9: token protegido pelo Windows (DPAPI) ----------------
+# O token da sessao (e os de dispositivo) ficam cifrados com a conta do Windows
+# (CryptProtectData, escopo do usuario): copiar o servidor.json pra outro PC ou
+# outro usuario nao leva a sessao junto. Fora do Windows (testes), texto puro.
+PREFIXO_DPAPI = "dpapi:"
+
+
+def _dpapi(dados, proteger):
+    """bytes -> bytes cifrados/decifrados; None se nao der (fora do Windows, erro)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class BLOB(ctypes.Structure):
+            _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+        crypt32, kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
+        buf = ctypes.create_string_buffer(dados, len(dados))
+        entrada = BLOB(len(dados), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        saida = BLOB()
+        funcao = crypt32.CryptProtectData if proteger else crypt32.CryptUnprotectData
+        funcao.argtypes = [ctypes.POINTER(BLOB), ctypes.c_void_p, ctypes.c_void_p,
+                           ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(BLOB)]
+        funcao.restype = wintypes.BOOL
+        # 0x1 = CRYPTPROTECT_UI_FORBIDDEN (nunca abre janela)
+        if not funcao(ctypes.byref(entrada), None, None, None, None, 0x1, ctypes.byref(saida)):
+            return None
+        try:
+            return ctypes.string_at(saida.pbData, saida.cbData)
+        finally:
+            kernel32.LocalFree(ctypes.cast(saida.pbData, ctypes.c_void_p))
+    except Exception:
+        return None
+
+
+def proteger_texto(texto):
+    if not texto or str(texto).startswith(PREFIXO_DPAPI):
+        return texto
+    cifrado = _dpapi(str(texto).encode("utf-8"), True)
+    if cifrado is None:
+        return texto                   # fora do Windows: fica como estava
+    return PREFIXO_DPAPI + base64.b64encode(cifrado).decode("ascii")
+
+
+def revelar_texto(texto):
+    """Texto puro (B1.8 e antes) passa direto; cifrado de outro usuario/PC -> None."""
+    if not isinstance(texto, str) or not texto.startswith(PREFIXO_DPAPI):
+        return texto
+    try:
+        claro = _dpapi(base64.b64decode(texto[len(PREFIXO_DPAPI):]), False)
+        return claro.decode("utf-8") if claro is not None else None
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def _segredos_da_sessao(dados, funcao):
+    dados = dict(dados)
+    if dados.get("token"):
+        dados["token"] = funcao(dados["token"])
+        if dados["token"] is None:
+            dados.pop("token")
+    if isinstance(dados.get("dispositivos"), dict):
+        dados["dispositivos"] = {u: v for u, v in ((u, funcao(t)) for u, t in
+                                                   dados["dispositivos"].items()) if v}
+    return dados
+
+
+def _tem_texto_puro(dados):
+    valores = [dados.get("token")] + list((dados.get("dispositivos") or {}).values()
+                                          if isinstance(dados.get("dispositivos"), dict) else [])
+    return any(isinstance(v, str) and v and not v.startswith(PREFIXO_DPAPI) for v in valores)
 
 
 def ler_sessao():
     try:
         with open(os.path.join(_pasta_programa(), "servidor.json"), encoding="utf-8") as fp:
             dados = json.load(fp)
-        return dados if isinstance(dados, dict) else {}
     except (OSError, ValueError):
         return {}
+    if not isinstance(dados, dict):
+        return {}
+    claro = _segredos_da_sessao(dados, revelar_texto)
+    if _tem_texto_puro(dados) and sys.platform == "win32":
+        try:
+            gravar_sessao(claro)       # B1.9: token antigo em texto puro: regrava cifrado
+        except OSError:
+            pass
+    return claro
 
 
 def gravar_sessao(dados):
-    _gravar_json(os.path.join(_pasta_programa(), "servidor.json"), dados)
+    _gravar_json(os.path.join(_pasta_programa(), "servidor.json"),
+                 _segredos_da_sessao(dados, proteger_texto))
 
 
 def _dispositivo_de(sessao, url):
@@ -125,12 +243,7 @@ class Conexao:
             with urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE) as resp:
                 return json.loads(resp.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as erro:
-            try:
-                detalhe = json.loads(erro.read().decode("utf-8"))
-            except Exception:
-                detalhe = {}
-            raise ErroServidor(detalhe.get("erro") or "O servidor respondeu %d." % erro.code,
-                               erro.code, detalhe)
+            raise _erro_http(erro)
         except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as erro:
             motivo = getattr(erro, "reason", erro)
             raise ErroServidor("Sem conexão com o servidor %s (%s)." % (self.url, motivo),
@@ -146,12 +259,7 @@ class Conexao:
             with urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE * 4) as resp:
                 return resp.read()
         except urllib.error.HTTPError as erro:
-            try:
-                detalhe = json.loads(erro.read().decode("utf-8"))
-            except Exception:
-                detalhe = {}
-            raise ErroServidor(detalhe.get("erro") or "O servidor respondeu %d." % erro.code,
-                               erro.code, detalhe)
+            raise _erro_http(erro)
         except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as erro:
             motivo = getattr(erro, "reason", erro)
             raise ErroServidor("Sem conexão com o servidor %s (%s)." % (self.url, motivo),
@@ -410,21 +518,43 @@ def imagens_pendentes():
         if os.path.isdir(pasta) else []
 
 
-def enviar_imagens_pendentes(conexao):
-    """Sobe as imagens anexadas sem internet. False se ainda faltou alguma."""
+def _tirar_marca_imagem(iid):
+    try:
+        os.remove(os.path.join(_pasta_imagens(), "enviar", iid))
+    except OSError:
+        pass
+
+
+def enviar_imagens_pendentes(conexao, avisos=None):
+    """Sobe as imagens anexadas sem internet. False se parou por falta de
+    conexao (ou sessao vencida) - ai os diagramas esperam tambem.
+    B1.9: a marca "enviar" so sai quando a imagem subiu (ou quando a copia
+    local sumiu/esta estragada e o servidor recusou: nao ha o que reenviar).
+    5xx/429/timeout/413 deixam a marca pra tentar de novo; o 413 (grande demais
+    pro servidor) vai em avisos."""
     for iid in imagens_pendentes():
         try:
             with open(caminho_local_imagem(iid), "rb") as fp:
-                conexao.enviar_imagem(fp.read())
+                bruto = fp.read()
         except OSError:
-            pass                       # a copia sumiu: nao ha o que enviar
+            _tirar_marca_imagem(iid)   # a copia sumiu: nao ha o que enviar
+            continue
+        try:
+            conexao.enviar_imagem(bruto)
         except ErroServidor as erro:
             if erro.sem_conexao or erro.status == 401:
                 return False
-        try:
-            os.remove(os.path.join(_pasta_imagens(), "enviar", iid))
-        except OSError:
-            pass
+            if erro.status == 413:
+                if avisos is not None:
+                    avisos.append("A imagem %s é grande demais para o servidor (%.1f MB): "
+                                  "continua guardada neste PC." % (iid[:12], len(bruto) / 1048576.0))
+                continue
+            if 400 <= erro.status < 500 and erro.status != 408 and id_da_imagem(bruto) != iid:
+                _tirar_marca_imagem(iid)   # recusada E a copia daqui esta estragada
+            elif avisos is not None:
+                avisos.append("A imagem %s não subiu (%s): tento de novo depois." % (iid[:12], erro))
+            continue
+        _tirar_marca_imagem(iid)
     return True
 
 
@@ -440,11 +570,28 @@ def _nome_pendente(cidade_id, diagrama_id):
     return "%s__%s.json" % (cidade_id, diagrama_id)
 
 
+# B1.9: a sincronizacao roda numa thread e o "Salvar" sem conexao grava na
+# mesma fila: a trava impede apagar um arquivo que acabou de ser regravado
+TRAVA_FILA = threading.Lock()
+
+
 def enfileirar(cidade_id, diagrama_id, conteudo, versao_base, titulo="", cidade_titulo=""):
-    _gravar_json(os.path.join(_pasta_pendentes(), _nome_pendente(cidade_id, diagrama_id)),
-                 {"cidade": cidade_id, "diagrama": diagrama_id, "conteudo": conteudo,
-                  "versao_base": versao_base, "titulo": titulo, "cidade_titulo": cidade_titulo,
-                  "quando": time.strftime("%Y-%m-%d %H:%M:%S")})
+    """Levanta OSError se nao der pra gravar (disco cheio...)."""
+    with TRAVA_FILA:
+        _gravar_json(os.path.join(_pasta_pendentes(), _nome_pendente(cidade_id, diagrama_id)),
+                     {"cidade": cidade_id, "diagrama": diagrama_id, "conteudo": conteudo,
+                      "versao_base": versao_base, "titulo": titulo, "cidade_titulo": cidade_titulo,
+                      "quando": time.strftime("%Y-%m-%d %H:%M:%S")})
+
+
+def _ler_pendente(caminho):
+    """(item, sha256 dos bytes) - o hash diz depois se o arquivo mudou."""
+    with open(caminho, "rb") as fp:
+        bruto = fp.read()
+    item = json.loads(bruto.decode("utf-8"))
+    if not isinstance(item, dict):
+        raise ValueError("pendente invalido")
+    return item, hashlib.sha256(bruto).hexdigest()
 
 
 def pendentes():
@@ -454,13 +601,36 @@ def pendentes():
         if not nome.endswith(".json"):
             continue
         try:
-            with open(os.path.join(pasta, nome), encoding="utf-8") as fp:
-                item = json.load(fp)
+            with TRAVA_FILA:
+                item, assinatura = _ler_pendente(os.path.join(pasta, nome))
             item["_arquivo"] = os.path.join(pasta, nome)
+            item["_assinatura"] = assinatura
             itens.append(item)
         except (OSError, ValueError):
             pass
     return itens
+
+
+def _tirar_se_nao_mudou(item, versao_nova=None):
+    """B1.9: apaga o arquivo da fila so se ainda e o mesmo que foi enviado.
+    Se foi regravado no meio do envio (Salvar sem conexao de novo), fica; e se
+    a versao nova partiu da mesma base, passa a partir da versao que acabou de
+    subir (senao viraria uma copia "enviado depois" sem precisar)."""
+    with TRAVA_FILA:
+        try:
+            atual, assinatura = _ler_pendente(item["_arquivo"])
+        except (OSError, ValueError):
+            return
+        if assinatura == item.get("_assinatura"):
+            try:
+                os.remove(item["_arquivo"])
+            except OSError:
+                pass
+        elif versao_nova and atual.get("versao_base") == item.get("versao_base"):
+            try:
+                _gravar_json(item["_arquivo"], dict(atual, versao_base=versao_nova))
+            except OSError:
+                pass
 
 
 def pendente_de(cidade_id, diagrama_id):
@@ -471,10 +641,11 @@ def pendente_de(cidade_id, diagrama_id):
 
 
 def tirar_da_fila(cidade_id, diagrama_id):
-    try:
-        os.remove(os.path.join(_pasta_pendentes(), _nome_pendente(cidade_id, diagrama_id)))
-    except OSError:
-        pass
+    with TRAVA_FILA:
+        try:
+            os.remove(os.path.join(_pasta_pendentes(), _nome_pendente(cidade_id, diagrama_id)))
+        except OSError:
+            pass
 
 
 def enviar_pendentes(conexao):
@@ -482,14 +653,16 @@ def enviar_pendentes(conexao):
     enquanto isso, NADA se perde: a versao guardada vira uma copia
     '<nome> (enviado depois)' na mesma cidade.
     Devolve {'enviados': [...], 'copias': [...], 'falhou': bool}."""
-    resultado = {"enviados": [], "copias": [], "falhou": False, "detalhes": []}
-    if not enviar_imagens_pendentes(conexao):      # B0.86: as imagens sobem antes
+    resultado = {"enviados": [], "copias": [], "falhou": False, "detalhes": [], "avisos": []}
+    if not enviar_imagens_pendentes(conexao, resultado["avisos"]):   # B0.86: as imagens sobem antes
         resultado["falhou"] = True
         return resultado
     for item in pendentes():
+        versao_nova = None
         try:
             r = conexao.salvar(item["cidade"], item["diagrama"], item["conteudo"],
                                item["versao_base"])
+            versao_nova = r.get("versao")
             resultado["enviados"].append(item.get("titulo") or item["diagrama"])
             resultado["detalhes"].append({"cidade": item["cidade"], "diagrama": item["diagrama"],
                                           "versao": r.get("versao")})
@@ -509,8 +682,5 @@ def enviar_pendentes(conexao):
             else:
                 resultado["falhou"] = True
                 break
-        try:
-            os.remove(item["_arquivo"])
-        except OSError:
-            pass
+        _tirar_se_nao_mudou(item, versao_nova)
     return resultado

@@ -270,10 +270,25 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         }.sortedWith(compareBy({ it.id != item.id }, { it.tipo }, { it.titulo }))
     }
 
-    LaunchedEffect(itens, escolhido, pontoNovo, caboEscolhido, tracados, tracadoEscolhido) {
+    // M1.6: as camadas do mapa sao reaproveitadas: as linhas so se refazem quando mudam
+    // tracados/cabos, e os pinos sao atualizados um a um (so o que mudou ganha icone novo;
+    // o bitmap vem do cache de Tipos.marcador) - antes tudo era recriado a cada toque
+    val linhas = remember { mutableListOf<Polyline>() }
+    val pinos = remember { HashMap<String, Pair<Marker, String>>() }    // id -> pino, chave do icone
+    val ordemPinos = remember { mutableListOf<Marker>() }
+    val pinoNovo = remember { arrayOfNulls<Marker>(1) }
+    fun montarCamadas() {
         mapa.overlays.removeAll { it is Marker || it is Polyline }
+        mapa.overlays.addAll(linhas)                   // por baixo dos pinos
+        mapa.overlays.addAll(ordemPinos)
+        pinoNovo[0]?.let { mapa.overlays.add(it) }
+        mapa.invalidate()
+    }
+
+    LaunchedEffect(itens, caboEscolhido, tracados, tracadoEscolhido) {
+        linhas.clear()
         // M0.38: tracados do KML por baixo de tudo
-        for (tr in tracados) mapa.overlays.add(Polyline(mapa).apply {
+        for (tr in tracados) linhas.add(Polyline(mapa).apply {
             setPoints(tr.pontos.map { GeoPoint(it.first, it.second) })
             outlinePaint.color = try { android.graphics.Color.parseColor(tr.cor.ifEmpty { Kml.COR_TRACADO }) }
                                  catch (e: IllegalArgumentException) { 0xFFE2702A.toInt() }
@@ -293,7 +308,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             val pts = Enlaces.rota(cabo.enlace)
             if (pts.size < 2) continue
             val escolhidoAgora = caboEscolhido?.let { (o, c) -> o.id == it0.id && c.id == cabo.id } == true
-            mapa.overlays.add(Polyline(mapa).apply {
+            linhas.add(Polyline(mapa).apply {
                 setPoints(pts.map { GeoPoint(it.first, it.second) })
                 outlinePaint.color = if (escolhidoAgora) 0xFFF2B84B.toInt() else COR_CABO
                 outlinePaint.strokeWidth = if (escolhidoAgora) 12f else 8f
@@ -304,41 +319,51 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 }
             })
         }
+        montarCamadas()
+    }
+
+    LaunchedEffect(itens, escolhido, pontoNovo, Tema.sol) {
         val pontos = mutableListOf<GeoPoint>()
         tracados.forEach { tr -> tr.pontos.forEach { pontos += GeoPoint(it.first, it.second) } }
+        val vistos = HashSet<String>()
+        ordemPinos.clear()
         // M1.5: o que esta preso num poste nao ganha pino - o do poste mostra quantos tem
         itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty() }
             .sortedBy { it.id == escolhido?.id || it.noLugar.contains(escolhido?.id) }
             .forEach { item ->
-                val ponto = GeoPoint(item.lat!!, item.lon!!)
-                pontos += ponto
-                mapa.overlays.add(Marker(mapa).apply {
-                    position = ponto
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo,
-                        item.id == escolhido?.id || escolhido?.poste == item.id || escolhido?.juntoDe == item.id,
-                        item.noLugar.size))
-                    title = item.titulo
-                    setOnMarkerClickListener { _, _ ->
-                        pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
-                        val perto = vizinhos(item)
-                        // M1.5: poste com equipamentos abre direto o cartao dele (com a lista)
-                        if (item.tipo == "POSTE" && item.noLugar.isNotEmpty()) { grupo = emptyList(); escolhido = item }
-                        else if (perto.size > 1) { grupo = perto; escolhido = null }
-                        else { grupo = emptyList(); escolhido = item }
-                        true
-                    }
-                })
+                val lat = item.lat!!; val lon = item.lon!!
+                pontos += GeoPoint(lat, lon)
+                vistos += item.id
+                val marcado = item.id == escolhido?.id || escolhido?.poste == item.id || escolhido?.juntoDe == item.id
+                val chaveIcone = "${item.tipo}|$marcado|${item.noLugar.size}|${Tema.sol}"
+                val antes = pinos[item.id]
+                val m = antes?.first ?: Marker(mapa).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) }
+                if (antes == null || m.position.latitude != lat || m.position.longitude != lon) m.position = GeoPoint(lat, lon)
+                if (antes?.second != chaveIcone)
+                    m.icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo, marcado, item.noLugar.size))
+                m.title = item.titulo
+                m.setOnMarkerClickListener { _, _ ->
+                    pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
+                    val perto = vizinhos(item)
+                    // M1.5: poste com equipamentos abre direto o cartao dele (com a lista)
+                    if (item.tipo == "POSTE" && item.noLugar.isNotEmpty()) { grupo = emptyList(); escolhido = item }
+                    else if (perto.size > 1) { grupo = perto; escolhido = null }
+                    else { grupo = emptyList(); escolhido = item }
+                    true
+                }
+                pinos[item.id] = m to chaveIcone
+                ordemPinos += m
             }
-        pontoNovo?.let { p ->
-            mapa.overlays.add(Marker(mapa).apply {
+        pinos.keys.retainAll(vistos)
+        pinoNovo[0] = pontoNovo?.let { p ->
+            Marker(mapa).apply {
                 position = p
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, "", true))
                 setOnMarkerClickListener { _, _ -> true }
-            })
+            }
         }
-        mapa.invalidate()
+        montarCamadas()
         if (!enquadrado && itens != null) {
             enquadrado = true
             mapa.post {

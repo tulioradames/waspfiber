@@ -104,7 +104,9 @@ def _para_kml(cor):
 
 def _coordenadas(texto):
     pts = []
-    for trio in (texto or "").split():
+    # B1.9: "lon, lat" (espaco depois da virgula, comum em KML feito a mao/planilha)
+    texto = re.sub(r"\s*,\s*", ",", texto or "")
+    for trio in texto.split():
         partes = trio.split(",")
         try:
             lon, lat = float(partes[0]), float(partes[1])
@@ -203,7 +205,14 @@ def ler(caminho):
         return valores
 
     res = {"titulo": "", "pontos": [], "linhas": [], "poligonos": 0}
-    doc = raiz if _tag(raiz) != "kml" else (_filho(raiz, "Document") or _filho(raiz, "Folder") or raiz)
+    doc = raiz
+    if _tag(raiz) == "kml":
+        # B1.9: Element sem filhos e "falso" - nunca usar "or" com Element
+        for nome in ("Document", "Folder"):
+            achado = _filho(raiz, nome)
+            if achado is not None:
+                doc = achado
+                break
     res["titulo"] = _texto(doc, "name")
 
     def geometrias(no):
@@ -235,7 +244,10 @@ def ler(caminho):
                         "nome": nome, "lat": pts[0][0], "lon": pts[0][1], "desc": desc, "pasta": pasta,
                         "tipo": tipo_wasp if tipo_wasp in TIPOS else adivinhar_tipo(nome, pasta),
                         "endereco": _texto(pm, "address") or ext.get("wasp_endereco", ""),
-                        "poste": (ext.get("wasp_poste") or "").strip()})
+                        "poste": (ext.get("wasp_poste") or "").strip(),
+                        # B1.9: o que o WaspFiber escreveu no poste (volta no import)
+                        "no_poste": [n.strip() for n in (ext.get("wasp_equipamentos") or "").split(" | ")
+                                     if n.strip()]})
             elif g_nome in ("LineString", "LinearRing"):
                 pts = _coordenadas(_texto(g, "coordinates"))
                 if len(pts) >= 2:
@@ -297,6 +309,12 @@ def poste_do_ponto(ponto, postes, raio_m=RAIO_POSTE_M):
         for p in postes:
             if _sem_acento(p.get("nome")).strip() == nome:
                 return p["id"]
+    # B1.9: o poste exportado pelo WaspFiber lista o que esta nele (wasp_equipamentos)
+    proprio = _sem_acento(ponto.get("nome")).strip()
+    if proprio:
+        for p in postes:
+            if proprio in [_sem_acento(n).strip() for n in p.get("no_poste") or []]:
+                return p["id"]
     melhor, menor = "", raio_m
     for p in postes:
         if p.get("lat") is None or p.get("lon") is None or ponto.get("lat") is None:
@@ -308,8 +326,12 @@ def poste_do_ponto(ponto, postes, raio_m=RAIO_POSTE_M):
 
 
 # ---------------------------------------------------------------- escrever
+# B1.9: caracteres de controle nao valem em XML 1.0 (o Google Earth recusa o arquivo)
+_INVALIDO_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
 def _esc(texto):
-    return html.escape(str(texto or ""), quote=True)
+    return html.escape(_INVALIDO_XML.sub("", str(texto or "")), quote=True)
 
 
 def montar_kml(titulo, itens, tracados):

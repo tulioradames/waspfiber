@@ -1,7 +1,9 @@
 #!/bin/bash
 # Assistente do Servidor WaspFiber: cadastra uma empresa (com o dominio de
-# e-mail dela) e o primeiro usuario - normalmente o administrador, que depois
-# aprova pelo programa os pedidos de "Criar conta" da equipe.
+# e-mail dela) e o primeiro usuario - normalmente o administrador.
+# B1.9: a equipe usa "Criar conta" com o e-mail da empresa e a conta e liberada
+# quando a pessoa confirma o link enviado ao e-mail (precisa do SMTP em
+# ~/waspfiber-email.json; sem ele, o administrador aprova os pedidos no programa).
 #   bash ~/waspfiber-servidor/criar-acesso.sh
 S="$HOME/waspfiber-servidor/waspfiber_servidor.py"
 D="$HOME/waspfiber-dados"
@@ -22,11 +24,13 @@ if [ -n "$DOMINIO" ]; then
 fi
 read -r -p "E-mail do usuario (ex.: fulano@$DOMINIO): " EMAIL
 read -r -p "Nome da pessoa: " PESSOA
-read -r -p "Administrador (aprova os pedidos de acesso)? (s/n): " ADM
+read -r -p "Administrador (gestor da empresa)? (s/n): " ADM
 EXTRA=""
 if [ "$ADM" = "s" ] || [ "$ADM" = "S" ]; then EXTRA="--admin"; fi
 python3 "$S" criar-usuario --dados "$D" "$ID" "$EMAIL" "$PESSOA" $EXTRA || exit 1
 echo
 echo "Pronto. No WaspFiber, entre com o e-mail $EMAIL e a senha."
-echo "A equipe pode usar 'Criar conta' com e-mail @$DOMINIO; o administrador aprova no programa."
+echo "A equipe pode usar 'Criar conta' com e-mail @$DOMINIO: a conta e liberada quando a"
+echo "pessoa confirma o link enviado ao e-mail (sem o SMTP configurado em"
+echo "~/waspfiber-email.json, o administrador aprova os pedidos no programa)."
 echo

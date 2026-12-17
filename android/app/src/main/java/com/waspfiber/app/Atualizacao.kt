@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -54,6 +56,14 @@ object Atualizacao {
     private var conferido = false
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("waspfiber", Context.MODE_PRIVATE)
+
+    /** M1.6: url do APK - absoluta (https://) vale como veio; relativa vai pro servidor do app */
+    fun urlDoApk(servidor: String, url: String): String =
+        if (url.startsWith("https://", ignoreCase = true)) url
+        else servidor.trimEnd('/') + "/" + url.trimStart('/')
+
+    /** M1.6: o download em andamento (pra poder cancelar) */
+    private var tarefa: Job? = null
 
     /** Le a resposta do servidor; null se nao ha versao mais nova que [codigoAtual]. */
     fun interpretar(json: JSONObject, codigoAtual: Int): VersaoNova? {
@@ -121,7 +131,7 @@ object Atualizacao {
         var inicio = if (parcial.exists()) parcial.length() else 0L
         if (v.tamanho in 1..inicio) { parcial.delete(); inicio = 0L }
         val conexao = try {
-            URL(Api.servidor + v.url).openConnection() as HttpURLConnection
+            URL(urlDoApk(Api.servidor, v.url)).openConnection() as HttpURLConnection
         } catch (e: IOException) {
             throw ErroServidor("Sem conexão com o WaspFiber.", semConexao = true)
         }
@@ -138,6 +148,7 @@ object Atualizacao {
                 conexao.inputStream.use { entrada ->
                     val buf = ByteArray(1 shl 16)
                     while (true) {
+                        ensureActive()          // M1.6: cancelar para o download (o parcial fica pra continuar)
                         val n = entrada.read(buf)
                         if (n < 0) break
                         saida.write(buf, 0, n)
@@ -183,6 +194,7 @@ object Atualizacao {
         }
         erro = ""
         progresso = 0f
+        tarefa = kotlinx.coroutines.currentCoroutineContext()[Job]
         try {
             val apk = baixar(ctx, v)
             progresso = -1f
@@ -190,8 +202,16 @@ object Atualizacao {
         } catch (e: ErroServidor) {
             progresso = -1f
             erro = e.message ?: "Erro ao baixar."
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            progresso = -1f              // M1.6: cancelado (ou a tela saiu)
+            throw e
+        } finally {
+            tarefa = null
         }
     }
+
+    /** M1.6: para o download do APK (o que ja veio fica pra continuar depois) */
+    fun cancelar() { tarefa?.cancel(); progresso = -1f }
 }
 
 /** O aviso de versao nova (fica por cima de qualquer tela). */
@@ -236,6 +256,7 @@ fun AvisoAtualizacao() {
         },
         dismissButton = {
             if (!baixando) TextButton(onClick = { Atualizacao.depois() }) { Text("Agora não") }
+            else TextButton(onClick = { Atualizacao.cancelar() }) { Text("Cancelar") }
         },
     )
 }

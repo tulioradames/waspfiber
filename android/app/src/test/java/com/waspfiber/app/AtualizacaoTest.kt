@@ -33,4 +33,10 @@ class AtualizacaoTest {
         semSha.getJSONObject("android").put("sha256", "")
         assertNull(Atualizacao.interpretar(semSha, 1))
     }
+
+    @Test fun urlDoApkRelativaOuAbsoluta() {
+        assertEquals("https://srv/baixar/a.apk", Atualizacao.urlDoApk("https://srv", "/baixar/a.apk"))
+        assertEquals("https://srv/baixar/a.apk", Atualizacao.urlDoApk("https://srv/", "baixar/a.apk"))
+        assertEquals("https://cdn.x/a.apk", Atualizacao.urlDoApk("https://srv", "https://cdn.x/a.apk"))
+    }
 }

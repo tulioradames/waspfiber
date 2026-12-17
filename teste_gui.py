@@ -13,6 +13,7 @@ import webbrowser
 # configuracao do programa (autosave, cache do mapa) numa
 # pasta descartavel: o teste nao mexe no que a pessoa usa de verdade
 os.environ["APPDATA"] = tempfile.mkdtemp(prefix="waspfiber_appdata_")
+os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="waspfiber_localappdata_")   # B1.9: erros.log
 
 import waspfiber as fttx
 from waspfiber import App
@@ -43,7 +44,7 @@ fttx.perguntar_texto = lambda *a, **k: "TESTE"
 import threading
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "servidor"))
 import waspfiber_servidor as ws
-ws.LIBERAR_NA_HORA = False     # B1.7: os testes antigos usam o fluxo de aprovacao (continua no codigo)
+# B1.9: sem SMTP configurado (aqui), conta nova fica pendente para o gestor aprovar
 _dados_srv = tempfile.mkdtemp(prefix="waspfiber_dados_")
 srv = ws.criar_servidor(_dados_srv, "127.0.0.1", 0)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1442,7 +1443,6 @@ form.campos["senha"].insert(0, "senha-bruno-1")
 form.enviar()
 checar(app.conexao is None and "aguarda a aprovacao" in form.msg.cget("text"),
        "conta pendente nao entra ate aprovar", form.msg.cget("text"))
-ws.LIBERAR_NA_HORA = True      # B1.7: conta com o e-mail da empresa ja entra
 form.trocar_modo()
 for k, v in (("nome", "Carla"), ("email", "carla"), ("senha", "senha-carla-1"),
              ("senha2", "senha-carla-1")):
@@ -1450,12 +1450,34 @@ for k, v in (("nome", "Carla"), ("email", "carla"), ("senha", "senha-carla-1"),
     form.campos[k].insert(0, v)
 form.enviar()
 app.update()
-checar(form.modo == "entrar" and "Já pode entrar" in form.msg.cget("text")
-       and "administrador" not in form.msg.cget("text"),
-       "B1.7: Criar conta avisa que ja pode entrar (sem esperar aprovacao)", form.msg.cget("text"))
-checar(nuvem.Conexao.entrar_email("carla@junior.com.br", "senha-carla-1").info.get("papel") == "tecnico",
-       "B1.7: a conta nova entra na hora como tecnico")
-ws.LIBERAR_NA_HORA = False
+checar(form.modo == "entrar" and "Já pode entrar" not in form.msg.cget("text"),
+       "B1.9: Criar conta nao entra mais na hora (precisa confirmar o e-mail)", form.msg.cget("text"))
+try:
+    nuvem.Conexao.entrar_email("carla@junior.com.br", "senha-carla-1")
+    _carla_entrou = True
+except nuvem.ErroServidor:
+    _carla_entrou = False
+checar(not _carla_entrou,
+       "B1.9: a conta nova nao entra antes de confirmar/aprovar")
+_arm = srv.RequestHandlerClass.armazem
+_emp_c, _ = _arm.empresa_do_email("carla@junior.com.br")
+_arm.decidir_pedido(_emp_c, "carla@junior.com.br", False)   # o resto do teste conta 1 pedido (o do Bruno)
+# B1.9: conta nova que precisa confirmar o e-mail: a mensagem do servidor aparece como veio
+_criar_conta_orig = nuvem.Conexao.criar_conta
+_msg_srv = ("Enviamos um link para dani@junior.com.br. Abra o e-mail e confirme; depois "
+            "é só entrar com o seu e-mail e a senha.")
+nuvem.Conexao.criar_conta = classmethod(lambda cls, *a, **k: {
+    "status": "pendente", "confirmar_email": True, "empresa_nome": "Junior Telecom", "mensagem": _msg_srv})
+form.trocar_modo()
+for k, v in (("nome", "Dani"), ("email", "dani"), ("senha", "senha-dani-12"),
+             ("senha2", "senha-dani-12")):
+    form.campos[k].delete(0, "end")
+    form.campos[k].insert(0, v)
+form.enviar()
+app.update()
+nuvem.Conexao.criar_conta = _criar_conta_orig
+checar(form.modo == "entrar" and form.msg.cget("text") == _msg_srv,
+       "B1.9: Criar conta mostra a mensagem do servidor (confirmar o e-mail)", form.msg.cget("text"))
 _tmp_c = nuvem.Conexao.entrar_email("ana@junior.com.br", "senha-teste-456")
 checar(_tmp_c.info.get("papel") == "usuario", "(a Ana e usuaria comum)")
 _salva = app.conexao
@@ -1694,6 +1716,93 @@ checar(_visto_sp.get("info_bal") == "Splitter 1x8: porta 1 = entrada (ENT), 8 sa
        "texto do balanceado nao mudou", _visto_sp.get("info_bal"))
 checar(_dlg_sp.resultado and _dlg_sp.resultado[0] == "1x2 10/90", "dialogo devolve o tipo desbalanceado",
        _dlg_sp.resultado)
+
+print("== B1.9: desfazer ate o salvo, 5xx vai pra fila, disco cheio, erros ==")
+import http.server as _hs
+import waspfiber_nuvem as _nv19
+
+
+class _Responde502(_hs.BaseHTTPRequestHandler):
+    def _502(self):
+        self.send_response(502)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"<html>Bad Gateway</html>")
+    do_GET = do_PUT = do_POST = _502
+
+    def log_message(self, *a):
+        pass
+
+
+_srv502 = _hs.HTTPServer(("127.0.0.1", 0), _Responde502)
+threading.Thread(target=_srv502.serve_forever, daemon=True).start()
+app.acao_exemplo()
+app.update()
+app.documento = {"cidade": {"id": "c19", "titulo": "C19"}, "id": "d19", "versao": "v1"}
+_conexao_antes = app.conexao
+app.conexao = _nv19.Conexao("http://127.0.0.1:%d" % _srv502.server_address[1], "tok")
+_sync = app._sincronizar
+app._sincronizar = lambda avisar=False: None      # (a automatica nao entra no meio)
+checar(app.acao_salvar() and not app.alteracoes_pendentes and _nv19.pendente_de("c19", "d19"),
+       "servidor com 502: o Salvar guarda na fila (nao so avisa)")
+app._snapshot()
+app.rede.add_equipamento("Cabo B19", fttx.TIPO_CABO, 12)
+app._marcar_alterado()
+checar(app.alteracoes_pendentes, "alterou: pendente")
+app.acao_desfazer()
+app.update()
+checar(not app.alteracoes_pendentes and "(não salvo)" not in app.title(),
+       "desfazer ate o estado salvo limpa o 'nao salvo'", app.title())
+app.acao_refazer()
+app.update()
+checar(app.alteracoes_pendentes, "refazer volta a ficar pendente")
+# disco cheio na fila: nada some, avisa e nao fecha
+_enf = _nv19.enfileirar
+_avisos19 = []
+mb.showwarning = lambda *a, **k: _avisos19.append(a)
+
+
+def _disco_cheio(*a, **k):
+    raise OSError(28, "No space left on device")
+
+
+_nv19.enfileirar = _disco_cheio
+fttx.nuvem.enfileirar = _disco_cheio
+checar(app.acao_salvar() is False and app.alteracoes_pendentes and fttx.ler_autosave()[0] is not None
+       and _avisos19 and "espaço" in _avisos19[-1][1],
+       "fila sem espaco: avisa, continua pendente e a recuperacao fica", _avisos19[-1:])
+mb.askyesnocancel = lambda *a, **k: True          # Sair -> "Sim, salvar" (e o salvar falha)
+_destruiu = []
+_destroy = app.destroy
+app.destroy = lambda: _destruiu.append(1)
+app.acao_sair()
+checar(not _destruiu and fttx.ler_autosave()[0] is not None,
+       "sair com o salvar falhando: nao fecha nem apaga a recuperacao")
+mb.askyesnocancel = lambda *a, **k: False         # agora "descartar": ai pode apagar
+app.acao_sair()
+checar(_destruiu and fttx.ler_autosave()[0] is None, "descartar de proposito apaga a recuperacao")
+app.destroy = _destroy
+_nv19.enfileirar = fttx.nuvem.enfileirar = _enf
+mb.showwarning = lambda *a, **k: None
+_nv19.tirar_da_fila("c19", "d19")
+app.conexao = _conexao_antes
+app._sincronizar = _sync
+_srv502.shutdown()
+# erro num clique: erros.log + um aviso so (sem enxurrada)
+_erros_vistos = []
+mb.showerror = lambda *a, **k: _erros_vistos.append(a)
+fttx._ULTIMO_AVISO_ERRO[0] = 0.0
+try:
+    raise ZeroDivisionError("clique b19")
+except ZeroDivisionError:
+    _ei = sys.exc_info()
+app.report_callback_exception(*_ei)
+app.report_callback_exception(*_ei)
+mb.showerror = lambda *a, **k: None
+_log19 = fttx.caminho_log_erros()
+checar(len(_erros_vistos) == 1 and "erros.log" in _erros_vistos[0][1]
+       and open(_log19, encoding="utf-8").read().count("ZeroDivisionError: clique b19") == 2,
+       "erro de interface: grava no erros.log e avisa uma vez", _erros_vistos)
 
 app.acao_exemplo()
 app.update()

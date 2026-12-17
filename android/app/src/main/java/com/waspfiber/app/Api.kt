@@ -139,10 +139,7 @@ object Api {
             val fluxo = if (status in 200..299) conexao.inputStream else conexao.errorStream
             val texto = fluxo?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
             val json = try { JSONObject(if (texto.isBlank()) "{}" else texto) } catch (e: Exception) { JSONObject() }
-            if (status !in 200..299) {
-                throw ErroServidor(json.optString("erro").ifBlank { "O servidor respondeu $status." },
-                                   status, extra = json)
-            }
+            if (status !in 200..299) throw ErroServidor(mensagemDeErro(json, status), status, extra = json)
             json
         } catch (e: ErroServidor) {
             throw e
@@ -155,16 +152,35 @@ object Api {
 
     private fun q(valor: String) = URLEncoder.encode(valor, "UTF-8")
 
+    /** M1.6: o texto do erro pra pessoa: "erro" ou "mensagem" do servidor (ex.: conta sem
+     *  confirmar o e-mail, 429 de muitas tentativas), senao um texto pelo status */
+    fun mensagemDeErro(json: JSONObject, status: Int): String =
+        json.optString("erro").ifBlank { json.optString("mensagem") }.ifBlank {
+            when (status) {
+                429 -> "Muitas tentativas. Espere um minuto e tente de novo."
+                else -> "O servidor respondeu $status."
+            }
+        }
+
+    /** M1.6: resposta sem o campo esperado (JSONException) vira um erro do servidor com
+     *  mensagem amigavel, em vez de derrubar o app */
+    inline fun <T> lerResposta(bloco: () -> T): T = try { bloco() } catch (e: org.json.JSONException) {
+        throw ErroServidor("O servidor mandou uma resposta inesperada. Tente de novo; se continuar, atualize o app.")
+    }
+
     // ---------------- contas ----------------
     /** M0.33: versoes publicadas no servidor (publico) - atualizacao automatica */
     suspend fun versao(): JSONObject = pedir("GET", "/api/versao", tempo = 10000)
 
     suspend fun empresas(): List<Empresa> {
-        val lista = pedir("GET", "/api/empresas").getJSONArray("empresas")
-        return (0 until lista.length()).map { i ->
-            val e = lista.getJSONObject(i)
-            val d = e.getJSONArray("dominios")
-            Empresa(e.getString("id"), e.getString("nome"), (0 until d.length()).map { d.getString(it) })
+        val r = pedir("GET", "/api/empresas")
+        return lerResposta {
+            val lista = r.getJSONArray("empresas")
+            (0 until lista.length()).map { i ->
+                val e = lista.getJSONObject(i)
+                val d = e.getJSONArray("dominios")
+                Empresa(e.getString("id"), e.getString("nome"), (0 until d.length()).map { d.getString(it) })
+            }
         }
     }
 
@@ -172,9 +188,10 @@ object Api {
         val corpo = JSONObject().put("email", email).put("senha", senha)
         dispositivo?.let { corpo.put("dispositivo", it) }
         val r = pedir("POST", "/api/entrar", corpo)
-        token = r.getString("token")
+        val tk = lerResposta { r.getString("token") }
+        token = tk
         r.optString("dispositivo").takeIf { it.isNotEmpty() }?.let { dispositivo = it }
-        return Sessao(r.getString("token"), r.optString("usuario", email), r.optString("nome"),
+        return Sessao(tk, r.optString("usuario", email), r.optString("nome"),
                       r.optString("papel", "usuario"), r.optString("empresa"),
                       r.optString("empresa_nome"))
     }
@@ -193,8 +210,11 @@ object Api {
 
     // ---------------- cidades ----------------
     suspend fun cidades(): List<Cidade> {
-        val lista = pedir("GET", "/api/cidades").getJSONArray("cidades")
-        return (0 until lista.length()).map { i -> cidadeDe(lista.getJSONObject(i)) }
+        val r = pedir("GET", "/api/cidades")
+        return lerResposta {
+            val lista = r.getJSONArray("cidades")
+            (0 until lista.length()).map { i -> cidadeDe(lista.getJSONObject(i)) }
+        }
     }
 
     private fun cidadeDe(c: JSONObject) = Cidade(
@@ -203,8 +223,8 @@ object Api {
         categoriaDe(c.optString("categoria")))
 
     suspend fun criarCidade(nome: String, uf: String, categoria: String = CATEGORIA_CIDADE): Cidade =
-        cidadeDe(pedir("POST", "/api/cidades", JSONObject().put("nome", nome).put("uf", uf)
-            .put("categoria", categoria))).let {
+        pedir("POST", "/api/cidades", JSONObject().put("nome", nome).put("uf", uf)
+            .put("categoria", categoria)).let { r -> lerResposta { cidadeDe(r) } }.let {
             // servidor antigo ignora a categoria e devolve sem ela: mantem o que foi pedido
             if (it.categoria == categoria) it else it.copy(categoria = categoria)
         }
@@ -212,14 +232,14 @@ object Api {
     // ---------------- diagramas ----------------
     suspend fun diagramas(cidadeId: String): List<ItemDiagrama> {
         val lista = diagramasJson(cidadeId)
-        return (0 until lista.length()).map { i -> itemDe(lista.getJSONObject(i)) }
+        return lerResposta { (0 until lista.length()).map { i -> itemDe(lista.getJSONObject(i)) } }
     }
 
     /** a lista crua (o modo offline guarda ela) */
     suspend fun diagramasJson(cidadeId: String): JSONArray =
-        pedir("GET", "/api/cidades/${q(cidadeId)}/diagramas").getJSONArray("diagramas")
+        pedir("GET", "/api/cidades/${q(cidadeId)}/diagramas").let { lerResposta { it.getJSONArray("diagramas") } }
 
-    suspend fun cidadesJson(): JSONArray = pedir("GET", "/api/cidades").getJSONArray("cidades")
+    suspend fun cidadesJson(): JSONArray = pedir("GET", "/api/cidades").let { lerResposta { it.getJSONArray("cidades") } }
 
     // ---------------- M0.38: tracados (linhas do KML/KMZ) ----------------
     suspend fun tracadosJson(cidadeId: String): JSONArray =
@@ -234,8 +254,8 @@ object Api {
 
     fun cidadeDeJson(c: JSONObject) = cidadeDe(c)
 
-    fun itemDe(d: JSONObject): ItemDiagrama {
-            return ItemDiagrama(
+    fun itemDe(d: JSONObject): ItemDiagrama = lerResposta {
+            ItemDiagrama(
                 d.getString("id"), d.optString("titulo"), d.optString("tipo"),
                 d.optString("endereco"),
                 if (d.has("lat")) d.getDouble("lat") else null,
@@ -256,22 +276,34 @@ object Api {
 
     suspend fun abrir(cidadeId: String, diagramaId: String): Diagrama {
         val r = pedir("GET", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}")
-        return Diagrama(diagramaId, r.getJSONObject("conteudo"), r.getString("versao"))
+        return lerResposta { Diagrama(diagramaId, r.getJSONObject("conteudo"), r.getString("versao")) }
     }
 
-    suspend fun criarDiagrama(cidadeId: String, nome: String, conteudo: JSONObject): Diagrama {
-        val r = pedir("POST", "/api/cidades/${q(cidadeId)}/diagramas",
-                      JSONObject().put("nome", nome).put("conteudo", conteudo))
-        return Diagrama(r.getString("id"), conteudo, r.getString("versao"))
+    /** M1.6 (servidor B1.9): idCliente = o id local ("local-...") deste celular. Se a resposta
+     *  se perder (timeout) e o pedido for repetido, o servidor devolve o mesmo diagrama
+     *  (200, "repetido") em vez de criar outro. 200 e 201 sao sucesso. */
+    suspend fun criarDiagrama(cidadeId: String, nome: String, conteudo: JSONObject, idCliente: String = ""): Diagrama =
+        criarDiagramaR(cidadeId, nome, conteudo, idCliente).first
+
+    /** o mesmo, dizendo se o servidor ja tinha este id_cliente ("repetido": nada novo foi criado) */
+    suspend fun criarDiagramaR(cidadeId: String, nome: String, conteudo: JSONObject,
+                               idCliente: String = ""): Pair<Diagrama, Boolean> {
+        val corpo = JSONObject().put("nome", nome).put("conteudo", conteudo)
+        if (idClienteValido(idCliente)) corpo.put("id_cliente", idCliente)
+        val r = pedir("POST", "/api/cidades/${q(cidadeId)}/diagramas", corpo)
+        return lerResposta { Diagrama(r.getString("id"), conteudo, r.get("versao").toString()) to r.optBoolean("repetido") }
     }
+
+    /** o servidor aceita 1-100 caracteres [A-Za-z0-9._-] */
+    fun idClienteValido(id: String) = id.matches(Regex("[A-Za-z0-9._-]{1,100}"))
 
     // ---------------- mapas sem internet (B0.49) ----------------
     suspend fun mapas(): List<MapaRemoto> {
-        val l = pedir("GET", "/api/mapas").getJSONArray("mapas")
+        val l = pedir("GET", "/api/mapas").let { lerResposta { it.getJSONArray("mapas") } }
         return (0 until l.length()).map { i -> l.getJSONObject(i).let {
-            MapaRemoto(it.getString("id"), it.optString("titulo"), it.optString("descricao"),
+            lerResposta { MapaRemoto(it.getString("id"), it.optString("titulo"), it.optString("descricao"),
                        it.optLong("bytes"), it.optString("versao"),
-                       normalizarSha256(it.opt("sha256") as? String)) } }
+                       normalizarSha256(it.opt("sha256") as? String)) } } }
     }
 
     /** baixa /api/mapas/<id> pra `parte`, continuando de onde parou (Range) */
@@ -555,7 +587,7 @@ object Api {
         pedir("PUT", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}",
               JSONObject().put("conteudo", conteudo).put("versao_base", versaoBase)
                   .put("forcar", forcar)
-                  .put("com_imagens", true)).getString("versao")   // M0.35: conheco "imagens"
+                  .put("com_imagens", true)).let { lerResposta { it.get("versao").toString() } }   // M0.35: conheco "imagens"
 
     // ---------------- imagens dos equipamentos (M0.35) ----------------
     private suspend fun bruto(metodo: String, caminho: String, corpo: ByteArray?, tipo: String = ""): ByteArray =
@@ -577,7 +609,7 @@ object Api {
                 val dados = (if (status in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
                 if (status !in 200..299) {
                     val json = try { JSONObject(dados.toString(Charsets.UTF_8)) } catch (e: Exception) { JSONObject() }
-                    throw ErroServidor(json.optString("erro").ifBlank { "O servidor respondeu $status." }, status, extra = json)
+                    throw ErroServidor(mensagemDeErro(json, status), status, extra = json)
                 }
                 dados
             } catch (e: ErroServidor) { throw e
@@ -587,9 +619,8 @@ object Api {
 
     /** sobe a imagem (JPG/PNG); devolve o id (sha256.ext, o mesmo que Imagens.idDe) */
     suspend fun enviarImagem(bytes: ByteArray): String =
-        JSONObject(bruto("POST", "/api/imagens", bytes,
-                         if (Imagens.tipo(bytes) == "png") "image/png" else "image/jpeg").toString(Charsets.UTF_8))
-            .getString("id")
+        bruto("POST", "/api/imagens", bytes, if (Imagens.tipo(bytes) == "png") "image/png" else "image/jpeg")
+            .let { lerResposta { JSONObject(it.toString(Charsets.UTF_8)).getString("id") } }
 
     suspend fun baixarImagem(id: String): ByteArray = bruto("GET", "/api/imagens/${q(id)}", null)
 
@@ -603,9 +634,12 @@ object Api {
         pedir("PUT", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}/observacao",
               JSONObject().put("texto", texto))
 
-    /** M1.5: exclui o local (no servidor vai pra lixeira da cidade) */
-    suspend fun excluirDiagrama(cidadeId: String, diagramaId: String) {
-        pedir("DELETE", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}")
+    /** M1.5: exclui o local (no servidor vai pra lixeira da cidade).
+     *  M1.6 (servidor B1.9): versaoBase = a versao que este celular conhecia; se o local mudou
+     *  depois dela, o servidor recusa com 409 (vira conflito, nao some o trabalho de outro). */
+    suspend fun excluirDiagrama(cidadeId: String, diagramaId: String, versaoBase: String = "") {
+        val vb = if (versaoBase.isNotEmpty()) "?versao_base=${q(versaoBase)}" else ""
+        pedir("DELETE", "/api/cidades/${q(cidadeId)}/diagramas/${q(diagramaId)}$vb")
     }
 
     suspend fun removerFotoLocal(cidadeId: String, diagramaId: String, id: String): List<InfoImagem> =

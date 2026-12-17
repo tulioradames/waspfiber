@@ -33,7 +33,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.8"
+VERSAO = "B1.9"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -3367,57 +3367,250 @@ def pastas_antigas():
     return [os.path.join(base, "Nix"), os.path.join(base, "FTTX-Diagramador")]
 
 
+# B1.9: uma instancia "principal" (a primeira aberta, com o mutex do Windows)
+# usa recuperacao.json; as outras janelas abertas ao mesmo tempo usam
+# recuperacao-<pid>.json, assim uma nunca apaga nem sobrescreve a da outra.
+_ARQUIVO_AUTOSAVE = "recuperacao.json"
+_MUTEX_INSTANCIA = None
+_RE_AUTOSAVE_PID = re.compile(r"recuperacao-(\d+)\.json$")
+
+
+def instancia_unica(nome="Local\\WaspFiber-Desktop-Instancia"):
+    """Pega o mutex do Windows. True = esta e a unica aberta; False = ja havia
+    outra (esta passa a gravar a recuperacao em recuperacao-<pid>.json)."""
+    global _MUTEX_INSTANCIA, _ARQUIVO_AUTOSAVE
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        alca = kernel32.CreateMutexW(None, False, nome)
+        ja_havia = ctypes.get_last_error() == 183          # ERROR_ALREADY_EXISTS
+    except Exception:
+        return True
+    _MUTEX_INSTANCIA = alca            # fica aberto ate o processo acabar
+    if ja_havia:
+        _ARQUIVO_AUTOSAVE = "recuperacao-%d.json" % os.getpid()
+    return not ja_havia
+
+
+def liberar_instancia():
+    """B1.9: solta o mutex (antes de reabrir o programa: tema, atualizacao)."""
+    global _MUTEX_INSTANCIA
+    if _MUTEX_INSTANCIA and sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(_MUTEX_INSTANCIA))
+        except Exception:
+            pass
+    _MUTEX_INSTANCIA = None
+
+
+def processo_vivo(pid):
+    if pid == os.getpid():
+        return True
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            alca = kernel32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
+            if not alca:
+                return ctypes.get_last_error() == 5       # acesso negado: existe
+            try:
+                codigo = ctypes.c_ulong()
+                ok = kernel32.GetExitCodeProcess(ctypes.c_void_p(alca), ctypes.byref(codigo))
+                return bool(ok) and codigo.value == 259    # STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(ctypes.c_void_p(alca))
+        except Exception:
+            return True                # na duvida, nao mexe no arquivo da outra
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 def caminho_autosave():
-    return os.path.join(pasta_do_programa(), "recuperacao.json")
+    return os.path.join(pasta_do_programa(), _ARQUIVO_AUTOSAVE)
 
 
 def caminhos_autosave_antigos():
     return [os.path.join(p, "recuperacao.json") for p in pastas_antigas()]
 
 
+def autosaves_orfaos():
+    """B1.9: recuperacao-<pid>.json de janelas que ja fecharam (ou cairam)."""
+    pasta = pasta_do_programa()
+    try:
+        nomes = sorted(os.listdir(pasta))
+    except OSError:
+        return []
+    saida = []
+    principal = os.path.join(pasta, "recuperacao.json")
+    if principal != caminho_autosave():
+        # esta janela e "a segunda": a recuperacao.json so e orfa se quem a gravou morreu
+        for c in (principal, principal + ".bak"):
+            try:
+                with open(c, encoding="utf-8") as fp:
+                    pid = (json.load(fp).get("_autosave") or {}).get("pid")
+            except Exception:
+                continue
+            if pid and not processo_vivo(int(pid)):
+                saida.append(principal)
+            break
+    for nome in nomes:
+        m = _RE_AUTOSAVE_PID.match(nome)
+        caminho = os.path.join(pasta, nome)
+        if m and caminho != caminho_autosave() and not processo_vivo(int(m.group(1))):
+            saida.append(caminho)
+    return saida
+
+
 def gravar_autosave(rede, caminho_original=None, documento=None):
     """Grava uma copia de seguranca a cada alteracao. Falha em silencio: e
-    protecao, nao pode atrapalhar o trabalho."""
+    protecao, nao pode atrapalhar o trabalho.
+    B1.9: grava inteiro ou nada (tmp + fsync + os.replace) e guarda a copia
+    anterior em .bak - se a principal estragar, a leitura usa a .bak."""
     try:
         dados = rede.to_dict()
         dados["_autosave"] = {"quando": time.strftime("%d/%m/%Y %H:%M:%S"),
-                              "arquivo": caminho_original or "", "documento": documento}
-        with open(caminho_autosave(), "w", encoding="utf-8") as fp:
+                              "arquivo": caminho_original or "", "documento": documento,
+                              "pid": os.getpid()}
+        caminho = caminho_autosave()
+        tmp = caminho + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fp:
             json.dump(dados, fp, ensure_ascii=False)
+            fp.flush()
+            os.fsync(fp.fileno())
+        if os.path.exists(caminho):
+            try:
+                os.replace(caminho, caminho + ".bak")
+            except OSError:
+                pass        # .bak preso (antivirus): a principal nova vale mais que a copia
+        os.replace(tmp, caminho)
         return True
     except Exception:
         return False
 
 
-def ler_autosave():
+def _ler_um_autosave(caminho):
+    with open(caminho, "r", encoding="utf-8") as fp:
+        dados = json.load(fp)
+    info = dados.pop("_autosave", {})
+    rede = Rede.from_dict(dados)
+    return rede, info
+
+
+def ler_autosave(caminho=None):
     """Devolve (rede, info) do autosave, ou (None, None) se nao houver.
     Tambem olha a pasta da versao antiga (FTTX Diagramador), pra quem
-    atualizou com trabalho pendente."""
-    caminho = caminho_autosave()
-    for antigo in caminhos_autosave_antigos():
-        if not os.path.exists(caminho) and os.path.exists(antigo):
-            caminho = antigo
-    if not os.path.exists(caminho):
-        return None, None
-    try:
-        with open(caminho, "r", encoding="utf-8") as fp:
-            dados = json.load(fp)
-        info = dados.pop("_autosave", {})
-        rede = Rede.from_dict(dados)
+    atualizou com trabalho pendente. B1.9: principal estragada -> .bak."""
+    if caminho is None:
+        caminho = caminho_autosave()
+        for antigo in caminhos_autosave_antigos():
+            if not os.path.exists(caminho) and not os.path.exists(caminho + ".bak") \
+                    and os.path.exists(antigo):
+                caminho = antigo
+    for tentativa in (caminho, caminho + ".bak"):
+        if not os.path.exists(tentativa):
+            continue
+        try:
+            rede, info = _ler_um_autosave(tentativa)
+        except Exception:
+            continue                   # estragado: tenta a copia anterior
         if not rede.equipamentos:
             return None, None
         return rede, info
+    return None, None
+
+
+def apagar_autosave(caminho=None):
+    """Apaga a recuperacao DESTA janela (nunca a de outra aberta junto)."""
+    caminhos = [caminho] if caminho else [caminho_autosave()] + caminhos_autosave_antigos()
+    for base in caminhos:
+        for c in (base, base + ".bak", base + ".tmp"):
+            try:
+                if os.path.exists(c):
+                    os.remove(c)
+            except OSError:
+                pass
+
+
+# ============================================================================
+#  B1.9: ERROS INESPERADOS -> %LOCALAPPDATA%\WaspFiber\erros.log
+# ============================================================================
+
+LIMITE_LOG_ERROS = 1024 * 1024
+_ULTIMO_AVISO_ERRO = [0.0]
+INTERVALO_AVISO_ERRO = 30.0
+
+
+def caminho_log_erros():
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") \
+        or os.path.expanduser("~")
+    pasta = os.path.join(base, "WaspFiber")
+    os.makedirs(pasta, exist_ok=True)
+    return os.path.join(pasta, "erros.log")
+
+
+def registrar_erro(tipo, valor, tb, onde=""):
+    """Escreve o traceback no erros.log (gira em ~1 MB). Nunca levanta."""
+    import traceback
+    try:
+        caminho = caminho_log_erros()
+        if os.path.exists(caminho) and os.path.getsize(caminho) > LIMITE_LOG_ERROS:
+            os.replace(caminho, caminho + ".1")
+        texto = "".join(traceback.format_exception(tipo, valor, tb))
+        with open(caminho, "a", encoding="utf-8") as fp:
+            fp.write("==== %s  %s %s%s\n%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), APP_NOME,
+                                                  VERSAO, (" (%s)" % onde) if onde else "", texto))
+        return caminho
     except Exception:
-        return None, None
+        return None
 
 
-def apagar_autosave():
-    for caminho in [caminho_autosave()] + caminhos_autosave_antigos():
-        try:
-            if os.path.exists(caminho):
-                os.remove(caminho)
-        except OSError:
-            pass
+def avisar_erro_inesperado(tipo, valor, tb, onde="", janela=None):
+    """Registra e mostra um aviso curto (no maximo um a cada 30 s)."""
+    caminho = registrar_erro(tipo, valor, tb, onde)
+    agora = time.time()
+    if agora - _ULTIMO_AVISO_ERRO[0] < INTERVALO_AVISO_ERRO:
+        return
+    _ULTIMO_AVISO_ERRO[0] = agora
+    try:
+        messagebox.showerror("Erro inesperado",
+                             "Ocorreu um erro inesperado (%s). O seu trabalho continua aberto.\n\n"
+                             "Os detalhes ficaram em erros.log:\n%s"
+                             % (getattr(tipo, "__name__", "erro"), caminho or "(não gravado)"),
+                             parent=janela)
+    except Exception:
+        pass
+
+
+def instalar_avisos_de_erro(janela=None):
+    """sys.excepthook e threading.excepthook gravam no erros.log; as threads
+    so gravam (a janela nao pode ser tocada de fora da thread dela)."""
+    import threading
+
+    def ganchinho(tipo, valor, tb):
+        if issubclass(tipo, KeyboardInterrupt):
+            sys.__excepthook__(tipo, valor, tb)
+            return
+        avisar_erro_inesperado(tipo, valor, tb, "principal", janela)
+
+    def ganchinho_thread(args):
+        if args.exc_type is SystemExit:
+            return
+        registrar_erro(args.exc_type, args.exc_value, args.exc_traceback,
+                       "thread %s" % getattr(args.thread, "name", "?"))
+
+    sys.excepthook = ganchinho
+    threading.excepthook = ganchinho_thread
 
 
 # ============================================================================
@@ -6640,9 +6833,13 @@ class PainelAcesso(tk.Frame):
             self.mostrar_msg(str(falha))
             return
         self.montar("entrar")
+        if r.get("mensagem"):
+            # B1.9: o servidor diz o que fazer (ex.: confirmar o link do e-mail e depois
+            # entrar direto) - mostra do jeito que veio
+            self.mostrar_msg(r["mensagem"], "ok")
+            return
         if r.get("status") == "ativo":          # B1.7: conta ja liberada, sem aprovacao
-            self.mostrar_msg(r.get("mensagem") or "Conta criada. Já pode entrar com o seu "
-                             "e-mail e a senha.", "ok")
+            self.mostrar_msg("Conta criada. Já pode entrar com o seu e-mail e a senha.", "ok")
             return
         self.mostrar_msg("Pedido enviado para a %s. Assim que o administrador aprovar, "
                          "entre com o seu e-mail e a senha." % r.get("empresa_nome", "empresa"),
@@ -8056,7 +8253,8 @@ class TelaInicio(tk.Frame):
                 criado = self.conexao.criar_diagrama(cid, nome, rede.to_dict())
                 criados += 1
                 if tipo == "POSTE":
-                    postes.append({"id": criado["id"], "nome": nome, "lat": p["lat"], "lon": p["lon"]})
+                    postes.append({"id": criado["id"], "nome": nome, "lat": p["lat"], "lon": p["lon"],
+                                   "no_poste": p.get("no_poste") or []})   # B1.9
                 elif local.get("poste"):
                     n_postes += 1
             except nuvem.ErroServidor as erro:
@@ -8197,6 +8395,7 @@ def reabrir_programa():
     import subprocess
     congelado = getattr(sys, "frozen", False)
     args = [sys.executable] if congelado else [sys.executable, os.path.abspath(__file__)]
+    liberar_instancia()                # B1.9: a copia nova nao pode se achar "a segunda"
     try:
         subprocess.Popen(args, close_fds=True, env=atualizar.ambiente_limpo(),
                          cwd=os.path.dirname(os.path.abspath(sys.executable)) if congelado else None)
@@ -8433,6 +8632,9 @@ class App(tk.Tk):
         self._redesenho_pendente = False
         self.destaque = set()          # fusoes realcadas pelo rastreio
         self.alteracoes_pendentes = False
+        self._estado_salvo = None      # B1.9: assinatura da rede como foi salva (desfazer ate ela)
+        self._descartou = False        # B1.9: a pessoa escolheu "descartar" no ultimo aviso
+        self.report_callback_exception = self._erro_na_janela   # B1.9: nada de erro mudo
         self._historico = []           # estados anteriores (desfazer)
         self._refazer = []
         self._janela_busca = None
@@ -8471,6 +8673,22 @@ class App(tk.Tk):
         if hasattr(self, "lbl_alterado"):
             self._atualizar_cabecalho()
 
+    def _assinatura_rede(self):
+        try:
+            return json.dumps(self.rede.to_dict(), sort_keys=True, ensure_ascii=False)
+        except Exception:
+            return None
+
+    def _marcar_salvo(self):
+        """B1.9: salvo (no servidor ou na fila deste PC): lembra como a rede
+        estava, pra que desfazer ate aqui volte a contar como salvo."""
+        self.alteracoes_pendentes = False
+        self._estado_salvo = self._assinatura_rede()
+
+    def _erro_na_janela(self, tipo, valor, tb):
+        """B1.9: erro num clique/atalho: vai pro erros.log e avisa (sem repetir)."""
+        avisar_erro_inesperado(tipo, valor, tb, "interface", self)
+
     def acao_desfazer(self, _evento=None):
         if not self._historico:
             self.status.config(text="Nada para desfazer.")
@@ -8502,7 +8720,14 @@ class App(tk.Tk):
         rede antiga, entao elas se atualizam ou fecham."""
         self.porta_selecionada = None
         self.destaque = set()
-        self._marcar_alterado()
+        if self._estado_salvo is not None and self._assinatura_rede() == self._estado_salvo:
+            # B1.9: desfez ate o estado salvo: nao ha mais nada pendente
+            self.alteracoes_pendentes = False
+            apagar_autosave()
+            if hasattr(self, "lbl_alterado"):
+                self._atualizar_cabecalho()
+        else:
+            self._marcar_alterado()
         self.atualizar_tudo()
         for janela in (self._janela_busca, self._janela_pendencias):
             if janela is not None and janela.winfo_exists():
@@ -8514,6 +8739,7 @@ class App(tk.Tk):
 
     def _confirmar_descarte(self, titulo):
         """Pergunta o que fazer com alteracoes nao salvas. True = pode seguir."""
+        self._descartou = False
         if not self.alteracoes_pendentes:
             return True
         resposta = messagebox.askyesnocancel(
@@ -8525,37 +8751,52 @@ class App(tk.Tk):
         if resposta:
             self.acao_salvar()
             return not self.alteracoes_pendentes   # se cancelou o Salvar como, aborta
+        self._descartou = True
         return True
 
     def acao_sair(self):
         if not self._confirmar_descarte("Sair"):
             return
-        apagar_autosave()
+        # B1.9: so apaga a recuperacao se o trabalho chegou no servidor/na fila
+        # (ou se a pessoa mandou descartar); senao fica pra proxima vez
+        if not self.alteracoes_pendentes or self._descartou:
+            apagar_autosave()
         self.destroy()
 
     def _oferecer_recuperacao(self):
-        """Se o programa foi fechado no meio do trabalho, oferece o que ficou."""
+        """Se o programa foi fechado no meio do trabalho, oferece o que ficou.
+        B1.9: tambem a recuperacao de outra janela do WaspFiber que fechou/caiu
+        (recuperacao-<pid>.json de processo que nao existe mais)."""
         if self.rede.equipamentos:
             return
-        rede, info = ler_autosave()
-        if rede is None:
-            return
-        quando = (info or {}).get("quando", "sessão anterior")
-        arquivo = (info or {}).get("arquivo") or ""
-        detalhe = ("\nArquivo de origem: %s" % arquivo) if arquivo else ""
-        if messagebox.askyesno(
-                "Recuperar trabalho",
-                "Encontrei um trabalho da sessão anterior que não foi salvo "
-                "(%d equipamentos, %d fusões), de %s.%s\n\nQuer recuperar?"
-                % (len(rede.equipamentos), len(rede.fusoes), quando, detalhe)):
-            self.rede = rede
-            self.caminho_atual = None
-            self.documento = (info or {}).get("documento")
-            self.alteracoes_pendentes = True
-            self.mostrar_editor()
-            self.atualizar_tudo(centralizar=True)
-        else:
-            apagar_autosave()
+        candidatos = [None] + autosaves_orfaos()      # None = a desta janela
+        for caminho in candidatos:
+            rede, info = ler_autosave(caminho)
+            if rede is None:
+                if caminho is not None:
+                    apagar_autosave(caminho)          # orfao vazio/estragado
+                continue
+            quando = (info or {}).get("quando", "sessão anterior")
+            arquivo = (info or {}).get("arquivo") or ""
+            detalhe = ("\nArquivo de origem: %s" % arquivo) if arquivo else ""
+            if messagebox.askyesno(
+                    "Recuperar trabalho",
+                    "Encontrei um trabalho da sessão anterior que não foi salvo "
+                    "(%d equipamentos, %d fusões), de %s.%s\n\nQuer recuperar?"
+                    % (len(rede.equipamentos), len(rede.fusoes), quando, detalhe)):
+                self.rede = rede
+                self.caminho_atual = None
+                self.documento = (info or {}).get("documento")
+                self.alteracoes_pendentes = True
+                self._estado_salvo = None
+                if caminho is not None:
+                    # passa a ser a recuperacao desta janela
+                    if gravar_autosave(self.rede, None, self.documento):
+                        apagar_autosave(caminho)
+                self.mostrar_editor()
+                self.atualizar_tudo(centralizar=True)
+                return
+            apagar_autosave(caminho)
 
     CLASSES_DE_CAMPO = ("Entry", "TEntry", "Text", "TCombobox", "Spinbox", "TSpinbox")
 
@@ -8767,7 +9008,8 @@ class App(tk.Tk):
             return
         if not self._confirmar_descarte("Reabrir"):
             return
-        apagar_autosave()
+        if not self.alteracoes_pendentes or self._descartou:     # B1.9
+            apagar_autosave()
         if not reabrir_programa():
             messagebox.showerror("Tema", "Não consegui reabrir o programa sozinho. "
                                  "Feche e abra de novo para ver o tema %s."
@@ -8803,6 +9045,14 @@ class App(tk.Tk):
     def _checagem_ao_abrir(self):
         """Ao abrir: confere em silencio (sem internet, nao fala nada)."""
         config = mapa.ler_config()
+        try:
+            falhou = atualizar.falha_da_ultima_troca()      # B1.9: a troca nao deu certo
+        except OSError:
+            falhou = None
+        if falhou:
+            mapa.gravar_config({"atualizado_de": None})
+            messagebox.showwarning("Atualização", falhou, parent=self)
+            config["atualizado_de"] = None
         if config.get("atualizado_de") and config["atualizado_de"] != VERSAO:
             mapa.gravar_config({"atualizado_de": None})
             messagebox.showinfo("Atualização", "WaspFiber atualizado: %s → %s."
@@ -8869,7 +9119,9 @@ class App(tk.Tk):
                                  parent=self)
             return
         mapa.gravar_config({"pular_versao": None, "atualizado_de": VERSAO})
-        apagar_autosave()
+        if not self.alteracoes_pendentes or self._descartou:     # B1.9
+            apagar_autosave()
+        liberar_instancia()
         self.status.config(text="Atualizando para %s: o programa vai reabrir sozinho..."
                            % os.path.basename(destino))
         self.update_idletasks()
@@ -9957,6 +10209,7 @@ class App(tk.Tk):
         self._historico.clear()
         self._refazer.clear()
         self.alteracoes_pendentes = False
+        self._estado_salvo = None
 
     def mostrar_inicio(self):
         """Volta pra tela das cidades (pergunta antes se ha algo nao salvo)."""
@@ -9982,8 +10235,12 @@ class App(tk.Tk):
         self.destaque = set()
         self._historico.clear()
         self._refazer.clear()
-        self.alteracoes_pendentes = nao_enviado
-        apagar_autosave()
+        if nao_enviado:
+            self.alteracoes_pendentes = True
+            self._estado_salvo = None
+        else:
+            self._marcar_salvo()
+        apagar_autosave()          # B1.9: so a desta janela (cada janela tem a sua)
         self.mostrar_editor()
         self.atualizar_tudo(centralizar=True)
 
@@ -10151,10 +10408,19 @@ class App(tk.Tk):
             r = self.conexao.salvar(cidade["id"], doc["id"], conteudo, doc["versao"], forcar)
         except nuvem.ErroServidor as erro:
             if erro.sem_conexao:
-                # guarda neste PC so ate o servidor voltar
-                nuvem.enfileirar(cidade["id"], doc["id"], conteudo, doc["versao"], titulo,
-                                 cidade["titulo"])
-                self.alteracoes_pendentes = False
+                # guarda neste PC so ate o servidor voltar (B1.9: 5xx/429 tambem)
+                try:
+                    nuvem.enfileirar(cidade["id"], doc["id"], conteudo, doc["versao"], titulo,
+                                     cidade["titulo"])
+                except OSError as falha:
+                    # B1.9: disco cheio/sem permissao: a recuperacao continua, nada e apagado
+                    gravar_autosave(self.rede, self.caminho_atual, doc)
+                    messagebox.showwarning(
+                        "Salvar", "O servidor não respondeu e não consegui guardar o diagrama "
+                        "neste computador:\n%s\n\nO trabalho continua aberto (e na recuperação "
+                        "automática). Libere espaço no disco e tente salvar de novo." % falha)
+                    return False
+                self._marcar_salvo()
                 apagar_autosave()
                 self.status.config(text="Sem conexão com o servidor: guardado neste computador "
                                         "e enviado assim que o servidor voltar.")
@@ -10179,7 +10445,7 @@ class App(tk.Tk):
             return False
         doc["versao"] = r["versao"]
         nuvem.tirar_da_fila(cidade["id"], doc["id"])
-        self.alteracoes_pendentes = False
+        self._marcar_salvo()
         apagar_autosave()
         self.status.config(text="Salvo no servidor: %s / %s" % (cidade["titulo"], titulo))
         self.atualizar_tudo()
@@ -10204,7 +10470,7 @@ class App(tk.Tk):
         if not criado:
             return False
         self.documento = {"cidade": cidade, "id": criado["id"], "versao": criado["versao"]}
-        self.alteracoes_pendentes = False
+        self._marcar_salvo()
         apagar_autosave()
         self.status.config(text="Copia salva no servidor: %s / %s" % (cidade["titulo"], nome))
         self.atualizar_tudo()
@@ -10225,6 +10491,8 @@ class App(tk.Tk):
 
         def pronto(resultado, erro):
             self._sincronizando = False
+            if erro is not None and not isinstance(erro, nuvem.ErroServidor):
+                registrar_erro(type(erro), erro, erro.__traceback__, "sincronizar")   # B1.9
             if erro or not resultado:
                 return
             doc = self.documento
@@ -10241,6 +10509,7 @@ class App(tk.Tk):
                                  ", ".join(resultado["copias"])))
             if resultado["falhou"] and avisar:
                 partes.append("o servidor ainda não respondeu")
+            partes += resultado.get("avisos") or []          # B1.9: imagem grande demais...
             if partes:
                 self.status.config(text="Diagramas guardados neste PC: " + "; ".join(partes) + ".")
             if self.tela_inicio.visivel() and (resultado["enviados"] or resultado["copias"]):
@@ -10267,6 +10536,7 @@ class App(tk.Tk):
         self._historico.clear()
         self._refazer.clear()
         self.alteracoes_pendentes = False
+        self._estado_salvo = None
         self.mostrar_editor()
         self.atualizar_tudo(centralizar=True)
 
@@ -11573,7 +11843,14 @@ def main():
         sys.exit(0 if autoteste(saida) else 1)
     ligar_dpi_do_windows()
     aplicar_tema(tema_preferido())
-    App().mainloop()
+    unica = instancia_unica()          # B1.9: outra janela aberta? cada uma com a sua recuperacao
+    app = App()
+    instalar_avisos_de_erro(app)       # B1.9: erros vao pro erros.log
+    if not unica:
+        app.after(600, lambda: messagebox.showinfo(
+            APP_NOME, "O WaspFiber já está aberto em outra janela.\n\nEsta também funciona; "
+            "só não abra o mesmo diagrama nas duas ao mesmo tempo.", parent=app))
+    app.mainloop()
 
 
 if __name__ == "__main__":

@@ -105,14 +105,10 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
             try {
                 if (criar) {
                     val r = Api.criarConta(nome.trim(), email!!, senha)
-                    val nomeEmpresa: String = r.optString("empresa_nome")
                     criar = false
                     senha = ""; senha2 = ""
                     mensagemOk = true
-                    mensagem = if (r.optString("status") == "ativo")      // M1.4: ja liberada
-                        r.optString("mensagem").ifEmpty { "Conta criada. Já pode entrar com o seu e-mail e a senha." }
-                    else "Pedido enviado para a $nomeEmpresa. Assim que o administrador " +
-                        "aprovar, entre com o seu e-mail e a senha."
+                    mensagem = textoContaCriada(r)
                 } else {
                     val s = Api.entrar(email!!, senha)
                     senha = ""
@@ -246,5 +242,17 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
             }
             Box(Modifier.height(24.dp)) {}
         }
+    }
+}
+
+/** M1.6 (servidor B1.9): a conta nova e liberada pelo link do e-mail. A "mensagem" do
+ *  servidor aparece como veio; sem ela (servidor antigo), um texto conforme o status. */
+fun textoContaCriada(r: org.json.JSONObject): String {
+    r.optString("mensagem").trim().takeIf { it.isNotEmpty() }?.let { return it }
+    return when (r.optString("status")) {
+        "ativo" -> "Conta criada. Já pode entrar com o seu e-mail e a senha."       // M1.4: ja liberada
+        "pendente", "aguardando" -> "Pedido enviado para a ${r.optString("empresa_nome").ifEmpty { "empresa" }}. " +
+            "Assim que o administrador aprovar, entre com o seu e-mail e a senha."
+        else -> "Conta criada. Abra o link de confirmação que enviamos para o seu e-mail e depois entre com o e-mail e a senha."
     }
 }

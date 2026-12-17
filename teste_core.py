@@ -927,6 +927,207 @@ checar([e["id"] for e in _it[0]["no_local"]] == ["c", "f"] and _it[1]["junto_de"
        and _it[3]["junto_de"] == "" and _it[1]["poste"] == "" and len(no_lugar_do_poste(_it[0])) == 2,
        "sem vinculo mas no mesmo lugar do poste: o poste conta e lista (longe nao)")
 
+print("== B1.9: KML (virgula com espaco, controle, wasp_equipamentos) ==")
+_kml_txt = ('<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2">'
+            '<Document><name>T</name><Placemark><name>CTO 1</name><Point>'
+            '<coordinates>-35.5, -7.25, 0</coordinates></Point></Placemark>'
+            '<Placemark><name>L</name><LineString><coordinates>-35.1 , -7.1  -35.2, -7.2</coordinates>'
+            '</LineString></Placemark></Document></kml>')
+with open(PASTA_TESTE + "/b19_espaco.kml", "w", encoding="utf-8") as _fp:
+    _fp.write(_kml_txt)
+_lido = kml.ler(PASTA_TESTE + "/b19_espaco.kml")
+checar(len(_lido["pontos"]) == 1 and _lido["pontos"][0]["lat"] == -7.25 and _lido["pontos"][0]["lon"] == -35.5
+       and len(_lido["linhas"]) == 1 and _lido["linhas"][0]["pontos"] == [[-7.1, -35.1], [-7.2, -35.2]],
+       "KML: 'lon, lat' com espaco depois da virgula", _lido["pontos"][:1])
+# <kml><Document/> vazio (Element sem filhos e 'falso'): o titulo vem do Document mesmo assim
+with open(PASTA_TESTE + "/b19_vazio.kml", "w", encoding="utf-8") as _fp:
+    _fp.write('<kml xmlns="http://www.opengis.net/kml/2.2"><Folder><name>Pasta</name></Folder></kml>')
+checar(kml.ler(PASTA_TESTE + "/b19_vazio.kml")["titulo"] == "Pasta", "KML: Folder sem filhos e achado (is not None)")
+_itens = [{"tipo": "POSTE", "nome": "Poste\x01 7\x0b", "lat": -7.0, "lon": -35.0, "obs": "a\x00b",
+           "no_poste": ["CTO 77", "Reserva 3"]},
+          {"tipo": "CTO", "nome": "CTO 77", "lat": -7.0, "lon": -35.0}]
+kml.escrever(PASTA_TESTE + "/b19_ida.kmz", "Ida\x02", _itens, [])
+_volta = kml.ler(PASTA_TESTE + "/b19_ida.kmz")      # leria com ParseError se tivesse controle
+_pst = [p for p in _volta["pontos"] if p["tipo"] == "POSTE"][0]
+_cto = [p for p in _volta["pontos"] if p["tipo"] == "CTO"][0]
+checar(_pst["nome"] == "Poste 7" and _volta["titulo"] == "Ida", "KML: caracteres de controle saem na exportacao",
+       _pst["nome"])
+checar(_pst["no_poste"] == ["CTO 77", "Reserva 3"] and _cto["no_poste"] == [],
+       "KML: wasp_equipamentos volta no import", _pst["no_poste"])
+_postes19 = [{"id": "pp", "nome": _pst["nome"], "lat": 1.0, "lon": 1.0, "no_poste": _pst["no_poste"]}]
+checar(kml.poste_do_ponto(dict(_cto, poste=""), _postes19) == "pp",
+       "KML: ida e volta mantem a CTO presa no poste (pela lista do poste)")
+
+print("== B1.9: servidor fora (5xx/429) conta como sem conexao ==")
+import io as _io
+import threading as _th
+import urllib.error as _ue
+import waspfiber_nuvem as nv
+for _cod in (502, 503, 504, 429):
+    _e = nv._erro_http(_ue.HTTPError("http://x", _cod, "x", {}, _io.BytesIO(b"<html>bad gateway</html>")))
+    checar(_e.sem_conexao and _e.temporario and _e.status == _cod, "HTTP %d -> temporario" % _cod)
+_e = nv._erro_http(_ue.HTTPError("http://x", 500, "x", {}, _io.BytesIO(b'{"erro": "falhou"}')))
+checar(not _e.sem_conexao and _e.status == 500, "500 continua erro (nao prende a fila)")
+_e = nv._erro_http(_ue.HTTPError("http://x", 409, "x", {}, _io.BytesIO(b'{"erro": "conflito"}')))
+checar(not _e.sem_conexao and str(_e) == "conflito", "409 continua sendo erro de verdade")
+
+
+class _ConexaoFalsa:
+    def __init__(self, erros):
+        self.erros, self.enviadas, self.salvos = list(erros), [], []
+        self.antes_de_salvar = None
+
+    def enviar_imagem(self, bruto):
+        if self.erros:
+            raise self.erros.pop(0)
+        self.enviadas.append(bruto)
+
+    def salvar(self, cid, did, conteudo, versao_base, forcar=False):
+        if self.antes_de_salvar:
+            self.antes_de_salvar()
+        self.salvos.append((did, versao_base))
+        return {"versao": "v-nova"}
+
+
+_png = b"\x89PNG\r\n\x1a\n" + b"b19" * 50
+_iid = nv.guardar_imagem_local(_png, enviar_depois=True)
+for _err in (nv.ErroServidor("x", 503, temporario=True), nv.ErroServidor("x", 429, temporario=True),
+             nv.ErroServidor("timeout", sem_conexao=True)):
+    checar(nv.enviar_imagens_pendentes(_ConexaoFalsa([_err])) is False and _iid in nv.imagens_pendentes(),
+           "imagem: %s deixa a marca pra tentar de novo" % (_err.status or "timeout"))
+_av = []
+checar(nv.enviar_imagens_pendentes(_ConexaoFalsa([nv.ErroServidor("grande", 413)]), _av)
+       and _iid in nv.imagens_pendentes() and _av and "grande demais" in _av[0],
+       "imagem: 413 avisa e deixa a marca", _av)
+checar(nv.enviar_imagens_pendentes(_ConexaoFalsa([nv.ErroServidor("invalida", 400)]))
+       and _iid in nv.imagens_pendentes(), "imagem: 4xx com a copia boa nao perde a marca")
+_cf = _ConexaoFalsa([])
+checar(nv.enviar_imagens_pendentes(_cf) and _iid not in nv.imagens_pendentes() and _cf.enviadas == [_png],
+       "imagem: so sai da fila depois de subir")
+
+print("== B1.9: fila x sincronizacao (nao apaga o que foi regravado) ==")
+nv.enfileirar("cid", "d1", {"n": 1}, "v1", "D1")
+_cf = _ConexaoFalsa([])
+_cf.antes_de_salvar = lambda: nv.enfileirar("cid", "d1", {"n": 2}, "v1", "D1")   # salvou de novo no meio
+_res = nv.enviar_pendentes(_cf)
+_fila = nv.pendentes()
+checar(len(_fila) == 1 and _fila[0]["conteudo"] == {"n": 2} and _fila[0]["versao_base"] == "v-nova",
+       "regravado durante o envio: fica na fila, partindo da versao que acabou de subir",
+       [(_i["conteudo"], _i["versao_base"]) for _i in _fila])
+_cf.antes_de_salvar = None
+nv.enviar_pendentes(_cf)
+checar(nv.pendentes() == [] and _cf.salvos[-1] == ("d1", "v-nova"), "na proxima rodada sobe e sai da fila")
+checar(isinstance(nv.TRAVA_FILA, type(_th.Lock())), "a fila tem trava compartilhada")
+
+print("== B1.9: token da sessao protegido (DPAPI) ==")
+import json as _js
+import sys as _sys
+_arq_sessao = os.path.join(nv._pasta_programa(), "servidor.json")
+with open(_arq_sessao, "w", encoding="utf-8") as _fp:       # formato antigo: texto puro
+    _js.dump({"usuario": "u", "token": "TOKEN-SECRETO-123", "dispositivos": {"http://s": "DISP-456"}}, _fp)
+_ss = nv.ler_sessao()
+checar(_ss.get("token") == "TOKEN-SECRETO-123" and _ss["dispositivos"]["http://s"] == "DISP-456",
+       "token antigo em texto puro continua valendo")
+_bruto = open(_arq_sessao, encoding="utf-8").read()
+if _sys.platform == "win32":
+    checar("TOKEN-SECRETO-123" not in _bruto and "DISP-456" not in _bruto and nv.PREFIXO_DPAPI in _bruto,
+           "e foi regravado cifrado (DPAPI)")
+    checar(nv.ler_sessao().get("token") == "TOKEN-SECRETO-123", "cifrado le de volta")
+    _bag = _js.load(open(_arq_sessao, encoding="utf-8"))
+    _bag["token"] = nv.PREFIXO_DPAPI + "bGl4bw=="              # de outro usuario/PC
+    with open(_arq_sessao, "w", encoding="utf-8") as _fp:
+        _js.dump(_bag, _fp)
+    checar("token" not in nv.ler_sessao(), "token que nao decifra some (pede login)")
+else:
+    checar("TOKEN-SECRETO-123" in _bruto, "fora do Windows fica em texto puro")
+os.remove(_arq_sessao)
+
+print("== B1.9: recuperacao atomica, .bak e uma por janela ==")
+import waspfiber as _wf19
+_r19 = rede_exemplo()
+checar(gravar_autosave(_r19, "a") and gravar_autosave(_r19, "b"), "grava duas vezes")
+_cam = caminho_autosave()
+checar(os.path.exists(_cam + ".bak") and not os.path.exists(_cam + ".tmp"), "guarda a anterior em .bak")
+with open(_cam, "w", encoding="utf-8") as _fp:
+    _fp.write('{"equipamentos": [')                         # cortado no meio
+_rr19, _info19 = ler_autosave()
+checar(_rr19 is not None and len(_rr19.equipamentos) == 7 and _info19.get("arquivo") == "a",
+       "principal estragada: le a .bak", _info19)
+apagar_autosave()
+checar(not os.path.exists(_cam) and not os.path.exists(_cam + ".bak"), "apagar leva a .bak junto")
+_orfao = os.path.join(pasta_do_programa(), "recuperacao-999999.json")
+_vivo = os.path.join(pasta_do_programa(), "recuperacao-%d.json" % os.getpid())
+for _c in (_orfao, _vivo):
+    with open(_c, "w", encoding="utf-8") as _fp:
+        _js.dump(_r19.to_dict(), _fp)
+_orf = autosaves_orfaos()
+checar(_orfao in _orf and _vivo not in _orf, "recuperacao de janela que fechou e oferecida; a de janela viva nao",
+       _orf)
+checar(processo_vivo(os.getpid()) and not processo_vivo(999999), "confere se o processo existe")
+_wf19._ARQUIVO_AUTOSAVE = "recuperacao-%d.json" % os.getpid()   # como a 2a janela
+gravar_autosave(_r19, "seg")
+checar(caminho_autosave() == _vivo and os.path.exists(os.path.join(pasta_do_programa(), "recuperacao-999999.json")),
+       "segunda janela grava no arquivo dela")
+apagar_autosave()
+checar(not os.path.exists(_vivo) and os.path.exists(_orfao), "e apaga so o dela")
+_wf19._ARQUIVO_AUTOSAVE = "recuperacao.json"
+apagar_autosave(_orfao)
+checar(instancia_unica("Local\\WaspFiber-Teste-%d" % os.getpid()) is True
+       and caminho_autosave().endswith("recuperacao.json"), "primeira instancia fica com recuperacao.json")
+liberar_instancia()
+
+print("== B1.9: erros inesperados no erros.log ==")
+os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="waspfiber_local_")
+try:
+    raise ValueError("erro de teste b19")
+except ValueError:
+    import sys as _s2
+    _cl = registrar_erro(*_s2.exc_info(), onde="teste")
+checar(_cl and "erro de teste b19" in open(_cl, encoding="utf-8").read() and _cl.endswith("erros.log"),
+       "traceback gravado em erros.log", _cl)
+with open(_cl, "a", encoding="utf-8") as _fp:
+    _fp.write("x" * (LIMITE_LOG_ERROS + 10))
+registrar_erro(RuntimeError, RuntimeError("depois"), None)
+checar(os.path.exists(_cl + ".1") and os.path.getsize(_cl) < 10000, "erros.log gira em ~1 MB")
+
+print("== B1.9: atualizacao so do mesmo servidor, por HTTPS, com tamanho ==")
+import waspfiber_atualizar as _atu19
+checar(_atu19.url_do_download("https://srv.exemplo.net", {"url": "/versoes/W.exe"})
+       == "https://srv.exemplo.net/versoes/W.exe", "caminho relativo no servidor HTTPS")
+for _u, _why in (("https://outro.net/W.exe", "outro host"), ("http://srv.exemplo.net/W.exe", "sem https"),
+                 ("//outro.net/W.exe", "host escondido"), ("versoes/W.exe", "sem barra")):
+    try:
+        _atu19.url_do_download("https://srv.exemplo.net", {"url": _u})
+        checar(False, "recusa %s" % _why)
+    except _atu19.ErroAtualizacao:
+        checar(True, "recusa %s" % _why)
+try:
+    _atu19.url_do_download("http://srv.exemplo.net:8765", {"url": "/v/W.exe"})
+    checar(False, "servidor http fora do computador e recusado")
+except _atu19.ErroAtualizacao:
+    checar(True, "servidor http fora do computador e recusado")
+checar(_atu19.url_do_download("http://127.0.0.1:8765", {"url": "/v/W.exe"}) == "http://127.0.0.1:8765/v/W.exe",
+       "http so no proprio computador (testes)")
+try:
+    _atu19.baixar("https://srv.exemplo.net", {"arquivo": "W.exe", "url": "/W.exe", "sha256": "0" * 64},
+                  pasta=PASTA_TESTE)
+    checar(False, "sem tamanho nao baixa")
+except _atu19.ErroAtualizacao:
+    checar(True, "sem tamanho nao baixa")
+_bat19 = _atu19.script_de_troca(r"C:\tmp\novo.exe", r"C:\WF\WaspFiber.exe", r"C:\WF\WaspFiber.exe")
+_desiste = _bat19[_bat19.index(":preso"):]
+checar("geq 180" in _bat19 and "troca-falhou.txt" in _desiste and "MessageBox" in _desiste
+       and 'start "" "C:\\WF\\WaspFiber.exe"' not in _desiste.split(":desiste")[0],
+       "o .bat espera mais e, se o .exe continua preso, avisa em vez de reabrir calado")
+_pasta_falha = tempfile.mkdtemp(prefix="waspfiber_atu_")
+checar(_atu19.falha_da_ultima_troca(_pasta_falha) is None, "sem marca, sem aviso")
+open(os.path.join(_pasta_falha, _atu19.NOME_FALHA_TROCA), "w").close()
+checar(_atu19.falha_da_ultima_troca(_pasta_falha) and _atu19.falha_da_ultima_troca(_pasta_falha) is None,
+       "a marca da troca que falhou vira aviso uma vez so")
+checar("upx=False" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "WaspFiber.spec"),
+                           encoding="utf-8").read(), "exe sem UPX (antivirus)")
+checar(VERSAO == "B1.9", "versao B1.9")
+
 print()
 if FALHAS:
     print("!! %d FALHA(S): %s" % (len(FALHAS), "; ".join(FALHAS)))
