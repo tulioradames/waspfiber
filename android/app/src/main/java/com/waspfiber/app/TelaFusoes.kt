@@ -90,8 +90,8 @@ import org.json.JSONObject
 
 // M0.21: na Prancheta (papel) as cores de sinal ficam em tinta mais escura, legiveis
 private val VERDE: Color get() = if (Tema.sol) Color(0xFF1F7A4D) else Color(0xFF5AD18A)
-private val CINZA_LIVRE = Color(0xFF6B7280)   // porta vazia: cinza, pra nao parecer sinal
-private val AMBAR: Color get() = if (Tema.sol) Color(0xFFB7791F) else Color(0xFFF2B84B)
+private val CINZA_LIVRE: Color get() = if (Tema.sol) Color(0xFF52696D) else Color(0xFFA7BCBB)   // porta vazia: cinza, pra nao parecer sinal
+private val AMBAR: Color get() = if (Tema.sol) Color(0xFF935610) else Color(0xFFF2B84B)
 private val VERMELHO: Color get() = if (Tema.sol) Color(0xFFB42318) else Color(0xFFE5736A)
 
 private fun corNivel(dbm: Double?) = when (classificarPotencia(dbm)) {
@@ -109,23 +109,23 @@ private fun SeloEq(tipo: String, larguraFixa: Boolean = false) {
         "RB" -> Icons.Outlined.Router
         else -> Icons.Outlined.Dns
     }
-    val tinta = MaterialTheme.colorScheme.onSurfaceVariant
+    val tinta = MaterialTheme.colorScheme.primary
     Row(modifier = if (larguraFixa) Modifier.width(74.dp) else Modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(glifo, null, tint = tinta, modifier = Modifier.size(16.dp))
+        Icon(glifo, null, tint = tinta, modifier = Modifier.size(18.dp))
         Text(if (tipo == Modelo.ACOMODADOR) "ACOMOD." else tipo, color = tinta,
              style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
 
-/** barrinha de ocupacao (2dp) embaixo do cartao: cheia fica ambar */
+/** barrinha de ocupacao (3dp) embaixo do cartao: cheia fica ambar */
 @Composable
 private fun BarraOcupacao(usadas: Int, total: Int, modifier: Modifier = Modifier) {
     val fracao = if (total > 0) (usadas.toFloat() / total).coerceIn(0f, 1f) else 0f
-    Box(modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline)) {
+    Box(modifier.fillMaxWidth().height(3.dp).background(MaterialTheme.colorScheme.outlineVariant)) {
         if (fracao > 0f) Box(Modifier.fillMaxWidth(fracao).fillMaxHeight().background(
-            if (usadas >= total) AMBAR else MaterialTheme.colorScheme.onSurfaceVariant))
+            if (usadas >= total) AMBAR else MaterialTheme.colorScheme.primary))
     }
 }
 
@@ -404,9 +404,9 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             origem != null -> "Fundir com..."
                             eqAberto != null -> eqAberto.nome
                             else -> "Fusões"
-                        }, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item.titulo + if (alterado) "  •  não salvo" else "", fontSize = 12.sp,
-                             color = if (alterado) Color(0xFFF2B84B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                             color = if (alterado) AMBAR else MaterialTheme.colorScheme.onSurfaceVariant,
                              maxLines = 1)
                     }
                 },
@@ -463,6 +463,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         floatingActionButton = {
             if (m != null && origem == null && eqAberto == null) ExtendedFloatingActionButton(
                 onClick = { novoEquipamento = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Equipamento") })
         },
     ) { pad ->
@@ -634,8 +636,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
 private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
     val eqs = remember(rev) { m.equipamentos() }
     val nFus = remember(rev) { m.fusoes().size }
-    LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 96.dp),
-               verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
+               verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("${quantos(eqs.size, "equipamento")}  •  ${quantos(nFus, "fusão", "fusões")}",
                  color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
@@ -649,13 +651,12 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
         items(eqs, key = { it.id }) { e ->
             val (usadas, total) = m.ocupacao(e)
             Card(onClick = { aoAbrir(e.id) }, modifier = Modifier.fillMaxWidth(),
-                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Row(Modifier.padding(14.dp, 14.dp, 14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Row(Modifier.padding(16.dp, 16.dp, 16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(78.dp)) { SeloEq(e.tipo, larguraFixa = true) }   // coluna fixa: nomes alinhados
                     Spacer(Modifier.width(6.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(e.nome, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                             color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+                        Text(e.nome, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(when (e.tipo) {
                             Modelo.CABO -> "$total fibras" + (Enlaces.enlace(m.json, e.id)?.let { "  →  " + it.optString("titulo") } ?: "")
                             Modelo.DIO -> "$total portas"
@@ -722,9 +723,9 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
         }
         for (mod in e.modulos) {
             item(key = "h-" + mod.id) {
-                Text(mod.nome, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                Text(mod.nome, style = MaterialTheme.typography.titleSmall,
                      color = MaterialTheme.colorScheme.primary,
-                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
                          .padding(horizontal = 16.dp, vertical = 8.dp))
             }
             items(mod.portas, key = { "p-" + mod.id + "-" + it.ponta.porta }) { p ->
@@ -732,7 +733,8 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                 val limite = m.limite(p.ponta)
                 val marcada = p.ponta in marcadas
                 Row(Modifier.fillMaxWidth()
-                        .background(if (marcada) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
+                        .heightIn(min = 52.dp)
+                        .background(if (marcada) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                         .combinedClickable(onClick = { aoTocar(p.ponta) }, onLongClick = { aoSegurar(p.ponta) })
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -755,7 +757,7 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
                                  maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (f.rotulo.isNotEmpty())
-                                Text(f.rotulo, fontSize = 12.sp, color = Color(0xFFF2B84B))
+                                Text(f.rotulo, fontSize = 12.sp, color = AMBAR)
                         }
                         if (limite > 1 && minhas.size < limite && minhas.isNotEmpty())
                             Text("duplex: cabe mais ${limite - minhas.size}", fontSize = 11.sp, color = VERDE)
@@ -771,7 +773,7 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                         if (fonte != null) Text("saída", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline, thickness = 0.5.dp)
+                HorizontalDivider(Modifier.padding(start = 42.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }

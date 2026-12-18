@@ -1,10 +1,9 @@
 package com.waspfiber.app
 
 import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +21,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,32 +30,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.MapEventsOverlay
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
 
 val COR_CABO = 0xFF4DD0E1.toInt()
 
 /** M0.39: ponto do trecho mais perto do toque, em pixels: indice i do trecho
  *  pontos[i]-pontos[i+1], ou -1 se nenhum estiver a menos de `raio` pixels. */
-fun trechoPerto(mapa: MapView, pontos: List<Pair<Double, Double>>, toque: GeoPoint, raio: Float): Int {
-    val proj = mapa.projection
-    val t = proj.toPixels(toque, null)
+internal fun trechoPerto(mapa: MapaCampo, pontos: List<Pair<Double, Double>>, toque: GeoPoint, raio: Float): Int {
+    val proj = mapa.projecao()
+    val t = proj(toque)
     var melhor = -1
     var dist: Double = (raio * raio).toDouble()
     for (i in 0 until pontos.size - 1) {
-        val a = proj.toPixels(GeoPoint(pontos[i].first, pontos[i].second), null)
-        val b = proj.toPixels(GeoPoint(pontos[i + 1].first, pontos[i + 1].second), null)
+        val a = proj(GeoPoint(pontos[i].first, pontos[i].second))
+        val b = proj(GeoPoint(pontos[i + 1].first, pontos[i + 1].second))
         val dx: Double = (b.x - a.x).toDouble()
         val dy: Double = (b.y - a.y).toDouble()
         val comp: Double = dx * dx + dy * dy
@@ -114,9 +103,10 @@ fun TelaRota(origem: Pair<Double, Double>?, tipoOrigem: String, nomeOrigem: Stri
         escolhido = -1; rev++
     }
     /** toque no mapa: perto da linha poe um ponto no meio; longe, continua a linha */
-    fun tocar(p: GeoPoint, mv: MapView) {
+    val mapa = remember { MapaCampo() }
+    fun tocar(p: GeoPoint) {
         val pts = todos()
-        val i: Int = trechoPerto(mv, pts, p, 22f * densidade)
+        val i: Int = trechoPerto(mapa, pts, p, 22f * densidade)
         guardar()
         val novo: Pair<Double, Double> = p.latitude to p.longitude
         if (i >= 0) {
@@ -127,24 +117,6 @@ fun TelaRota(origem: Pair<Double, Double>?, tipoOrigem: String, nomeOrigem: Stri
     }
 
     val fonte = remember { Preferencias.fonteMapa(ctx) }
-    val mapa = remember {
-        MapView(ctx).apply {
-            setMultiTouchControls(true)
-            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            MapaOffline.aplicar(this, ctx, fonte)
-            val mv: MapView = this
-            overlays.add(MapEventsOverlay(object : MapEventsReceiver {
-                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
-                    if (p == null) return true
-                    if (escolhido >= 0) { escolhido = -1; return true }
-                    tocar(p, mv); return true
-                }
-                override fun longPressHelper(p: GeoPoint?): Boolean = false
-            }))
-        }
-    }
-    DisposableEffect(Unit) { mapa.onResume(); onDispose { mapa.onPause(); mapa.onDetach() } }
-    LaunchedEffect(MapaOffline.comRede, Tema.sol) { MapaOffline.aplicar(mapa, ctx, fonte) }
     BackHandler {
         when {
             escolhido >= 0 -> escolhido = -1
@@ -157,80 +129,52 @@ fun TelaRota(origem: Pair<Double, Double>?, tipoOrigem: String, nomeOrigem: Stri
     val agora = todos()
     val metros: Double = if (agora.size >= 2) Enlaces.distancia(agora) else 0.0
 
-    LaunchedEffect(rev, escolhido, outros) {
-        mapa.overlays.removeAll { it is Marker || it is Polyline }
-        // os outros locais da cidade, de referencia (tocar num poe o ponto ali)
-        for (it0 in outros) {
-            val la = it0.lat ?: continue
-            val lo = it0.lon ?: continue
-            mapa.overlays.add(Marker(mapa).apply {
-                position = GeoPoint(la, lo)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, it0.tipo, false))
-                setOnMarkerClickListener { m, mv -> tocar(m.position, mv); true }
-            })
-        }
-        val pts = todos()
-        val linha = Polyline(mapa)
-        linha.setPoints(pts.map { GeoPoint(it.first, it.second) })
-        linha.outlinePaint.color = cor
-        linha.outlinePaint.strokeWidth = 9f
-        linha.setOnClickListener { _, mv, pos -> if (escolhido >= 0) escolhido = -1 else tocar(pos, mv); true }
-        mapa.overlays.add(linha)
-        if (origem != null && destino != null) {
-            for ((p, t) in listOf(origem to tipoOrigem, destino to tipoDestino)) {
-                mapa.overlays.add(Marker(mapa).apply {
-                    position = GeoPoint(p.first, p.second)
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                    icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, t, false))
-                    setOnMarkerClickListener { _, _ -> true }
-                })
+    val normal = remember { Tipos.ponto(ctx) }
+    val grande = remember { Bitmap.createScaledBitmap(normal, normal.width * 2, normal.height * 2, true) }
+    LaunchedEffect(rev, escolhido, outros, Tema.sol) {
+        val pinos = mutableListOf<PinoMapa>()
+        for (item in outros) {
+            val p = GeoPoint(item.lat ?: continue, item.lon ?: continue)
+            pinos += PinoMapa("local:" + item.id, p, Tipos.marcador(ctx, item.tipo, false), item.titulo) {
+                tocar(p)
             }
         }
-        val normal: Bitmap = Tipos.ponto(ctx)
-        val grande: Bitmap = Bitmap.createScaledBitmap(normal, normal.width * 2, normal.height * 2, true)
-        for (i in 0 until meio.size) {
-            val idx = i
-            mapa.overlays.add(Marker(mapa).apply {
-                position = GeoPoint(meio[idx].first, meio[idx].second)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = BitmapDrawable(ctx.resources, if (idx == escolhido) grande else normal)
-                title = "Ponto ${idx + 1}"
-                isDraggable = true
-                setOnMarkerClickListener { _, _ -> escolhido = if (escolhido == idx) -1 else idx; true }
-                setOnMarkerDragListener(object : Marker.OnMarkerDragListener {
-                    override fun onMarkerDragStart(m: Marker) { guardar() }
-                    override fun onMarkerDrag(m: Marker) {
-                        val novos = ArrayList<GeoPoint>()
-                        val base = todos()
-                        val k: Int = if (fixo) idx + 1 else idx
-                        for (j in base.indices) novos.add(if (j == k) m.position else GeoPoint(base[j].first, base[j].second))
-                        linha.setPoints(novos)
-                        mapa.invalidate()
-                    }
-                    override fun onMarkerDragEnd(m: Marker) {
-                        meio[idx] = m.position.latitude to m.position.longitude
-                        escolhido = -1; rev++
-                    }
-                })
-            })
+        // O toque na linha passa pelo mapa para sabermos a coordenada exata da inserção.
+        mapa.linhas = listOf(LinhaMapa(todos().map { GeoPoint(it.first, it.second) }, cor, 9f))
+        if (origem != null && destino != null) {
+            pinos += PinoMapa("origem", GeoPoint(origem.first, origem.second),
+                Tipos.marcador(ctx, tipoOrigem, false), nomeOrigem, 2)
+            pinos += PinoMapa("destino", GeoPoint(destino.first, destino.second),
+                Tipos.marcador(ctx, tipoDestino, false), nomeDestino, 2)
         }
-        mapa.invalidate()
+        for (idx in meio.indices) {
+            val arraste = ArrasteMapa(
+                iniciar = { guardar() },
+                mover = { p ->
+                    val k = if (fixo) idx + 1 else idx
+                    mapa.moverLinha(todos().mapIndexed { j, ponto ->
+                        if (j == k) p else GeoPoint(ponto.first, ponto.second)
+                    })
+                },
+                terminar = { p ->
+                    meio[idx] = p.latitude to p.longitude
+                    escolhido = -1; rev++
+                }
+            )
+            pinos += PinoMapa("ponto:" + idx, GeoPoint(meio[idx].first, meio[idx].second),
+                if (idx == escolhido) grande else normal, "Ponto ${idx + 1}", 3, aoArrastar = arraste) {
+                escolhido = if (escolhido == idx) -1 else idx
+            }
+        }
+        mapa.pinos = pinos
     }
     LaunchedEffect(Unit) {
-        mapa.post {
-            val pts = todos()
-            if (pts.isEmpty()) return@post
-            val caixa = BoundingBox.fromGeoPoints(pts.map { GeoPoint(it.first, it.second) })
-            if (pts.size < 2 || (caixa.latitudeSpan < 1e-5 && caixa.longitudeSpanWithDateLine < 1e-5)) {
-                mapa.controller.setZoom(18.0); mapa.controller.setCenter(GeoPoint(pts[0].first, pts[0].second))
-            } else mapa.zoomToBoundingBox(caixa.increaseByScale(1.5f), false, 80)
-        }
+        mapa.enquadrar(todos().map { GeoPoint(it.first, it.second) }, zoom = 18.0, margem = 0.17f)
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { mapa }, modifier = Modifier.fillMaxSize())
-        Card(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(10.dp).fillMaxWidth(),
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .statusBarsPadding().navigationBarsPadding()) {
+        Card(Modifier.padding(10.dp).fillMaxWidth(),
              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(12.dp)) {
                 Text(titulo.ifEmpty { "$nomeOrigem  →  $nomeDestino" }, fontSize = 15.sp)
@@ -241,13 +185,16 @@ fun TelaRota(origem: Pair<Double, Double>?, tipoOrigem: String, nomeOrigem: Stri
                 Text(dica, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Card(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp).fillMaxWidth(),
+        MostrarMapa(mapa, fonte, Modifier.fillMaxWidth().weight(1f)) { p ->
+            if (escolhido >= 0) escolhido = -1 else tocar(p)
+        }
+        Card(Modifier.padding(10.dp).fillMaxWidth(),
              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp)) {
                 val qtd: Int = if (fixo) meio.size else agora.size
-                Text(formatarMetros(metros) + "  •  ${quantos(qtd, "ponto")}", fontSize = 18.sp)
+                Text(formatarMetros(metros) + "  ·  ${quantos(qtd, "ponto")}", style = MaterialTheme.typography.titleLarge)
                 if (fixo) Text("Perda do cabo: %.2f dB".format(java.util.Locale.US, Enlaces.perda(metros)).replace(".", ","),
-                               fontSize = 12.sp, color = Color(0xFF8B98A4))
+                               fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (escolhido in meio.indices) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Ponto ${escolhido + 1}", fontSize = 14.sp, modifier = Modifier.weight(1f))

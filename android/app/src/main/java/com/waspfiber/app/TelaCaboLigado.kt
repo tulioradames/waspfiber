@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
@@ -46,7 +45,7 @@ fun itemMinimo(did: String, titulo: String) =
 fun CartaoEnlace(enlace: JSONObject?, aoLigar: () -> Unit, aoAbrir: () -> Unit,
                  aoRota: () -> Unit, aoDesligar: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(12.dp),
-         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
+         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
                                           contentColor = MaterialTheme.colorScheme.onSurface)) {
         Column(Modifier.padding(14.dp)) {
             if (enlace == null) {
@@ -60,7 +59,7 @@ fun CartaoEnlace(enlace: JSONObject?, aoLigar: () -> Unit, aoAbrir: () -> Unit,
                 Text("Continua em ${enlace.optString("titulo").ifEmpty { enlace.optString("diagrama") }}", fontSize = 15.sp)
                 Text("${formatarMetros(metros)}  •  sai pela ponta ${enlace.optString("saida", "B")}  •  " +
                      "perda %.2f dB".format(java.util.Locale.US, Enlaces.perda(metros)).replace(".", ","),
-                     fontSize = 12.sp, color = Color(0xFF8B98A4))
+                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.padding(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = aoAbrir, modifier = Modifier.weight(1f)) { Text("Abrir lá") }
@@ -89,7 +88,7 @@ fun DialogoEscolherLocal(locais: List<ItemDiagrama>?, atual: String, aoEscolher:
                             IconeTipo(it2.tipo)
                             Spacer(Modifier.width(10.dp))
                             Text(it2.titulo, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                            if (it2.lat == null) Text("sem local", fontSize = 11.sp, color = Color(0xFFF2B84B))
+                            if (it2.lat == null) Text("sem local", fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                 }

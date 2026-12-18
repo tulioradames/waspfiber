@@ -50,7 +50,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -218,7 +217,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
         topBar = { Column {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
-                title = { Text(if (item == null) "Novo local" else item.titulo, fontSize = 19.sp) },
+                title = { Text(if (item == null) "Novo local" else item.titulo, style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     if (item != null) {
                         if (excluindo) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -239,7 +238,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Tipo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text("Tipo de local", style = MaterialTheme.typography.titleMedium)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (t in Tipos.todos) {
                     // com poste escolhido (veio do poste), so os tipos que vao em poste
@@ -256,7 +255,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                 Text("Sem diagrama de fusão: só a observação e as fotos.",
                      color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             if (tipo in Tipos.noPoste && postes.isNotEmpty()) {
-                Text("No poste", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text("No poste", style = MaterialTheme.typography.titleMedium)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = posteEscolhido == null, onClick = { poste = "" },
                                label = { Text("Nenhum") })
@@ -275,10 +274,10 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                                   minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
 
             posteEscolhido?.let { p ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
                                                       contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Localização", fontSize = 15.sp)
+                        Text("Localização", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         Text(if (p.lat != null && p.lon != null) "%.6f, %.6f".format(p.lat, p.lon) else "Poste sem localização",
                              fontSize = 18.sp)
@@ -287,10 +286,10 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                     }
                 }
             }
-            if (posteEscolhido == null) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            if (posteEscolhido == null) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
                                                   contentColor = MaterialTheme.colorScheme.onSurface)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Localização", fontSize = 15.sp)
+                    Text("Localização", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text(if (lat != null && lon != null) "%.6f, %.6f".format(lat, lon) else "Sem localização",
                          fontSize = 18.sp)
@@ -309,7 +308,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                             Text(if (l == null) "Procurando o GPS..."
                                  else "Precisao: ±%.0f m%s".format(l.accuracy,
                                      if (l.accuracy <= 10) " (boa)" else " (espere melhorar)"),
-                                 color = if (l != null && l.accuracy <= 10) Color(0xFF5AD18A)
+                                 color = if (l != null && l.accuracy <= 10) MaterialTheme.colorScheme.secondary
                                          else MaterialTheme.colorScheme.onSurface)
                         }
                         Spacer(Modifier.height(10.dp))

@@ -1,6 +1,7 @@
 package com.waspfiber.app
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,8 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -124,27 +123,20 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
         }
     }
 
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxSize().systemBarsPadding().imePadding()
-                .verticalScroll(rememberScrollState()).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.fillMaxSize().systemBarsPadding().imePadding().wrapContentWidth()
+                .widthIn(max = 468.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.Start,
         ) {
+            Spacer(Modifier.height(if (criar) 8.dp else 30.dp))
+            MarcaWaspFiber(grande = true)
+            Spacer(Modifier.height(if (criar) 24.dp else 42.dp))
+            Text(if (criar) "Criar conta" else "Entrar no WaspFiber", style = MaterialTheme.typography.headlineMedium)
+            Text(if (criar) "Cadastre seu e-mail corporativo." else "Use seu e-mail corporativo para acessar a rede.",
+                 modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))
-            Image(painterResource(R.mipmap.ic_launcher), contentDescription = null,
-                  modifier = Modifier.size(84.dp))
-            Spacer(Modifier.height(10.dp))
-            Row {
-                Text("Wasp", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                Text("Fiber", fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-                     color = MaterialTheme.colorScheme.primary)
-            }
-            Text(if (criar) "Criar conta" else "Entrar no WaspFiber",
-                 style = MaterialTheme.typography.titleMedium,
-                 modifier = Modifier.padding(top = 18.dp))
-            Text(if (criar) "Com o e-mail da sua empresa." else "Escolha a sua empresa e entre com o seu e-mail.",
-                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            Spacer(Modifier.height(18.dp))
 
             ExposedDropdownMenuBox(expanded = abertoEmpresa,
                                    onExpandedChange = { abertoEmpresa = it && empresas != null }) {
@@ -167,7 +159,7 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
             if (criar) {
                 OutlinedTextField(value = nome, onValueChange = { nome = it }, singleLine = true,
                                   label = { Text("Seu nome") },
-                                  modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                                  modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
             }
             OutlinedTextField(
                 value = local, onValueChange = { novo ->
@@ -188,7 +180,7 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                          modifier = Modifier.padding(start = 2.dp))
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
             if ((empresa?.dominios?.size ?: 0) > 1) {
                 // mais de um dominio: troca tocando
@@ -206,7 +198,7 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                                               else androidx.compose.ui.text.input.ImeAction.Go),
                               keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                                   onGo = { if (!ocupado) enviar() }),
-                              modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                              modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
             if (criar) {
                 OutlinedTextField(value = senha2, onValueChange = { senha2 = it; if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = "" }, singleLine = true,
                                   label = { Text("Repita a senha") },
@@ -215,7 +207,7 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                                       imeAction = androidx.compose.ui.text.input.ImeAction.Go),
                                   keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                                       onGo = { if (!ocupado) enviar() }),
-                                  modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                                  modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
             }
             if (mensagem.isNotEmpty()) {
                 Text(mensagem, fontSize = 13.sp,
@@ -224,7 +216,7 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Button(onClick = { enviar() }, enabled = !ocupado,
-                   modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                   shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 if (ocupado) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp,
                                                        color = MaterialTheme.colorScheme.onPrimary)
                 else Text(if (criar) "Criar conta" else "Entrar", fontSize = 16.sp)
@@ -233,7 +225,7 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                 TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
             }
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center, modifier = Modifier.padding(top = 8.dp)) {
+                horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Text(if (criar) "Já tem conta?" else "Ainda não tem conta?",
                      color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 TextButton(onClick = { criar = !criar; mensagem = ""; mensagemOk = false }) {

@@ -41,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +69,7 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
-                title = { Text("Mapa sem internet", fontSize = 19.sp) },
+                title = { Text("Mapa sem internet", style = MaterialTheme.typography.titleLarge) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
@@ -80,7 +79,7 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
             Text("O mapa de ruas fica guardado no celular e funciona em qualquer lugar, sem sinal. " +
                  "Baixe uma vez (de preferência no Wi-Fi). O satélite continua precisando de internet.",
                  fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (aviso.isNotEmpty()) Text(aviso, color = Color(0xFFF2B84B), fontSize = 13.sp)
+            if (aviso.isNotEmpty()) Text(aviso, color = MaterialTheme.colorScheme.tertiary, fontSize = 13.sp)
             val lista = mapas
             // os que estao no celular mesmo sem a lista do servidor (sem internet)
             val todos = (lista.orEmpty().map { it.id } + MapaOffline.instalados.keys).distinct()
@@ -90,7 +89,7 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
                 val remoto = lista?.firstOrNull { it.id == id }
                 val local = MapaOffline.instalados[id]
                 val baixandoEste = MapaOffline.baixando == id
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
                                                       contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(remoto?.titulo ?: id.replaceFirstChar { it.uppercase() }, fontSize = 18.sp)
@@ -103,13 +102,13 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
                             else -> "Baixado - funciona sem internet  •  versão $local"
                         }
                         Text(estado, fontSize = 13.sp, color = when {
-                            local != null && (remoto == null || remoto.versao == local) -> Color(0xFF5AD18A)
+                            local != null && (remoto == null || remoto.versao == local) -> MaterialTheme.colorScheme.secondary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant })
                         if (baixandoEste) {
                             LinearProgressIndicator(progress = { MapaOffline.progresso }, modifier = Modifier.fillMaxWidth())
                             TextButton(onClick = { MapaOffline.cancelar() }) { Text("Pausar") }
                         } else if (MapaOffline.erro.isNotEmpty() && MapaOffline.erroId == id) {
-                            Text(MapaOffline.erro, fontSize = 12.sp, color = Color(0xFFE5736A))
+                            Text(MapaOffline.erro, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -187,7 +186,7 @@ fun TelaBaixarMapa(m: MapaRemoto) {
             Spacer(Modifier.height(16.dp))
         }
         if (!baixando && MapaOffline.erro.isNotEmpty()) {
-            Text(MapaOffline.erro, fontSize = 13.sp, color = Color(0xFFE5736A),
+            Text(MapaOffline.erro, fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
                  textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.height(12.dp))
         }
@@ -197,7 +196,7 @@ fun TelaBaixarMapa(m: MapaRemoto) {
         } else {
             if (!MapaOffline.noWifi(ctx)) {
                 Text("Você está nos dados móveis: de preferência, conecte no Wi-Fi.", fontSize = 13.sp,
-                     color = Color(0xFFF2B84B), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                     color = MaterialTheme.colorScheme.tertiary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
             }
             Button(onClick = { MapaOffline.baixar(ctx, m) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {

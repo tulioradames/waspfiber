@@ -3,7 +3,6 @@ package com.waspfiber.app
 import android.location.Location
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.drawable.BitmapDrawable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -17,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Satellite
@@ -74,26 +76,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.CustomZoomButtonsController
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.MapEventsOverlay
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
-import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 
 /** Mapa da cidade: os POPs, CEOs e CTOs nos pinos, a posicao do tecnico
  *  (GPS) e o "Equipamento aqui". */
@@ -117,6 +109,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var tracados by remember { mutableStateOf<List<Tracado>>(emptyList()) }
     var tracadoEscolhido by remember { mutableStateOf<Tracado?>(null) }     // M0.39
     var menuAberto by remember { mutableStateOf(false) }
+    var sobreMapa by remember { mutableStateOf(false) }
     var kmlLido by remember { mutableStateOf<Pair<String, Kml.Lido>?>(null) }
     var importando by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
     var cancelarImport by remember { mutableStateOf(false) }
@@ -130,10 +123,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var aviso by remember { mutableStateOf("") }
     var buscando by remember { mutableStateOf(false) }       // M0.18: busca por nome
     var termo by remember { mutableStateOf("") }
-    var permitido by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
-                       == PackageManager.PERMISSION_GRANTED)
-    }
+    fun temPermissao() = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        .any { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+    var permitido by remember { mutableStateOf(temPermissao()) }
     val pedirPermissao = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()) { r ->
         permitido = r.values.any { it }
@@ -170,52 +162,45 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     // M0.17: explica antes de pedir o GPS (uma vez por abertura do app)
     var explicarGps by remember { mutableStateOf(!permitido && !PerguntaGps.feita) }
 
-    // ---------------- mapa (osmdroid) ----------------
-    val mapa = remember {
-        MapView(ctx).apply {
-            setMultiTouchControls(true)
-            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            minZoomLevel = 3.0
-            MapaOffline.aplicar(this, ctx, fonte)
-            controller.setZoom(5.0)
-            controller.setCenter(GeoPoint(-7.2, -36.5))
-            // M0.11: ja abre na cidade (lista de municipios); os equipamentos ajustam depois
-            Municipios.achar(ctx, cidade.nome, cidade.uf)?.let { irParaArea(this, it.area) }
-            overlays.add(MapEventsOverlay(object : MapEventsReceiver {
-                override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
-                    // 1o toque fecha o que estiver aberto; num mapa "limpo", marca o ponto
-                    // pra cadastrar um equipamento ali
-                    if (escolhido != null || grupo.isNotEmpty() || pontoNovo != null || caboEscolhido != null ||
-                        tracadoEscolhido != null) {
-                        escolhido = null; grupo = emptyList(); pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
-                    } else pontoNovo = p
-                    return true
-                }
-                override fun longPressHelper(p: GeoPoint?): Boolean = false
-            }))
-        }
-    }
-    val eu = remember {
-        MyLocationNewOverlay(GpsMyLocationProvider(ctx), mapa).apply {
-            setPersonIcon(Tipos.posicao(ctx, comRumo = false))
-            setDirectionIcon(Tipos.posicao(ctx, comRumo = true))
-            setPersonAnchor(0.5f, 0.5f)
-            setDirectionAnchor(0.5f, 0.5f)
-        }
+    val mapa = remember { MapaCampo() }
+    val area = remember(cidade) { Municipios.achar(ctx, cidade.nome, cidade.uf)?.area }
+    fun mostrarCidade() {
+        if (area != null) mapa.enquadrar(listOf(GeoPoint(area[0], area[1]), GeoPoint(area[2], area[3])), margem = 0.08f)
     }
     var enquadrado by remember { mutableStateOf(false) }
+    var carregouRede by remember { mutableStateOf(false) }
+    var ultimaLeitura by remember { mutableStateOf<Location?>(null) }
+    var primeiroGps by remember { mutableStateOf(true) }
     val ciclo = LocalLifecycleOwner.current
-    DisposableEffect(ciclo) {
+    DisposableEffect(ciclo, permitido) {
+        val parado = Tipos.posicao(ctx, comRumo = false)
+        val rumo = Tipos.posicao(ctx, comRumo = true)
+        val gps = Gps(ctx) { l ->
+            if (l.idadeMs() <= GPS_VALIDO_MS) {
+                ultimaLeitura = l
+                val p = GeoPoint(l.latitude, l.longitude)
+                mapa.posicao = PinoMapa("gps", p, if (l.hasBearing()) rumo else parado, nivel = 0,
+                    angulo = if (l.hasBearing()) l.bearing else 0f)
+            }
+        }
         val obs = LifecycleEventObserver { _, ev ->
             when (ev) {
-                Lifecycle.Event.ON_RESUME -> { mapa.onResume(); if (permitido) eu.enableMyLocation() }
-                Lifecycle.Event.ON_PAUSE -> { mapa.onPause(); eu.disableMyLocation() }
-                else -> {}
+                Lifecycle.Event.ON_RESUME -> {
+                    val liberado = temPermissao()
+                    if (liberado && permitido) gps.comecar()
+                    permitido = liberado
+                }
+                Lifecycle.Event.ON_PAUSE -> gps.parar()
+                else -> Unit
             }
         }
         ciclo.lifecycle.addObserver(obs)
-        mapa.onResume()
-        onDispose { ciclo.lifecycle.removeObserver(obs); eu.disableMyLocation(); mapa.onDetach() }
+        onDispose {
+            ciclo.lifecycle.removeObserver(obs)
+            gps.parar()
+            mapa.posicao = null
+            ultimaLeitura = null
+        }
     }
     if (explicarGps) {
         AlertDialog(
@@ -233,73 +218,42 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 Text("Agora não") } },
         )
     }
-    LaunchedEffect(permitido) {
-        if (permitido) {
-            eu.enableMyLocation()
-            if (!mapa.overlays.contains(eu)) mapa.overlays.add(eu)
-            eu.runOnFirstFix {
-                // cidade sem nenhum ponto: vai pro tecnico SO se ele estiver dentro da
-                // cidade aberta (M0.12: antes ia pro GPS e saia da cidade)
-                val area = Municipios.achar(ctx, cidade.nome, cidade.uf)?.area
-                if (itens.orEmpty().none { it.lat != null }) mapa.post {
-                    eu.myLocation?.let { p ->
-                        if (area == null || dentroDaArea(area, p.latitude, p.longitude))
-                            mapa.controller.animateTo(p, 17.0, 800L)
-                    }
-                }
-            }
-        }
-    }
+    LaunchedEffect(Unit) { mostrarCidade() }
     LaunchedEffect(recarregar, EstadoOffline.rodada, EstadoOffline.pendentes.size) {
         erro = ""
-        // M1.5: o que esta preso num poste fica na coordenada dele
+        carregouRede = false
         try { itens = Postes.resolver(Repo.diagramas(cidade.id)) } catch (e: ErroServidor) { erro = tratar(e) }
         tracados = try { Repo.tracados(cidade.id) } catch (e: ErroServidor) { emptyList() }
+        carregouRede = true
     }
 
-    // pinos: refaz quando muda a lista ou o escolhido
+    // O poste representa também os equipamentos presos a ele.
+    val visiveis = remember(itens) { itens.orEmpty().filter {
+        it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty()
+    } }
     /** Os ícones que ficam perto do marcador tocado na tela. */
     fun vizinhos(item: ItemDiagrama): List<ItemDiagrama> {
-        val proj = mapa.projection
+        val proj = mapa.projecao()
         val raio = 42 * ctx.resources.displayMetrics.density
-        val a = proj.toPixels(GeoPoint(item.lat!!, item.lon!!), null)
-        return itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty() }.filter {
-            val b = proj.toPixels(GeoPoint(it.lat!!, it.lon!!), null)
+        val a = proj(GeoPoint(item.lat!!, item.lon!!))
+        return visiveis.filter {
+            val b = proj(GeoPoint(it.lat!!, it.lon!!))
             val dx = (a.x - b.x).toFloat(); val dy = (a.y - b.y).toFloat()
             dx * dx + dy * dy <= raio * raio
         }.sortedWith(compareBy({ it.id != item.id }, { it.tipo }, { it.titulo }))
     }
 
-    // M1.6: as camadas do mapa sao reaproveitadas: as linhas so se refazem quando mudam
-    // tracados/cabos, e os pinos sao atualizados um a um (so o que mudou ganha icone novo;
-    // o bitmap vem do cache de Tipos.marcador) - antes tudo era recriado a cada toque
-    val linhas = remember { mutableListOf<Polyline>() }
-    val pinos = remember { HashMap<String, Pair<Marker, String>>() }    // id -> pino, chave do icone
-    val ordemPinos = remember { mutableListOf<Marker>() }
-    val pinoNovo = remember { arrayOfNulls<Marker>(1) }
-    fun montarCamadas() {
-        mapa.overlays.removeAll { it is Marker || it is Polyline }
-        mapa.overlays.addAll(linhas)                   // por baixo dos pinos
-        mapa.overlays.addAll(ordemPinos)
-        pinoNovo[0]?.let { mapa.overlays.add(it) }
-        mapa.invalidate()
-    }
-
     LaunchedEffect(itens, caboEscolhido, tracados, tracadoEscolhido) {
-        linhas.clear()
-        // M0.38: tracados do KML por baixo de tudo
-        for (tr in tracados) linhas.add(Polyline(mapa).apply {
-            setPoints(tr.pontos.map { GeoPoint(it.first, it.second) })
-            outlinePaint.color = try { android.graphics.Color.parseColor(tr.cor.ifEmpty { Kml.COR_TRACADO }) }
-                                 catch (e: IllegalArgumentException) { 0xFFE2702A.toInt() }
-            outlinePaint.strokeWidth = if (tracadoEscolhido?.id == tr.id) 12f else 6f
-            setOnClickListener { _, _, _ ->
-                // M0.39: tocar no tracado abre o cartao (com "Alterar traçado")
+        val linhas = mutableListOf<LinhaMapa>()
+        for (tr in tracados) {
+            val cor = try { android.graphics.Color.parseColor(tr.cor.ifEmpty { Kml.COR_TRACADO }) }
+                      catch (_: IllegalArgumentException) { 0xFFE2702A.toInt() }
+            linhas += LinhaMapa(tr.pontos.map { GeoPoint(it.first, it.second) }, cor,
+                if (tracadoEscolhido?.id == tr.id) 12f else 6f) {
                 escolhido = null; grupo = emptyList(); pontoNovo = null; caboEscolhido = null
                 tracadoEscolhido = tr
-                true
             }
-        })
+        }
         // cabos entre locais: uma linha por cabo (os dois lados guardam a rota)
         val feitos = HashSet<String>()
         for (it0 in itens.orEmpty()) for (cabo in it0.cabos) {
@@ -308,72 +262,47 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             val pts = Enlaces.rota(cabo.enlace)
             if (pts.size < 2) continue
             val escolhidoAgora = caboEscolhido?.let { (o, c) -> o.id == it0.id && c.id == cabo.id } == true
-            linhas.add(Polyline(mapa).apply {
-                setPoints(pts.map { GeoPoint(it.first, it.second) })
-                outlinePaint.color = if (escolhidoAgora) 0xFFF2B84B.toInt() else COR_CABO
-                outlinePaint.strokeWidth = if (escolhidoAgora) 12f else 8f
-                setOnClickListener { _, _, _ ->
-                    escolhido = null; grupo = emptyList(); pontoNovo = null
-                    caboEscolhido = it0 to cabo
-                    true
-                }
-            })
+            linhas += LinhaMapa(pts.map { GeoPoint(it.first, it.second) },
+                if (escolhidoAgora) 0xFFF2B84B.toInt() else COR_CABO,
+                if (escolhidoAgora) 12f else 8f) {
+                escolhido = null; grupo = emptyList(); pontoNovo = null; tracadoEscolhido = null
+                caboEscolhido = it0 to cabo
+            }
         }
-        montarCamadas()
+        mapa.linhas = linhas
     }
 
-    LaunchedEffect(itens, escolhido, pontoNovo, Tema.sol) {
-        val pontos = mutableListOf<GeoPoint>()
-        tracados.forEach { tr -> tr.pontos.forEach { pontos += GeoPoint(it.first, it.second) } }
-        val vistos = HashSet<String>()
-        ordemPinos.clear()
-        // M1.5: o que esta preso num poste nao ganha pino - o do poste mostra quantos tem
-        itens.orEmpty().filter { it.lat != null && it.lon != null && it.poste.isEmpty() && it.juntoDe.isEmpty() }
-            .sortedBy { it.id == escolhido?.id || it.noLugar.contains(escolhido?.id) }
-            .forEach { item ->
-                val lat = item.lat!!; val lon = item.lon!!
-                pontos += GeoPoint(lat, lon)
-                vistos += item.id
-                val marcado = item.id == escolhido?.id || escolhido?.poste == item.id || escolhido?.juntoDe == item.id
-                val chaveIcone = "${item.tipo}|$marcado|${item.noLugar.size}|${Tema.sol}"
-                val antes = pinos[item.id]
-                val m = antes?.first ?: Marker(mapa).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER) }
-                if (antes == null || m.position.latitude != lat || m.position.longitude != lon) m.position = GeoPoint(lat, lon)
-                if (antes?.second != chaveIcone)
-                    m.icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, item.tipo, marcado, item.noLugar.size))
-                m.title = item.titulo
-                m.setOnMarkerClickListener { _, _ ->
-                    pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
-                    val perto = vizinhos(item)
-                    // M1.5: poste com equipamentos abre direto o cartao dele (com a lista)
-                    if (item.tipo == "POSTE" && item.noLugar.isNotEmpty()) { grupo = emptyList(); escolhido = item }
-                    else if (perto.size > 1) { grupo = perto; escolhido = null }
-                    else { grupo = emptyList(); escolhido = item }
-                    true
-                }
-                pinos[item.id] = m to chaveIcone
-                ordemPinos += m
-            }
-        pinos.keys.retainAll(vistos)
-        pinoNovo[0] = pontoNovo?.let { p ->
-            Marker(mapa).apply {
-                position = p
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = BitmapDrawable(ctx.resources, Tipos.marcador(ctx, "", true))
-                setOnMarkerClickListener { _, _ -> true }
+    LaunchedEffect(visiveis, escolhido, pontoNovo, Tema.sol) {
+        val pinos = ArrayList<PinoMapa>()
+        for (item in visiveis) {
+            val marcado = item.id == escolhido?.id || escolhido?.poste == item.id || escolhido?.juntoDe == item.id
+            pinos += PinoMapa("local:" + item.id, GeoPoint(item.lat!!, item.lon!!),
+                Tipos.marcador(ctx, item.tipo, marcado, item.noLugar.size), item.titulo, if (marcado) 2 else 1) {
+                pontoNovo = null; caboEscolhido = null; tracadoEscolhido = null
+                val perto = vizinhos(item)
+                if (item.tipo == "POSTE" && item.noLugar.isNotEmpty()) { grupo = emptyList(); escolhido = item }
+                else if (perto.size > 1) { grupo = perto; escolhido = null }
+                else { grupo = emptyList(); escolhido = item }
             }
         }
-        montarCamadas()
-        if (!enquadrado && itens != null) {
+        pontoNovo?.let { p -> pinos += PinoMapa("novo", p, Tipos.marcador(ctx, "", true), nivel = 3) }
+        mapa.pinos = pinos
+    }
+
+    LaunchedEffect(carregouRede, ultimaLeitura) {
+        if (!carregouRede || itens == null) return@LaunchedEffect
+        if (!enquadrado) {
             enquadrado = true
-            mapa.post {
-                when {
-                    pontos.size > 1 -> mapa.zoomToBoundingBox(
-                        BoundingBox.fromGeoPoints(pontos).increaseByScale(1.4f), false, 60)
-                    pontos.size == 1 -> { mapa.controller.setZoom(17.0); mapa.controller.setCenter(pontos[0]) }
-                    else -> Municipios.achar(ctx, cidade.nome, cidade.uf)?.let { irParaArea(mapa, it.area) }
-                }
-            }
+            val pontos = visiveis.map { GeoPoint(it.lat!!, it.lon!!) }.toMutableList()
+            tracados.forEach { tr -> tr.pontos.forEach { pontos += GeoPoint(it.first, it.second) } }
+            if (pontos.isEmpty()) mostrarCidade() else mapa.enquadrar(pontos)
+        }
+        val l = ultimaLeitura
+        if (primeiroGps && l != null && l.idadeMs() <= GPS_VALIDO_MS) {
+            primeiroGps = false
+            if (visiveis.isEmpty() && tracados.isEmpty() &&
+                (area == null || dentroDaArea(area, l.latitude, l.longitude)))
+                mapa.localizar(GeoPoint(l.latitude, l.longitude))
         }
     }
 
@@ -387,12 +316,9 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
         escolhido = novo
         if (novo.lat != null && novo.lon != null) {
             enquadrado = true
-            mapa.post { mapa.controller.animateTo(GeoPoint(novo.lat, novo.lon), maxOf(mapa.zoomLevelDouble, 17.0), 600L) }
+            mapa.localizar(GeoPoint(novo.lat, novo.lon))
         }
     }
-
-    // M0.13: caiu ou voltou a rede -> troca entre o mapa online e o baixado
-    LaunchedEffect(MapaOffline.comRede, Tema.sol) { MapaOffline.aplicar(mapa, ctx, fonte) }
 
     /** M1.5: prende no poste um item que ja estava no mesmo lugar dele */
     fun prender(item: ItemDiagrama) {
@@ -412,11 +338,10 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     fun trocarFonte() {
         fonte = if (fonte == "mapa") "satelite" else "mapa"
         Preferencias.guardarFonteMapa(ctx, fonte)
-        MapaOffline.aplicar(mapa, ctx, fonte)
     }
 
     /** M1.5: so a leitura de agora (ate 5 s). Sem leitura recente: null, nunca uma posicao velha. */
-    fun leituraAgora(): Location? = if (permitido) eu.lastFix?.takeIf { it.idadeMs() <= GPS_VALIDO_MS } else null
+    fun leituraAgora(): Location? = if (permitido) ultimaLeitura?.takeIf { it.idadeMs() <= GPS_VALIDO_MS } else null
     fun minhaPosicao(): GeoPoint? = leituraAgora()?.let { GeoPoint(it.latitude, it.longitude) }
 
     val escolherKml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -429,6 +354,32 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
 
     val semLocal = itens.orEmpty().filter { it.lat == null }
 
+    if (sobreMapa) {
+        val abrir = androidx.compose.ui.platform.LocalUriHandler.current
+        fun consultar(url: String) {
+            try { abrir.openUri(url) }
+            catch (_: IllegalArgumentException) { toast("Nenhum navegador disponível.") }
+        }
+        AlertDialog(
+            onDismissRequest = { sobreMapa = false },
+            title = { Text("Sobre o mapa") },
+            text = { Column {
+                Text("O WaspFiber usa o Google Maps para exibir o mapa online. " +
+                    "Os equipamentos e cabos são dados da sua rede. Use coordenadas próprias " +
+                    "ou levantamentos de campo para cadastrá-los.")
+                Spacer(Modifier.height(8.dp))
+                Text("O mapa de ruas baixado usa dados do OpenStreetMap e funciona sem internet.")
+                TextButton(onClick = { consultar("https://www.google.com/intl/pt-BR/help/terms_maps/") }) {
+                    Text("Termos do Google Maps")
+                }
+                TextButton(onClick = { consultar("https://policies.google.com/privacy?hl=pt-BR") }) {
+                    Text("Privacidade do Google")
+                }
+            } },
+            confirmButton = { TextButton(onClick = { sobreMapa = false }) { Text("Fechar") } }
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column {
@@ -436,7 +387,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
                 title = {
                     Column {
-                        Text(cidade.titulo, fontSize = 19.sp, maxLines = 1,
+                        Text(cidade.titulo, style = MaterialTheme.typography.titleLarge, maxLines = 1,
                              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         val n = itens?.size ?: 0
                         Text(quantos(n, "local", "locais"), fontSize = 12.sp,
@@ -447,12 +398,6 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     IconButton(onClick = { buscando = !buscando; termo = "" }) {
                         Icon(Icons.Outlined.Search, "Buscar local")
                     }
-                    // Modo Sol: tema claro pra ler na rua, no sol forte
-                    val ctxTema = LocalContext.current
-                    IconButton(onClick = { Tema.alternar(ctxTema) }) {
-                        Icon(if (Tema.sol) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
-                             if (Tema.sol) "Tema escuro" else "Tema Prancheta (claro)")
-                    }
                     IconButton(onClick = { trocarFonte() }) {
                         Icon(if (fonte == "mapa") Icons.Outlined.Satellite else Icons.Outlined.Map,
                              if (fonte == "mapa") "Satélite" else "Mapa")
@@ -460,9 +405,18 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     Box {
                         IconButton(onClick = { menuAberto = true }) { Icon(Icons.Outlined.MoreVert, "Mais") }
                         DropdownMenu(expanded = menuAberto, onDismissRequest = { menuAberto = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (Tema.sol) "Tema escuro" else "Tema Prancheta (claro)") },
+                                leadingIcon = { Icon(if (Tema.sol) Icons.Outlined.DarkMode else Icons.Outlined.LightMode, null) },
+                                onClick = { menuAberto = false; Tema.alternar(ctx) })
                             DropdownMenuItem(text = { Text("Atualizar") },
                                              leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                                             onClick = { menuAberto = false; enquadrado = false; recarregar++ })
+                                             onClick = {
+                                                 menuAberto = false
+                                                 if (!mapa.google) mapa.tentarGoogle()
+                                                 enquadrado = false
+                                                 recarregar++
+                                             })
                             DropdownMenuItem(text = { Text("Importar KML/KMZ") },
                                              leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
                                              onClick = { menuAberto = false; escolherKml.launch(arrayOf("*/*")) })
@@ -475,6 +429,10 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                                      if (n == 0 && tracados.isEmpty()) toast("Nada com localização para exportar.")
                                                  } catch (e: Exception) { toast("Não consegui gerar o KMZ: ${e.message}") }
                                              })
+                            if (BuildConfig.MAPS_CONFIGURADO) DropdownMenuItem(
+                                text = { Text("Sobre o mapa") },
+                                leadingIcon = { Icon(Icons.Outlined.Info, null) },
+                                onClick = { menuAberto = false; sobreMapa = true })
                         }
                     }
                 },
@@ -499,7 +457,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                         escolhido = achado
                         val la = achado.lat; val lo = achado.lon
                         if (la != null && lo != null)
-                            mapa.controller.animateTo(GeoPoint(la, lo), maxOf(mapa.zoomLevelDouble, 17.0), 600L)
+                            mapa.localizar(GeoPoint(la, lo))
                         else aviso = "${achado.titulo} ainda não tem localização."
                     }.padding(vertical = 10.dp, horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -519,23 +477,38 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             if (escolhido == null && grupo.isEmpty() && pontoNovo == null && caboEscolhido == null &&
                 tracadoEscolhido == null) Column(horizontalAlignment = Alignment.End,
                                           verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SmallFloatingActionButton(onClick = {
+                SmallFloatingActionButton(containerColor = MaterialTheme.colorScheme.surface,
+                                          contentColor = MaterialTheme.colorScheme.primary,
+                                          onClick = {
                     val p = minhaPosicao()
-                    if (p != null) mapa.controller.animateTo(p, maxOf(mapa.zoomLevelDouble, 17.0), 600L)
+                    if (p != null) mapa.localizar(p)
                     else if (!permitido) explicarGps = true
                     else aviso = "Procurando o GPS... (ligue a localização do celular)"
                 }) { Icon(Icons.Outlined.MyLocation, "Minha posição") }
                 ExtendedFloatingActionButton(
                     // M1.5: com GPS permitido, o cadastro abre lendo o GPS na hora (com ou sem internet);
                     // sem permissao continua sendo o centro do mapa
-                    onClick = { aoEquipamento(null, if (permitido) null else mapa.mapCenter as GeoPoint) },
+                    onClick = {
+                        val centro = mapa.centro
+                        if (permitido) aoEquipamento(null, null)
+                        else if (centro != null) aoEquipamento(null, centro)
+                        else toast("Aguarde o mapa carregar para marcar o local.")
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Outlined.Add, null) },
                     text = { Text("Local aqui") })
             }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
-            AndroidView(factory = { mapa }, modifier = Modifier.fillMaxSize())
+            MostrarMapa(mapa, fonte, Modifier.fillMaxSize()) { p ->
+                if (escolhido != null || grupo.isNotEmpty() || pontoNovo != null || caboEscolhido != null ||
+                    tracadoEscolhido != null) {
+                    escolhido = null; grupo = emptyList(); pontoNovo = null
+                    caboEscolhido = null; tracadoEscolhido = null
+                } else pontoNovo = p
+            }
             Column(Modifier.align(Alignment.TopStart).padding(10.dp)) {
                 if (semLocal.isNotEmpty()) {
                     AssistChip(onClick = { semLocalAberto = true },
@@ -544,7 +517,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                    containerColor = MaterialTheme.colorScheme.surface,
                                    labelColor = MaterialTheme.colorScheme.onSurface),
                                leadingIcon = { Icon(Icons.Outlined.WrongLocation, null,
-                                                    tint = Color(0xFFD9A441)) })
+                                                    tint = MaterialTheme.colorScheme.tertiary) })
                 }
                 if (erro.isNotEmpty()) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -557,12 +530,13 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     Text(aviso, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
                 }
             }
-            Text(if (fonte == "satelite" && !MapaOffline.usandoBaixado(ctx))
-                     "Imagens © Esri, Maxar" else "© OpenStreetMap",
-                 fontSize = 9.sp, color = Color(0xFF202020),
-                 modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
+            // Deixa o crédito do SDK ou da base local visível mesmo com a ficha aberta.
+            val margem = if (mapa.google) 48.dp else
+                with(androidx.compose.ui.platform.LocalDensity.current) { 14.sp.toDp() } + 10.dp
+            val ficha = Modifier.align(Alignment.BottomCenter)
+                .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = margem)
             if (escolhido == null && grupo.isNotEmpty()) {
-                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                Card(ficha.fillMaxWidth(),
                      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(vertical = 10.dp)) {
                         Text("${grupo.size} equipamentos neste local", fontSize = 15.sp,
@@ -584,7 +558,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             }
             caboEscolhido?.let { (origemItem, cabo) ->
                 val outroItem = itens.orEmpty().firstOrNull { it.id == cabo.destino }
-                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                Card(ficha.fillMaxWidth(),
                      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(cabo.nome, fontSize = 17.sp)
@@ -610,7 +584,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 }
             }
             tracadoEscolhido?.takeIf { escolhido == null && caboEscolhido == null && pontoNovo == null }?.let { tr ->
-                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                Card(ficha.fillMaxWidth(),
                      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(tr.nome, fontSize = 17.sp)
@@ -631,7 +605,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 }
             }
             pontoNovo?.let { p ->
-                Card(Modifier.align(Alignment.BottomCenter).padding(10.dp).fillMaxWidth(),
+                Card(ficha.fillMaxWidth(),
                      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Novo local neste ponto?", fontSize = 17.sp)
@@ -651,7 +625,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             escolhido?.let { item0 ->
                 // a lista pode ter sido recarregada (fotos novas, envio da fila): vale a atual
                 val item = itens?.firstOrNull { it.id == item0.id } ?: item0
-                CartaoEquipamento(item, Modifier.align(Alignment.BottomCenter).padding(10.dp),
+                CartaoEquipamento(item, ficha,
                                   todos = itens.orEmpty(),
                                   aoEscolher = { escolhido = it },
                                   aoNovoNoPoste = { aoNovoNoPoste(item) },
@@ -666,7 +640,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                                     aoCamera = { fotoDe = item.id; anexador.tirarFoto() },
                                                     aoGaleria = { fotoDe = item.id; anexador.galeria() },
                                                     aoVer = { verFoto = item.id to it },
-                                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                                   })
             }
         }
@@ -822,14 +796,12 @@ fun IconeTipo(tipo: String, tamanho: Int = 22) {
 
 @Composable
 fun Selo(tipo: String) {
-    // M0.16: etiqueta so com texto; a cor do tipo fica no icone e no pino do mapa
-    if (tipo.isNotEmpty()) Box(Modifier.padding(end = 8.dp)) {
-        androidx.compose.material3.Surface(color = Color.Transparent, shape = RoundedCornerShape(4.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Text(tipo, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
-                 letterSpacing = 0.6.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-        }
+    if (tipo.isEmpty()) return
+    androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.extraSmall, modifier = Modifier.padding(end = 8.dp)) {
+        Text(tipo, color = MaterialTheme.colorScheme.onSurfaceVariant,
+             style = MaterialTheme.typography.labelSmall, maxLines = 1,
+             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }
 
@@ -840,16 +812,26 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                               todos: List<ItemDiagrama> = emptyList(), aoEscolher: (ItemDiagrama) -> Unit = {},
                               aoNovoNoPoste: () -> Unit = {}, aoPrender: () -> Unit = {},
                               aoExcluir: () -> Unit = {}) {
-    Card(modifier = modifier.fillMaxWidth(),
+    // Um poste pode reunir muitos locais. Mantém o fim da ficha acessível
+    // inclusive em paisagem e com o tamanho de fonte ampliado.
+    val rolagem = androidx.compose.runtime.key(item.id) { rememberScrollState() }
+    Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.verticalScroll(rolagem).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconeTipo(item.tipo, 26)
-                Spacer(Modifier.width(10.dp))
-                Selo(if (item.semDiagrama) Tipos.rotulo(item.tipo).uppercase() else item.tipo)
-                Text(item.titulo, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                Box(Modifier.size(42.dp).background(Color(Tipos.corDoTipo(item.tipo, Tema.sol)).copy(alpha = 0.12f),
+                    MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
+                    IconeTipo(item.tipo, 24)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(Tipos.rotulo(item.tipo), style = MaterialTheme.typography.labelMedium,
+                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(item.titulo, style = MaterialTheme.typography.titleLarge)
+                }
                 IconButton(onClick = aoExcluir) {
-                    Icon(Icons.Outlined.Delete, "Excluir", tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Outlined.Delete, "Excluir", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (item.endereco.isNotEmpty()) Text(item.endereco, fontSize = 13.sp,
@@ -900,21 +882,21 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 }
             }
             if (!item.semDiagrama)
-                Text("${item.equipamentos} equipamento${if (item.equipamentos == 1) "" else "s"}  ·  ${item.fusoes} fusões" +
+                Text(quantos(item.equipamentos, "equipamento") + "  ·  " + quantos(item.fusoes, "fusão", "fusões") +
                      (if (item.alteradoPor.isNotEmpty()) "  ·  por ${item.alteradoPor}" else ""),
-                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // M0.37: observacao (toque pra escrever / editar)
             androidx.compose.material3.Surface(onClick = aoObservacao, shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Observação", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text("Observação", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                              modifier = Modifier.weight(1f))
                         Icon(Icons.Outlined.Edit, "Editar observação", Modifier.size(16.dp),
                              tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(item.observacao.ifEmpty { "Toque para escrever" }, fontSize = 14.sp, maxLines = 4,
+                    Text(item.observacao.ifEmpty { "Toque para escrever" }, style = MaterialTheme.typography.bodyMedium, maxLines = 4,
                          overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                          color = if (item.observacao.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
                                  else MaterialTheme.colorScheme.onSurface)
@@ -923,7 +905,7 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 }
             }
             fotos()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // M0.18: "Como chegar" abre a navegação do celular até o local
                 // (corrigir a posição continua em Detalhes > Usar minha posição)
@@ -946,8 +928,9 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 OutlinedButton(onClick = aoDetalhes, modifier = Modifier.weight(1f)) { Text("Detalhes") }
             }
             if (!item.semDiagrama) {
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = aoFusoes, modifier = Modifier.fillMaxWidth()) { Text("Diagrama de fusão") }
+                Spacer(Modifier.height(4.dp))
+                Button(onClick = aoFusoes, shape = MaterialTheme.shapes.medium,
+                       modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Diagrama de fusão") }
             }
         }
     }

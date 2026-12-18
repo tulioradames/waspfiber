@@ -1,8 +1,10 @@
 package com.waspfiber.app
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
@@ -41,7 +42,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,8 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -83,18 +81,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column {
             TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(26.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                        Text("WaspFiber", style = MaterialTheme.typography.titleMedium,
-                             fontWeight = FontWeight.SemiBold)
-                        Text("${sessao?.empresaNome ?: ""}  ·  ${sessao?.nome ?: ""}",
-                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                },
+                title = { MarcaWaspFiber() },
                 actions = {
                     IconButton(onClick = aoMapas) {
                         Icon(Icons.Outlined.Map, "Mapa sem internet")
@@ -108,6 +95,12 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
+            val conta = listOfNotNull(sessao?.empresaNome, sessao?.nome).filter { it.isNotBlank() }
+            if (conta.isNotEmpty()) Text(conta.joinToString("  ·  "), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                    .padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
             val abas = listOf(CATEGORIA_CIDADE to "Cidades", CATEGORIA_BACKBONE to "Backbone")
             TabRow(selectedTabIndex = abas.indexOfFirst { it.first == aba },
                    containerColor = MaterialTheme.colorScheme.surface) {
@@ -117,7 +110,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                         onClick = { aba = chave; prefs.edit().putString("ultima_aba", chave).apply() },
                         selectedContentColor = MaterialTheme.colorScheme.primary,
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        text = { Text(if (n == null) nome else "$nome ($n)") })
+                        text = { Text(if (n == null) nome else "$nome   $n") })
                 }
             }
             FaixaOffline()
@@ -141,65 +134,63 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
                 cidades == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 cidades!!.none { it.categoria == aba } -> Column(Modifier.align(Alignment.Center).padding(32.dp),
                                               horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (eBackbone) "Nenhum backbone ainda" else "Nenhuma cidade ainda", fontSize = 18.sp)
+                    Icon(if (eBackbone) Icons.Outlined.Hub else Icons.Outlined.LocationCity, null,
+                         Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.size(12.dp))
+                    Text(if (eBackbone) "Nenhum backbone ainda" else "Nenhuma cidade ainda",
+                         style = MaterialTheme.typography.titleLarge)
                     Text(if (eBackbone) "Toque em Novo backbone pra começar." else "Toque em Nova cidade pra começar.",
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                else -> { val lista = cidades.orEmpty().filter { it.categoria == aba }; LazyColumn(Modifier.fillMaxSize(), contentPadding =
-                    androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(if (eBackbone) "Backbone" else "Cidades", style = MaterialTheme.typography.headlineSmall,
-                                 fontWeight = FontWeight.SemiBold)
-                            Text(if (eBackbone) quantos(lista.size, "backbone", "backbones")
-                                 else quantos(lista.size, "cidade", "cidades"),
-                                 style = MaterialTheme.typography.labelMedium,
-                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    if (MapaOffline.instalados.isEmpty()) item {
-                        // empurrao pro tecnico: sem o mapa baixado, sem internet nao tem ruas
-                        Card(onClick = aoMapas, colors = CardDefaults.cardColors(containerColor = Color(0xFFF2B84B).copy(alpha = 0.14f),
-                                                                                  contentColor = MaterialTheme.colorScheme.onSurface),
-                             modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Map, null, tint = Color(0xFFF2B84B))
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("Baixe o mapa para usar sem internet", fontSize = 15.sp)
-                                    Text("Uma vez só, de preferência no Wi-Fi.", fontSize = 12.sp,
-                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> {
+                    val lista = cidades.orEmpty().filter { it.categoria == aba }
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding =
+                        androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 96.dp)) {
+                        if (MapaOffline.instalados.isEmpty()) item {
+                            Card(onClick = aoMapas, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.Map, null, Modifier.size(21.dp))
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Baixar mapa offline", style = MaterialTheme.typography.titleSmall)
+                                        Text("Para consultar as ruas sem internet.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Icon(Icons.Outlined.ChevronRight, null)
                                 }
                             }
                         }
-                    }
-                    items(lista, key = { it.id }) { cidade ->
-                        Card(onClick = { aoAbrir(cidade) },
-                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
-                                                              contentColor = MaterialTheme.colorScheme.onSurface),
-                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                             modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (cidade.backbone) Icons.Outlined.Hub else Icons.Outlined.LocationCity, null,
-                                     tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(cidade.titulo, style = MaterialTheme.typography.titleMedium,
-                                         fontWeight = FontWeight.Medium)
-                                    Text(quantos(cidade.diagramas, "local", "locais"),
-                                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        itemsIndexed(lista, key = { _, cidade -> cidade.id }) { i, cidade ->
+                            val topo = if (i == 0) 16.dp else 0.dp
+                            val base = if (i == lista.lastIndex) 16.dp else 0.dp
+                            Card(onClick = { aoAbrir(cidade) }, modifier = Modifier.fillMaxWidth(),
+                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                 shape = RoundedCornerShape(topo, topo, base, base)) {
+                                Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant,
+                                        MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
+                                        Icon(if (cidade.backbone) Icons.Outlined.Hub else Icons.Outlined.LocationCity,
+                                             null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(cidade.titulo, style = MaterialTheme.typography.titleMedium)
+                                        Text(quantos(cidade.diagramas, "local", "locais"),
+                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                             style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Icon(Icons.Outlined.ChevronRight, null,
+                                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Icon(Icons.Outlined.ChevronRight, null,
-                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (i < lista.lastIndex) HorizontalDivider(Modifier.padding(start = 70.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
-                } }
+                }
             }
         }
     }
