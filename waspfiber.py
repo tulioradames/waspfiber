@@ -22,6 +22,7 @@ import sys
 import textwrap
 import time
 import unicodedata
+from collections import namedtuple
 
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -33,7 +34,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.9"
+VERSAO = "B1.10"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -1704,7 +1705,7 @@ def rastreio_em_texto(no, nivel=0, linhas=None, mostrar_potencia=True):
 TEMA_GRAFITE = {
     "nome": "Grafite",
     "escuro": True,
-    "fundo": "#171b1b",
+    "fundo": "#0e181a",
     "caixa_fundo": "#202626", "caixa_borda": "#35413c", "caixa_lw": 1.0,
     "titulo_cor": "#eef1f4", "titulo_tam": 10.5, "titulo_regua": "#232a34",
     "tipo_cor": "#76838f", "tipo_tam": 6.8,
@@ -1716,19 +1717,19 @@ TEMA_GRAFITE = {
     "destaque": "#4dd0e1", "halo": "#1d4f59", "selecao": "#4dd0e1",
     "cabecalho_cor": "#eef1f4",
     # equipamentos "de verdade" (B0.25)
-    "chassi": "#202626", "chassi_borda": "#52655b", "chassi_titulo": "#282f2e",
-    "bandeja": "#1c2221", "adaptador": "#2a3138", "adaptador_borda": "#4a545e",
+    "chassi": "#192629", "chassi_borda": "#557072", "chassi_titulo": "#223337",
+    "bandeja": "#141f21", "adaptador": "#2a3138", "adaptador_borda": "#4a545e",
     "slot": "#090b0e", "vazio": "#3a424a", "led_off": "#2f363d", "numero": "#7fb3ff",
     "sfp": "#4dd0e1", "fusao_ok": "#d7dde2", "cordao": "#e0b300", "ferrolho": "#8a949c",
     # polimento do conector, nas cores de mercado: APC verde, UPC azul
     "apc": "#3fbf6a", "upc": "#4a8fe7",
     # cores da janela (tkinter)
-    "ui_fundo": "#1c2221", "ui_painel": "#202626", "ui_borda": "#35413c",
-    "ui_texto": "#e5ece8", "ui_texto_fraco": "#a4b2ac", "ui_acento": "#66c4ac",
-    "ui_acento_texto": "#133b32", "ui_campo": "#171b1b", "ui_hover": "#282f2e",
-    "ui_profundo": "#171b1b", "ui_acento_hover": "#88d7c3",
-    "ui_trilho": "#52655b",
-    "ui_erro": "#e5736a", "ui_aviso": "#d9a441", "ui_ok": "#53c08d",
+    "ui_fundo": "#141f21", "ui_painel": "#192629", "ui_borda": "#2b3b3e",
+    "ui_texto": "#eff6f5", "ui_texto_fraco": "#a7bcbb", "ui_acento": "#69d8c0",
+    "ui_acento_texto": "#062f29", "ui_campo": "#101a1c", "ui_hover": "#223337",
+    "ui_profundo": "#0e181a", "ui_acento_hover": "#91e7d4", "ui_selecao": "#1b3d39",
+    "ui_trilho": "#496260", "ui_contorno": "#435b5c",
+    "ui_erro": "#ff9186", "ui_aviso": "#ffcb76", "ui_ok": "#64d8a2",
 }
 
 TEMA_LINHO = {
@@ -1753,6 +1754,7 @@ TEMA_LINHO = {
     "ui_fundo": "#faf9f7", "ui_painel": "#ffffff", "ui_borda": "#e4e0d9",
     "ui_texto": "#1c1b19", "ui_texto_fraco": "#8d857a", "ui_acento": "#2f6f5e",
     "ui_acento_texto": "#ffffff", "ui_campo": "#ffffff", "ui_hover": "#f1efea",
+    "ui_selecao": "#dcece4", "ui_contorno": "#c8c2b7",
     "ui_profundo": "#f3f1ed", "ui_acento_hover": "#285f50", "ui_trilho": "#c9c3b9",
     "ui_erro": "#b4453c", "ui_aviso": "#b98b2e", "ui_ok": "#2f6f5e",
 }
@@ -1773,16 +1775,17 @@ TEMA_PRANCHETA = {
     "rotulo_cor": "#354a46",
     "destaque": "#e8590c", "halo": "#f6d3bd", "selecao": "#e8590c",
     "cabecalho_cor": "#202b2a",
-    "chassi": "#ffffff", "chassi_borda": "#202b2a", "chassi_titulo": "#edf1f0",
+    "chassi": "#ffffff", "chassi_borda": "#5b7776", "chassi_titulo": "#e7f1ef",
     "bandeja": "#f8faf9", "adaptador": "#e6f2ef", "adaptador_borda": "#536963",
     "slot": "#d7e2de", "vazio": "#b8c8c2", "led_off": "#d7e2de", "numero": "#1d4e89",
     "sfp": "#1d4e89", "fusao_ok": "#354a46", "cordao": "#c99700", "ferrolho": "#526562",
     "apc": "#1f8a4c", "upc": "#1d5fbf",
-    "ui_fundo": "#f8faf9", "ui_painel": "#ffffff", "ui_borda": "#dfe6e3",
-    "ui_texto": "#202b2a", "ui_texto_fraco": "#526562", "ui_acento": mapa.VERDE_PETROLEO,
-    "ui_acento_texto": "#ffffff", "ui_campo": "#f8faf9", "ui_hover": "#e6f2ef",
-    "ui_profundo": "#f3f5f5", "ui_acento_hover": "#07665e", "ui_trilho": "#9baca6",
-    "ui_erro": "#b42318", "ui_aviso": "#b7791f", "ui_ok": "#1f7a4d",
+    "ui_fundo": "#ffffff", "ui_painel": "#ffffff", "ui_borda": "#dee7e6",
+    "ui_texto": "#142d30", "ui_texto_fraco": "#52696d", "ui_acento": "#00776b",
+    "ui_acento_texto": "#ffffff", "ui_campo": "#f7faf9", "ui_hover": "#eff5f4",
+    "ui_profundo": "#f2f6f5", "ui_acento_hover": "#005e55", "ui_selecao": "#dff3ee",
+    "ui_trilho": "#99aeac", "ui_contorno": "#c3d3d1",
+    "ui_erro": "#b42318", "ui_aviso": "#935610", "ui_ok": "#147653",
 }
 
 TEMAS = {"prancheta": TEMA_PRANCHETA, "grafite": TEMA_GRAFITE, "linho": TEMA_LINHO}
@@ -6263,60 +6266,48 @@ class Selo(tk.Label):
                          font=(fonte, 7, "bold"), padx=6, pady=1)
 
 
+AcaoLista = namedtuple("AcaoLista", "nome_icone dica comando")
+
+
 class LinhaLista(tk.Frame):
-    """Linha clicavel das listas da tela inicial. Clique seleciona, duplo
-    clique abre.
-    estilo 'lista': linha da coluna das cidades (selecionada = barra de cor
-    a esquerda); 'cartao': cartao com borda, na area dos diagramas."""
+    """Cidades e locais. Um único menu contextual atende todas as linhas."""
 
     def __init__(self, pai, tema, icone, titulo, detalhe="", direita="", ao_clicar=None,
                  ao_duplo=None, fonte="TkDefaultFont", estilo="lista", selo=None,
                  fonte_titulo=None, cor_icone=None, acoes=()):
         self.tema, self.estilo, self.selecionado = tema, estilo, False
         self.nome_icone, self.cor_icone = icone, cor_icone
-        cartao = estilo == "cartao"
-        self.cor_base = tema["ui_painel"] if cartao else tema["ui_fundo"]
-        super().__init__(pai, bg=self.cor_base, cursor="hand2",
-                         highlightthickness=1 if cartao else 0,
-                         highlightbackground=tema["ui_borda"], highlightcolor=tema["ui_borda"])
+        self.cor_base = pai.cget("bg")
+        super().__init__(pai, bg=self.cor_base, cursor="hand2")
+        self.columnconfigure(2, weight=1)
         self.barra = tk.Frame(self, bg=self.cor_base, width=3)
         self.barra.grid(row=0, column=0, rowspan=2, sticky="ns")
-        self.img = tk.Label(self, image=nix_ui.icone(icone, cor_icone or "fraco"),
-                            bg=self.cor_base)
-        self.img.grid(row=0, column=1, rowspan=2, padx=(12 if cartao else 10, 12),
-                      pady=12 if cartao else 9, sticky="n")
+        self.img = tk.Label(self, image=nix_ui.icone(icone, cor_icone or "fraco"), bg=self.cor_base)
+        self.img.grid(row=0, column=1, rowspan=2, padx=(11, 9), pady=12, sticky="n")
         linha_titulo = tk.Frame(self, bg=self.cor_base)
-        linha_titulo.grid(row=0, column=2, sticky="we", pady=(11 if cartao else 8, 0))
+        linha_titulo.grid(row=0, column=2, sticky="we", pady=(10, 0))
         self.selo = None
         if selo:
             self.selo = Selo(linha_titulo, selo[0], selo[1], self.cor_base, fonte)
-            self.selo.pack(side="left", padx=(0, 8))
-        self.lbl_titulo = tk.Label(linha_titulo, text=titulo, bg=self.cor_base,
-                                   fg=tema["ui_texto"], anchor="w",
-                                   font=(fonte_titulo or fonte, 10))
-        self.lbl_titulo.pack(side="left")
-        self.lbl_detalhe = tk.Label(self, text=detalhe, bg=self.cor_base,
-                                    fg=tema["ui_texto_fraco"], anchor="w", justify="left",
-                                    font=(fonte, 8))
-        self.lbl_detalhe.grid(row=1, column=2, sticky="we", pady=(2, 11 if cartao else 8))
-        # quebra a linha em vez de cortar ("25 fu") quando o cartao e estreito
-        self.lbl_detalhe.bind("<Configure>", lambda ev: self.lbl_detalhe.configure(
-            wraplength=max(ev.width - 2, 120)))
-        self.lbl_direita = tk.Label(self, text=direita, bg=self.cor_base,
-                                    fg=tema["ui_texto_fraco"], anchor="e", justify="right",
-                                    font=(fonte, 8))
-        self.lbl_direita.grid(row=0, column=3, rowspan=2, padx=(8, 14))
-        # acoes do cartao (B0.45): [(icone, dica, comando)] - lapis, lixeira...
-        self.quadro_acoes = tk.Frame(self, bg=self.cor_base)
-        self.botoes_acao = []
-        for icone_acao, dica, comando in acoes:
-            botao = nix_ui.BotaoIcone(self.quadro_acoes, tema, icone_acao, dica=dica,
-                                      comando=comando)
-            botao.pack(side="left")
-            self.botoes_acao.append(botao)
-        if acoes:
-            self.quadro_acoes.grid(row=0, column=4, rowspan=2, padx=(0, 6))
-        self.columnconfigure(2, weight=1)
+            self.selo.pack(side="right", padx=(4, 0))
+        self.lbl_titulo = tk.Label(linha_titulo, text=titulo, bg=self.cor_base, fg=tema["ui_texto"],
+                                   font=(fonte_titulo or fonte, 10), anchor="w", justify="left")
+        self.lbl_titulo.pack(side="left", fill="x", expand=True)
+        self.lbl_detalhe = tk.Label(self, text=detalhe, bg=self.cor_base, fg=tema["ui_texto_fraco"],
+                                    anchor="w", justify="left", font=(fonte, 9))
+        self.lbl_detalhe.grid(row=1, column=2, columnspan=2, sticky="we", padx=(0, 10), pady=(1, 10))
+        for texto in (self.lbl_titulo, self.lbl_detalhe):
+            texto.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(e.width - 4, 60)))
+        self.lbl_direita = tk.Label(self, text=direita, bg=self.cor_base, fg=tema["ui_texto_fraco"],
+                                    anchor="e", font=(fonte, 9))
+        if direita:
+            self.lbl_direita.grid(row=0, column=3, padx=(4, 10))
+        self.botoes_acao = [AcaoLista(*a) for a in acoes]
+        self.mais = None
+        if self.botoes_acao:
+            self.mais = nix_ui.BotaoIcone(self, tema, "ellipsis", dica="Ações de " + titulo,
+                                          comando=self._mostrar_acoes)
+            self.mais.grid(row=0, column=3, padx=(5, 6), pady=(7, 0))
         self._fundos = (self, self.img, linha_titulo, self.lbl_titulo, self.lbl_detalhe,
                         self.lbl_direita)
         for parte in self._fundos + ((self.selo,) if self.selo else ()):
@@ -6326,28 +6317,28 @@ class LinhaLista(tk.Frame):
                 parte.bind("<ButtonRelease-1>", lambda _e: ao_clicar())
             if ao_duplo:
                 parte.bind("<Double-Button-1>", lambda _e: ao_duplo())
+            if self.mais:
+                parte.bind("<Button-3>", self._mostrar_acoes)
+
+    def _mostrar_acoes(self, evento=None):
+        menu = self.winfo_toplevel().menu_contexto
+        x = evento.x_root if evento else self.mais.winfo_rootx()
+        y = evento.y_root if evento else self.mais.winfo_rooty() + self.mais.winfo_height()
+        itens = [(a.nome_icone, a.dica, "", a.comando) for a in self.botoes_acao]
+        menu.abrir_em(x, y, itens)
 
     def _pintar(self, hover=False):
         t = self.tema
-        if self.selecionado:
-            fundo = misturar(self.cor_base, t["ui_acento"], 0.10)
-        elif hover:
-            fundo = t["ui_hover"]
-        else:
-            fundo = self.cor_base
+        fundo = t["ui_selecao"] if self.selecionado else t["ui_hover"] if hover else self.cor_base
         for parte in self._fundos:
             parte.configure(bg=fundo)
         if self.selo is not None:
-            self.selo.configure(bg=misturar(fundo, self.selo.cget("fg"), 0.16))
+            self.selo.configure(bg=misturar(fundo, self.selo.cget("fg"), 0.11))
         self.barra.configure(bg=t["ui_acento"] if self.selecionado else fundo)
-        self.quadro_acoes.configure(bg=fundo)
-        for botao in self.botoes_acao:
-            botao._sair()
-        if self.estilo == "cartao":
-            self.configure(highlightbackground=t["ui_acento"] if self.selecionado
-                           else (t["ui_texto_fraco"] if hover else t["ui_borda"]))
+        if self.mais:
+            self.mais._sair()
         self.img.configure(image=nix_ui.icone(self.nome_icone, self.cor_icone or (
-            "texto" if (self.selecionado or hover) else "fraco")))
+            "acento" if self.selecionado else "texto" if hover else "fraco")))
 
     def marcar(self, sim):
         self.selecionado = sim
@@ -6404,15 +6395,16 @@ def _quando(segundos):
 
 
 def marca_wordmark(pai, tema, fonte_titulo, fonte, tamanho_logo=48, subtitulo=True):
-    """Marca + 'WaspFiber' (Fiber na cor de destaque) + subtitulo."""
+    """Assinatura horizontal da marca."""
     caixa = tk.Frame(pai, bg=pai.cget("bg"))
     tk.Label(caixa, image=nix_ui.logo_cabecalho(tamanho_logo), bg=pai.cget("bg")).pack(side="left")
     textos = tk.Frame(caixa, bg=pai.cget("bg"))
     textos.pack(side="left", padx=(12, 0))
     nome = tk.Frame(textos, bg=pai.cget("bg"))
     nome.pack(anchor="w")
-    tk.Label(nome, text="WaspFiber", bg=pai.cget("bg"), fg=tema["ui_texto"],
-             font=(fonte_titulo, 16), bd=0, padx=0).pack(side="left")
+    for parte, cor in (("Wasp", "ui_texto"), ("Fiber", "ui_acento")):
+        tk.Label(nome, text=parte, bg=pai.cget("bg"), fg=tema[cor],
+                 font=(fonte_titulo, 15), bd=0, padx=0).pack(side="left")
     nix_ui.Tooltip(nome, "%s %s" % (APP_NOME, VERSAO), tema)
     if subtitulo:
         tk.Label(textos, text="Documentação de redes de fibra óptica (FTTH)",
@@ -6557,11 +6549,11 @@ class PainelAcesso(tk.Frame):
         self._carregando = False
         fundo = self.cget("bg")
         self.lbl_titulo = tk.Label(self, text="", bg=fundo, fg=tema["ui_texto"],
-                                   font=(fonte_titulo, 14))
-        self.lbl_titulo.pack()
+                                   font=(fonte_titulo, 18))
+        self.lbl_titulo.pack(anchor="w")
         self.lbl_sub = tk.Label(self, text="", bg=fundo, fg=tema["ui_texto_fraco"],
-                                font=(fonte, 9))
-        self.lbl_sub.pack(pady=(2, 4))
+                                font=(fonte, 10))
+        self.lbl_sub.pack(anchor="w", pady=(4, 10))
         self.corpo = tk.Frame(self, bg=fundo)
         self.corpo.pack(fill="x")
         self.msg = tk.Label(self, text="", bg=fundo, fg=tema["ui_erro"], font=(fonte, 8),
@@ -6570,7 +6562,7 @@ class PainelAcesso(tk.Frame):
         # nasce com texto: sem texto o BotaoIcone vira botao "so icone" (tamanho fixo)
         self.botao = nix_ui.BotaoIcone(self, tema, None, texto="Entrar", variante="acento",
                                        comando=self.enviar)
-        self.botao.pack(fill="x", pady=(10, 0))
+        self.botao.pack(fill="x", pady=(10, 0), ipady=4)
         self.troca = tk.Frame(self, bg=fundo)
         if not modo_unico:
             self.troca.pack(pady=(12, 0))
@@ -6587,11 +6579,11 @@ class PainelAcesso(tk.Frame):
     # ---------------- montagem ----------------
     def _rotulo(self, texto):
         tk.Label(self.corpo, text=texto, bg=self.cget("bg"), fg=self.tema["ui_texto_fraco"],
-                 font=(self.fonte, 8)).pack(anchor="w", pady=(8, 2))
+                 font=(self.fonte_titulo, 9)).pack(anchor="w", pady=(10, 4))
 
     def _campo(self, chave, rotulo, valor="", oculto=False):
         self._rotulo(rotulo)
-        entrada = ttk.Entry(self.corpo, width=38, show="•" if oculto else "")
+        entrada = ttk.Entry(self.corpo, width=42, style="Acesso.TEntry", show="•" if oculto else "")
         entrada.insert(0, valor)
         entrada.pack(fill="x")
         entrada.bind("<Return>", lambda _e: (self.enviar(), "break")[1])
@@ -6602,7 +6594,7 @@ class PainelAcesso(tk.Frame):
         self._rotulo("Empresa")
         self.var_empresa = tk.StringVar(value="")
         caixa = ttk.Combobox(self.corpo, textvariable=self.var_empresa, state="readonly",
-                             width=36)
+                             style="Acesso.TCombobox", width=40)
         caixa.pack(fill="x")
         caixa.bind("<<ComboboxSelected>>", lambda _e: self._escolheu_empresa())
         self.campos["empresa"] = caixa
@@ -6611,14 +6603,16 @@ class PainelAcesso(tk.Frame):
         """[ parte antes do @ ][ @dominio-da-empresa ] - o dominio nao se digita."""
         t = self.tema
         self._rotulo(rotulo)
-        linha = tk.Frame(self.corpo, bg=t["ui_borda"])
+        linha = tk.Frame(self.corpo, bg=t["ui_contorno"])
         linha.pack(fill="x")
         dentro = tk.Frame(linha, bg=t["ui_campo"])
         dentro.pack(fill="x", padx=1, pady=1)
         entrada = tk.Entry(dentro, bd=0, relief="flat", bg=t["ui_campo"], fg=t["ui_texto"],
                            insertbackground=t["ui_texto"], highlightthickness=0,
                            font=(self.fonte, 9), width=18)
-        entrada.pack(side="left", fill="x", expand=True, padx=(6, 0), ipady=4)
+        entrada.pack(side="left", fill="x", expand=True, padx=(10, 0), ipady=8)
+        entrada.bind("<FocusIn>", lambda _: linha.configure(bg=t["ui_acento"]))
+        entrada.bind("<FocusOut>", lambda _: linha.configure(bg=t["ui_contorno"]))
         entrada.bind("<Return>", lambda _e: (self.enviar(), "break")[1])
         entrada.bind("<KeyRelease>", lambda _e: self._colou_email_inteiro(), add="+")
         self.var_dominio = tk.StringVar(value="")
@@ -6637,7 +6631,7 @@ class PainelAcesso(tk.Frame):
         self.campos = {}
         if modo == "entrar":
             self.lbl_titulo.configure(text="Entrar no WaspFiber")
-            self.lbl_sub.configure(text="Escolha a sua empresa e entre com o seu e-mail.")
+            self.lbl_sub.configure(text="Use seu e-mail corporativo para acessar a rede.")
             self._campo_empresa()
             self._campo_email("E-mail")
             self._campo("senha", "Senha", oculto=True)
@@ -6646,7 +6640,7 @@ class PainelAcesso(tk.Frame):
             self.link_troca.configure(text="Criar conta")
         else:
             self.lbl_titulo.configure(text="Criar conta")
-            self.lbl_sub.configure(text="Com o e-mail da sua empresa.")
+            self.lbl_sub.configure(text="Cadastre seu e-mail corporativo.")
             self._campo_empresa()
             self._campo("nome", "Seu nome")
             self._campo_email("E-mail da empresa")
@@ -6976,20 +6970,18 @@ class TelaInicio(tk.Frame):
         profundo = t["ui_profundo"]
 
         # ----- cabecalho -----
-        topo = tk.Frame(self, bg=t["ui_painel"])
-        topo.pack(fill="x", ipadx=18, ipady=10)
-        marca_wordmark(topo, t, titulo, fonte, subtitulo=False).pack(side="left", padx=18)
+        topo = self.topo = tk.Frame(self, bg=t["ui_painel"])
+        marca_wordmark(topo, t, titulo, fonte, tamanho_logo=40, subtitulo=False).pack(side="left", padx=18)
         BotaoIcone(topo, t, "circle-help", texto="Como usar",
                    comando=app.acao_ajuda).pack(side="right", padx=(0, 18))
         BotaoIcone(topo, t, "settings-2", texto="Configurações",
                    comando=app.acao_configuracoes).pack(side="right", padx=(0, 6))
-        tk.Frame(self, bg=t["ui_borda"], height=1).pack(fill="x")
+        self.linha_topo = tk.Frame(self, bg=t["ui_borda"], height=1)
 
         self.corpo = tk.Frame(self, bg=t["ui_fundo"])
-        self.corpo.pack(fill="both", expand=True)
 
         # ----- coluna das cidades -----
-        esquerda = tk.Frame(self.corpo, bg=t["ui_fundo"], width=ppx(260))
+        esquerda = tk.Frame(self.corpo, bg=t["ui_fundo"], width=ppx(248))
         esquerda.pack(side="left", fill="y")
         esquerda.pack_propagate(False)
         # B0.85: abas Cidades / Backbone (cada uma guarda os seus diagramas)
@@ -6998,13 +6990,13 @@ class TelaInicio(tk.Frame):
             self.aba = "cidade"
         self.todas = []
         cab = tk.Frame(esquerda, bg=t["ui_fundo"])
-        cab.pack(fill="x", padx=(16, 16), pady=(16, 10))
+        cab.pack(fill="x", padx=(12, 10), pady=(15, 12))
         self.abas = {}
         for chave, (texto, _, _) in ABAS_INICIO.items():
             caixa = tk.Frame(cab, bg=t["ui_fundo"], cursor="hand2")
             caixa.pack(side="left", padx=(0, 4))
             rotulo = tk.Label(caixa, text=texto, bg=t["ui_fundo"], fg=t["ui_texto"],
-                              font=(titulo, 11), padx=8, pady=4, cursor="hand2")
+                              font=(titulo, 10), padx=6, pady=5, cursor="hand2")
             rotulo.pack()
             traco = tk.Frame(caixa, height=2, bg=t["ui_fundo"])
             traco.pack(fill="x", padx=6)
@@ -7014,34 +7006,32 @@ class TelaInicio(tk.Frame):
         BotaoIcone(cab, t, "rotate-cw", dica="Atualizar (buscar de novo no servidor)",
                    comando=self.atualizar).pack(side="right")
         botoes = tk.Frame(esquerda, bg=t["ui_fundo"])
-        botoes.pack(fill="x", padx=(22, 16), pady=(0, 12))
+        botoes.pack(fill="x", padx=16, pady=(0, 8))
         self.bt_novo_grupo = BotaoIcone(botoes, t, "plus", texto=ABAS_INICIO[self.aba][1],
-                                        variante="acento", comando=self.nova_cidade)
-        self.bt_novo_grupo.pack(side="left")
-        self.lbl_qtd_cidades = tk.Label(botoes, text="", bg=t["ui_fundo"], fg=t["ui_texto_fraco"],
-                                        font=(fonte, 9))
-        self.lbl_qtd_cidades.pack(side="right", padx=(8, 0))
+                                        variante="suave", comando=self.nova_cidade)
+        self.bt_novo_grupo.pack(fill="x")
         self._pintar_abas()
         self.lista_cidades = ListaRolavel(esquerda, t)
-        self.lista_cidades.pack(fill="both", expand=True, padx=(14, 8))
+        self.lista_cidades.pack(fill="both", expand=True, padx=(10, 8))
 
         # quadro do servidor: onde esta conectado, quem e, envios pendentes
-        rodape = tk.Frame(esquerda, bg=t["ui_painel"], highlightthickness=1, highlightbackground=t["ui_borda"])
-        rodape.pack(fill="x", padx=16, pady=16)
+        rodape = tk.Frame(esquerda, bg=t["ui_painel"])
+        rodape.pack(fill="x", side="bottom", before=cab)
+        tk.Frame(rodape, bg=t["ui_borda"], height=1).pack(fill="x")
         dentro = tk.Frame(rodape, bg=t["ui_painel"])
-        dentro.pack(fill="x", padx=12, pady=10)
+        dentro.pack(fill="x", padx=16, pady=12)
         linha = tk.Frame(dentro, bg=t["ui_painel"])
         linha.pack(fill="x")
-        self.lbl_servidor_titulo = tk.Label(linha, text="CONECTADO", bg=t["ui_painel"],
-                                            fg=t["ui_texto_fraco"], font=(fonte, 8, "bold"))
+        self.lbl_servidor_titulo = tk.Label(linha, text="●  Conectado", bg=t["ui_painel"],
+                                            fg=t["ui_ok"], font=(titulo, 9))
         self.lbl_servidor_titulo.pack(side="left")
         self.bt_sair = BotaoIcone(linha, t, "x", texto="Sair", comando=self.sair)
         self.bt_sair.pack(side="right")
         self.lbl_empresa = tk.Label(dentro, text="", bg=t["ui_painel"], fg=t["ui_texto"],
-                                    font=(titulo, 9), anchor="w", justify="left")
+                                    font=(titulo, 10), anchor="w", justify="left", wraplength=ppx(212))
         self.lbl_empresa.pack(anchor="w", pady=(2, 0))
         self.lbl_servidor = tk.Label(dentro, text="", bg=t["ui_painel"], fg=t["ui_texto_fraco"],
-                                     font=(fonte, 8), anchor="w", justify="left", wraplength=ppx(280))
+                                     font=(fonte, 8), anchor="w", justify="left", wraplength=ppx(212))
         self.lbl_servidor.pack(anchor="w")
         self.bt_pedidos = BotaoIcone(dentro, t, "circle-alert", texto="Pedidos de acesso",
                                      variante="normal", comando=lambda: DialogPedidos(self.app))
@@ -7059,66 +7049,68 @@ class TelaInicio(tk.Frame):
         self.direita = tk.Frame(self.corpo, bg=profundo)
         self.direita.pack(side="left", fill="both", expand=True)
         self.cab_cidade = tk.Frame(self.direita, bg=profundo)
-        self.cab_cidade.pack(fill="x", padx=32, pady=(24, 4))
         linha_nome = tk.Frame(self.cab_cidade, bg=profundo)
-        linha_nome.pack(anchor="w", fill="x")
-        self.lbl_cidade = tk.Label(linha_nome, text="", bg=profundo, fg=t["ui_texto"],
-                                   font=(titulo, 18), anchor="w")
+        linha_nome.pack(fill="x")
+        BotaoIcone(linha_nome, t, "plus", texto="Adicionar ao mapa", variante="acento",
+                   dica="Adicionar local, equipamento ou poste", comando=self.novo_diagrama
+                   ).pack(side="right", padx=(10, 0))
+        BotaoIcone(linha_nome, t, "upload", texto="Exportar KMZ",
+                   dica="Exportar locais e traçados para o Google Earth ou My Maps",
+                   comando=self.exportar_kml).pack(side="right")
+        BotaoIcone(linha_nome, t, "download", texto="Importar",
+                   dica="Importar KML, KMZ ou um diagrama .wasp.json",
+                   comando=self.importar).pack(side="right")
+        edicao = tk.Frame(linha_nome, bg=profundo)
+        edicao.pack(side="left", fill="x", expand=True)
+        self.lbl_cidade = tk.Label(edicao, text="", bg=profundo, fg=t["ui_texto"],
+                                   font=(titulo, 16), anchor="w", justify="left")
         self.lbl_cidade.pack(side="left")
-        self.bt_editar_cidade = BotaoIcone(linha_nome, t, "pencil", dica="Editar o nome",
+        self.bt_editar_cidade = BotaoIcone(edicao, t, "pencil", dica="Editar o nome",
                                            comando=self.editar_cidade)
-        self.bt_editar_cidade.pack(side="left", padx=(10, 0), pady=(6, 0))
-        self.bt_excluir_cidade = BotaoIcone(linha_nome, t, "trash-2", dica="Excluir (vai pra lixeira)",
-                                            comando=self.excluir_cidade)
-        self.bt_excluir_cidade.pack(side="left", pady=(6, 0))
-        self.resumo = tk.Frame(self.cab_cidade, bg=profundo)
-        self.resumo.pack(anchor="w", pady=(6, 0))
-        # B0.50: quem documenta e como esta o mapa de ruas pro celular
+        self.bt_editar_cidade.pack(side="left", padx=(8, 0))
+        self.bt_excluir_cidade = BotaoIcone(edicao, t, "trash-2", dica="Mover para a lixeira",
+                                           comando=self.excluir_cidade)
+        self.bt_excluir_cidade.pack(side="left")
+        edicao.bind("<Configure>", lambda e: self.lbl_cidade.configure(wraplength=max(110, e.width - 80)))
+
         self.barra_diagramas = tk.Frame(self.direita, bg=profundo)
-        self.barra_diagramas.pack(fill="x", padx=30, pady=(16, 10))
-        BotaoIcone(self.barra_diagramas, t, "plus", texto="Adicionar ao mapa", variante="acento",
-                   dica="POP, CEO, CTO, Reserva Técnica ou Falha",
-                   comando=self.novo_diagrama).pack(side="left")
-        self.bt_abrir = BotaoIcone(self.barra_diagramas, t, "folder-open", texto="Abrir",
-                                   variante="normal", comando=self.abrir_escolhido)
-        self.bt_abrir.pack(side="left", padx=(6, 0))
-        BotaoIcone(self.barra_diagramas, t, "download", texto="Importar",
-                   dica="KML / KMZ (Google Earth, My Maps) ou um diagrama .wasp.json",
-                   comando=self.importar).pack(side="left", padx=(6, 0))
-        BotaoIcone(self.barra_diagramas, t, "upload", texto="Exportar KMZ",
-                   dica="Gera um KMZ com os itens e os traçados (abre no Google Earth / My Maps)",
-                   comando=self.exportar_kml).pack(side="left", padx=(6, 0))
-        self.bt_tracados = BotaoIcone(self.barra_diagramas, t, "spline", texto="Traçados",
-                                      dica="Linhas importadas do KML/KMZ (traçado de cabo, rota)",
-                                      comando=self.abrir_tracados)
-        self.tracados = []
+        self.resumo = tk.Frame(self.barra_diagramas, bg=profundo)
         self.bt_fonte_mapa = BotaoIcone(self.barra_diagramas, t, "map", texto="Mapa escuro",
-                                        dica="Trocar entre mapa de ruas, mapa escuro e satélite",
+                                        dica="Alternar entre ruas, mapa escuro e satélite",
                                         comando=self._trocar_fonte_mapa)
         self.bt_fonte_mapa.pack(side="right")
         BotaoIcone(self.barra_diagramas, t, "maximize-2", dica="Enquadrar todos no mapa",
-                   comando=lambda: self.mapa_cidade.enquadrar()).pack(side="right", padx=(0, 4))
-        # B0.44: o mapa da cidade com os equipamentos, e a lista ao lado
+                   comando=lambda: self.mapa_cidade.enquadrar()).pack(side="right")
+        self.bt_tracados = BotaoIcone(self.barra_diagramas, t, "spline", texto="Traçados",
+                                      dica="Linhas importadas de KML ou KMZ", comando=self.abrir_tracados)
+        self.tracados = []
+        self.resumo.pack(side="left", fill="x", expand=True)
         self.area = tk.Frame(self.direita, bg=profundo)
-        self.area.pack(fill="both", expand=True, padx=(30, 18), pady=(0, 18))
-        coluna = tk.Frame(self.area, bg=profundo, width=ppx(320))
+        self._organizar_mapa()
+
+        # O painel lateral concentra lista e fotos. O mapa mantém o enquadramento
+        # entre o primeiro e o segundo clique, mesmo quando o local tem imagens.
+        painel = t["ui_painel"]
+        coluna = tk.Frame(self.area, bg=painel, width=ppx(330), highlightthickness=1,
+                          highlightbackground=t["ui_borda"], highlightcolor=t["ui_borda"])
         coluna.pack(side="right", fill="y", padx=(14, 0))
         coluna.pack_propagate(False)
-        tk.Label(coluna, text="Diagramas", bg=profundo, fg=t["ui_texto"],
-                 font=(titulo, 11), anchor="w").pack(fill="x", pady=(0, 8))
-        self.lista_diagramas = ListaRolavel(coluna, t, fundo=profundo)
+        cab_lista = tk.Frame(coluna, bg=painel)
+        cab_lista.pack(fill="x", padx=(14, 8), pady=8)
+        self.titulo_lista = tk.Label(cab_lista, text="Locais", bg=painel,
+                                     fg=t["ui_texto"], font=(titulo, 11))
+        self.titulo_lista.pack(side="left")
+        self.bt_abrir = BotaoIcone(cab_lista, t, "folder-open", texto="Abrir",
+                                   dica="Abrir o local selecionado (Enter)", comando=self.abrir_escolhido)
+        self.bt_abrir.pack(side="right")
+        tk.Frame(coluna, bg=t["ui_borda"], height=1).pack(fill="x")
+        self.faixa_fotos = tk.Frame(coluna, bg=painel)
+        self.lista_diagramas = ListaRolavel(coluna, t, fundo=painel)
         self.lista_diagramas.pack(fill="both", expand=True)
         self._icones_mapa = icones_do_mapa()
         pilha = tk.Frame(self.area, bg=profundo)
         pilha.pack(side="left", fill="both", expand=True)
-        # B0.87: fotos do local escolhido, fixas embaixo do mapa
         self._fotos_faixa = {}
-        # (altura fixa e sempre visivel: o mapa nao muda de tamanho ao escolher um
-        # local - senao o pino sai de baixo do mouse e o clique duplo erra)
-        self.faixa_fotos = tk.Frame(pilha, bg=t["ui_painel"], highlightthickness=1,
-                                    highlightbackground=t["ui_borda"], height=ppx(168))
-        self.faixa_fotos.pack_propagate(False)
-        self.faixa_fotos.pack(side="bottom", fill="x", pady=(10, 0))
         self.mapa_cidade = mapa.MapaWidget(
             pilha, t, largura=ppx(500), altura=ppx(380), modo="ver",
             ao_escolher=self._escolheu_no_mapa,
@@ -7140,18 +7132,50 @@ class TelaInicio(tk.Frame):
         self.aviso_botoes = tk.Frame(self.aviso, bg=profundo)
         self.aviso_botoes.pack()
 
-        # ----- login (cobre tudo abaixo do cabecalho) -----
-        self.login = tk.Frame(self, bg=profundo)
-        cartao = tk.Frame(self.login, bg=t["ui_painel"], highlightthickness=1,
-                          highlightbackground=t["ui_borda"])
-        cartao.place(relx=0.5, rely=0.46, anchor="center")
-        caixa = tk.Frame(cartao, bg=t["ui_painel"])
-        caixa.pack(padx=34, pady=28)
-        tk.Label(caixa, image=nix_ui.logo(64), bg=t["ui_painel"]).pack(pady=(0, 10))
-        self.form = PainelAcesso(caixa, t, fonte, titulo, self._entrou)
-        self.form.pack(fill="x")
-
+        # A marca ocupa uma coluna própria. A outra rola quando o cadastro
+        # ou a mensagem de validação não cabem numa tela de pouca altura.
+        self.login = tk.Frame(self, bg=painel)
+        marca = tk.Canvas(self.login, bg=profundo, highlightthickness=0, bd=0)
+        marca.place(x=0, y=0, relwidth=0.44, relheight=1)
+        marca.bind("<Configure>", self._identidade)
+        links = tk.Frame(marca, bg=profundo)
+        links.place(relx=0.5, rely=0.92, anchor="center")
+        BotaoIcone(links, t, "settings-2", texto="Configurações",
+                   comando=app.acao_configuracoes).pack(side="left", padx=4)
+        BotaoIcone(links, t, "circle-help", texto="Como usar",
+                   comando=app.acao_ajuda).pack(side="left", padx=4)
+        acesso = ListaRolavel(self.login, t, fundo=painel)
+        acesso.place(relx=0.44, y=0, relwidth=0.56, relheight=1)
+        self.form = PainelAcesso(acesso.corpo, t, fonte, titulo, self._entrou)
+        self.form.pack()
+        def alinhar(_evento):
+            altura = max(16, (acesso.winfo_height() - self.form.winfo_reqheight()) // 2)
+            self.form.pack_configure(pady=altura)
+        acesso.bind("<Configure>", alinhar, add="+")
+        self.form.bind("<Configure>", alinhar, add="+")
+        acesso.ligar_roda()
         self.bind_all("<Return>", self._enter, add="+")
+
+    def _identidade(self, evento):
+        """Feixe de fibras com terminações, separado dos campos do formulário."""
+        c, w, h = evento.widget, evento.width, evento.height
+        c.delete("all")
+        fundo, tinta = TEMA["ui_profundo"], TEMA["ui_acento"]
+        for i in range(6):
+            y = int(h * .70) + ppx(8 * i)
+            x = int(w * .47) - ppx(4 * i)
+            ponta = int(w * .70) + ppx((5 - i) * 18)
+            desvio = ppx(36)
+            cor = misturar(fundo, tinta, .24 + .055 * i)
+            c.create_line(0, y, x, y, x + desvio, y + desvio, ponta, y + desvio,
+                          width=ppx(2), fill=cor)
+            c.create_oval(ponta - ppx(3), y + desvio - ppx(3), ponta + ppx(3), y + desvio + ppx(3),
+                          fill=tinta, outline=fundo)
+        c.create_image(w / 2, h * .38, image=nix_ui.logo_emblema())
+        c.create_text(w / 2, h * .38 + ppx(125), text=APP_NOME, font=(self.app.fonte_titulo, 25),
+                      fill=TEMA["ui_texto"])
+        c.create_text(w / 2, h * .38 + ppx(162), text="Documentação de redes ópticas",
+                      fill=TEMA["ui_texto_fraco"], font=(self.app.fonte_ui, 11))
 
     # ---------------- estado ----------------
     @property
@@ -7168,6 +7192,8 @@ class TelaInicio(tk.Frame):
 
     def _mostrar_login(self, mensagem=""):
         self.corpo.pack_forget()
+        self.topo.pack_forget()
+        self.linha_topo.pack_forget()
         self.login.pack(fill="both", expand=True)
         if self.form.modo != "entrar":
             self.form.montar("entrar")
@@ -7219,7 +7245,9 @@ class TelaInicio(tk.Frame):
             self._mostrar_login()
             return
         self.login.pack_forget()
-        if not self.corpo.winfo_ismapped():
+        if not self.corpo.winfo_manager():
+            self.topo.pack(fill="x", ipady=7)
+            self.linha_topo.pack(fill="x")
             self.corpo.pack(fill="both", expand=True)
         info = self.conexao.info
         self.lbl_empresa.configure(text="%s  ·  %s" % (info.get("empresa_nome") or info.get("empresa", ""),
@@ -7239,7 +7267,7 @@ class TelaInicio(tk.Frame):
             ativa = chave == self.aba
             qtd = len([c for c in self.todas if categoria_de(c) == chave])
             rotulo.configure(text="%s%s" % (ABAS_INICIO[chave][0], "  %d" % qtd if qtd else ""),
-                             fg=t["ui_texto"] if ativa else t["ui_texto_fraco"])
+                             fg=t["ui_acento"] if ativa else t["ui_texto_fraco"])
             traco.configure(bg=t["ui_acento"] if ativa else t["ui_fundo"])
 
     def trocar_aba(self, chave):
@@ -7260,7 +7288,6 @@ class TelaInicio(tk.Frame):
         icone = ABAS_INICIO[self.aba][2]
         self._pintar_abas()
         self.cidades = lista
-        self.lbl_qtd_cidades.configure(text="")
         self.lista_cidades.limpar()
         self.linhas_cidade = {}
         for cidade in lista:
@@ -7269,7 +7296,7 @@ class TelaInicio(tk.Frame):
                                "%d diagrama%s" % (qtd, "" if qtd == 1 else "s"),
                                ao_clicar=lambda c=cidade: self.escolher_cidade(c),
                                ao_duplo=lambda c=cidade: self.escolher_cidade(c),
-                               fonte=self.app.fonte_ui)
+                               fonte=self.app.fonte_ui, fonte_titulo=self.app.fonte_titulo)
             linha.pack(fill="x", pady=1)
             self.linhas_cidade[cidade["id"]] = linha
         self.lista_cidades.ligar_roda()
@@ -7330,12 +7357,15 @@ class TelaInicio(tk.Frame):
                               comando=comando).pack(side="left", padx=3)
         self.aviso.place(relx=0.5, rely=0.45, anchor="center")
 
+    def _organizar_mapa(self):
+        self.cab_cidade.pack(fill="x", padx=18, pady=(14, 2))
+        self.barra_diagramas.pack(fill="x", padx=18, pady=(0, 8))
+        self.area.pack(fill="both", expand=True, padx=18, pady=(0, 16))
+
     def _esconder_aviso(self):
         self.aviso.place_forget()
         if not self.cab_cidade.winfo_ismapped():
-            self.cab_cidade.pack(fill="x", padx=32, pady=(24, 4))
-            self.barra_diagramas.pack(fill="x", padx=30, pady=(16, 10))
-            self.area.pack(fill="both", expand=True, padx=(30, 18), pady=(0, 18))
+            self._organizar_mapa()
 
     def _chave_ultima(self):
         return "ultimo_backbone" if self.aba == "backbone" else "ultima_cidade"
@@ -7355,7 +7385,7 @@ class TelaInicio(tk.Frame):
         self._esconder_aviso()
         self.lbl_cidade.configure(text=cidade["titulo"])
         if self._pode_excluir():
-            self.bt_excluir_cidade.pack(side="left", pady=(6, 0))
+            self.bt_excluir_cidade.pack(side="left")
         else:
             self.bt_excluir_cidade.pack_forget()
         self.listar_diagramas()
@@ -7375,7 +7405,7 @@ class TelaInicio(tk.Frame):
                 Selo(self.resumo, tipo, cor_do_local(tipo), profundo,
                      self.app.fonte_ui).pack(side="left")
                 tk.Label(self.resumo, text=str(qtd), bg=profundo, fg=t["ui_texto"],
-                         font=(self.app.fonte_ui, 9)).pack(side="left", padx=(5, 14))
+                         font=(self.app.fonte_ui, 9)).pack(side="left", padx=(3, 10))
         outros = len([i for i in itens if i["tipo"] not in COR_LOCAL])
         if outros:
             tk.Label(self.resumo, text="%d sem tipo" % outros, bg=profundo,
@@ -7383,7 +7413,7 @@ class TelaInicio(tk.Frame):
                                                                                padx=(0, 14))
         sem_local = len([i for i in itens if not i["tem_coordenada"] and not i["erro"]])
         if sem_local:
-            tk.Label(self.resumo, text="%d sem localização no mapa" % sem_local, bg=profundo,
+            tk.Label(self.resumo, text="%d sem GPS" % sem_local, bg=profundo,
                      fg=t["ui_aviso"], font=(self.app.fonte_ui, 9)).pack(side="left")
 
     def listar_diagramas(self):
@@ -7409,7 +7439,7 @@ class TelaInicio(tk.Frame):
             tracados = []
         if tracados:
             self.bt_tracados.configure(text="Traçados (%d)" % len(tracados))
-            self.bt_tracados.pack(side="left", padx=(6, 0))
+            self.bt_tracados.pack(side="right", before=self.resumo)
         else:
             self.bt_tracados.pack_forget()
         return tracados
@@ -7417,10 +7447,10 @@ class TelaInicio(tk.Frame):
     def _remontar_lista(self, itens):
         t = TEMA
         self.lista_diagramas.limpar()
+        self.titulo_lista.configure(text="Locais   %d" % len(itens))
         self.linhas_diagrama = {}
         if not itens:
-            caixa = tk.Frame(self.lista_diagramas.corpo, bg=t["ui_painel"],
-                             highlightthickness=1, highlightbackground=t["ui_borda"])
+            caixa = tk.Frame(self.lista_diagramas.corpo, bg=t["ui_painel"])
             caixa.pack(fill="x", pady=(4, 0))
             tk.Label(caixa, text="Nenhum diagrama %s ainda" % (
                          "neste backbone" if categoria_de(self.cidade) == "backbone" else "nesta cidade"),
@@ -7475,9 +7505,9 @@ class TelaInicio(tk.Frame):
                     partes.append(quantos(len(item["imagens"]), "foto").replace(" ", " "))
             if nuvem.pendente_de(self.cidade["id"], item["id"]):
                 partes.append("alterações deste PC aguardando envio")
-            quando = "alterado em %s" % _quando(item["modificado"])
+            quando = _quando(item["modificado"])
             if item.get("alterado_por"):
-                quando += " por %s" % item["alterado_por"]
+                quando += "  ·  por %s" % item["alterado_por"]
             cor_tipo = cor_do_local(item["tipo"])
             selo = (item["tipo"], cor_tipo) if cor_tipo else None
             linha = LinhaLista(self.lista_diagramas.corpo, t,
@@ -7489,7 +7519,8 @@ class TelaInicio(tk.Frame):
                                estilo="cartao", selo=selo,
                                cor_icone=cor_tipo,
                                acoes=self._acoes_diagrama(item))
-            linha.pack(fill="x", pady=4)
+            linha.pack(fill="x")
+            tk.Frame(self.lista_diagramas.corpo, bg=t["ui_borda"], height=1).pack(fill="x", padx=(44, 12))
             self.linhas_diagrama[item["id"]] = linha
         self.lista_diagramas.ligar_roda()
 
@@ -7781,6 +7812,8 @@ class TelaInicio(tk.Frame):
 
     def _escolher_diagrama(self, item, no_mapa=False):
         self.diagrama_escolhido = item["id"]
+        if "titulo" not in item:
+            item = self._item(self.diagrama_escolhido) or item
         for did, linha in self.linhas_diagrama.items():
             linha.marcar(did == item["id"])
         if no_mapa:
@@ -7788,60 +7821,57 @@ class TelaInicio(tk.Frame):
             self.mapa_cidade.escolher(item.get("poste") or item.get("junto_de") or item["id"],
                                       centralizar=True)
         self._mostrar_faixa_fotos(item)
+        if no_mapa:
+            # A ficha reduz a altura útil da lista. Não desloque linhas que
+            # continuam visíveis, para preservar o duplo clique.
+            lista = self.lista_diagramas
+            linha = self.linhas_diagrama.get(item["id"])
+            if linha:
+                lista.update_idletasks()
+                fim = linha.winfo_y() + linha.winfo_height()
+                altura = lista.tela.winfo_height()
+                if fim > lista.tela.canvasy(altura):
+                    lista.tela.yview_moveto((fim - altura) / max(1, lista.corpo.winfo_height()))
 
     # ---------------- fotos do local (B0.87) ----------------
-    MAX_FOTOS_FAIXA = 6
+    MAX_FOTOS_FAIXA = 3
 
     def _mostrar_faixa_fotos(self, item):
-        """Faixa embaixo do mapa: observacao e fotos do item escolhido (B0.87/B0.88)."""
+        """Detalhes do local na base da lista, sem cobrir os marcadores."""
         t = TEMA
         faixa = self.faixa_fotos
         for filho in faixa.winfo_children():
             filho.destroy()
-        painel, fonte = t["ui_painel"], self.app.fonte_ui
         if item is None:
-            vazio = tk.Frame(faixa, bg=painel)
-            vazio.place(relx=0.5, rely=0.5, anchor="center")
-            tk.Label(vazio, image=nix_ui.icone("map-pin", "fraco"), bg=painel).pack()
-            tk.Label(vazio, text="Escolha um item no mapa ou na lista para ver a observação e as fotos.",
-                     bg=painel, fg=t["ui_texto_fraco"], font=(fonte, 9)).pack(pady=(6, 0))
+            faixa.pack_forget()
             return
+        faixa.pack(side="bottom", fill="x", before=self.lista_diagramas)
+        painel, fonte = t["ui_painel"], self.app.fonte_ui
         imagens = item.get("imagens") or []
+        tk.Frame(faixa, height=2, bg=t["ui_selecao"]).pack(fill="x")
         cab = tk.Frame(faixa, bg=painel)
-        cab.pack(fill="x", padx=12, pady=(8, 2))
-        cor = cor_do_local(item.get("tipo"))
-        tk.Label(cab, image=nix_ui.icone(ICONE_LOCAL.get(item.get("tipo"), "map-pin"),
-                                         cor or "fraco", 14), bg=painel).pack(side="left")
-        tk.Label(cab, text="%s  ·  %s" % (mapa.ROTULO_TIPO_LOCAL.get(item.get("tipo"), item.get("tipo") or ""),
-                                          item.get("titulo") or ""),
-                 bg=painel, fg=t["ui_texto"], font=(self.app.fonte_titulo, 10)).pack(side="left", padx=(6, 0))
-        nix_ui.BotaoIcone(cab, t, "image-plus", texto="Anexar foto", variante="acento",
-                          comando=lambda i=item: self.abrir_fotos(i, anexar=True)).pack(side="right")
-        nix_ui.BotaoIcone(cab, t, "message-square-text", texto="Observação",
-                          comando=lambda i=item: self.editar_observacao(i)).pack(side="right", padx=(0, 6))
+        cab.pack(fill="x", padx=(12, 6), pady=(6, 0))
+        nix_ui.BotaoIcone(cab, t, "image-plus", dica="Anexar foto",
+                          comando=lambda: self.abrir_fotos(item, anexar=True)).pack(side="right")
+        nix_ui.BotaoIcone(cab, t, "message-square-text", dica="Editar observação",
+                          comando=lambda: self.editar_observacao(item)).pack(side="right")
         if imagens:
-            nix_ui.BotaoIcone(cab, t, "image", texto="Ver fotos (%d)" % len(imagens),
-                              comando=lambda i=item: self.abrir_fotos(i)).pack(side="right", padx=(0, 6))
+            nix_ui.BotaoIcone(cab, t, "image", dica="Ver fotos (%d)" % len(imagens),
+                              comando=lambda: self.abrir_fotos(item)).pack(side="right")
+        tk.Label(cab, text=item.get("titulo") or "", bg=painel, fg=t["ui_texto"], anchor="w",
+                 font=(self.app.fonte_titulo, 10)).pack(side="left", fill="x", expand=True)
         self._faixa_do_poste(faixa, item)
-        # observacao: 2 linhas no maximo (o resto na janela)
-        obs = (item.get("observacao") or "").strip()
-        linhas = obs.splitlines()
-        texto = " ".join(linhas)
-        if len(texto) > 180:
-            texto = texto[:178] + "..."
-        rotulo = tk.Label(faixa, text=texto or "Sem observação. Clique em Observação para escrever.",
-                          bg=painel, fg=t["ui_texto"] if obs else t["ui_texto_fraco"], anchor="w",
-                          justify="left", font=(fonte, 9), cursor="hand2", wraplength=ppx(560))
-        rotulo.pack(fill="x", padx=14, pady=(0, 4))
-        rotulo.bind("<Button-1>", lambda _e, i=item: self.editar_observacao(i))
-        corpo = tk.Frame(faixa, bg=painel)
-        corpo.pack(fill="x", padx=12, pady=(0, 8))
+        obs = " ".join((item.get("observacao") or "").split())
+        acao = tk.Label(faixa, text=textwrap.shorten(obs, width=86, placeholder="…") if obs
+                        else "Adicionar observação", bg=painel, fg=t["ui_texto_fraco"] if obs else t["ui_acento"],
+                        anchor="w", justify="left", font=(fonte, 9), cursor="hand2", wraplength=ppx(288))
+        acao.pack(fill="x", padx=12, pady=(0, 10))
+        acao.bind("<Button-1>", lambda _: self.editar_observacao(item))
         if not imagens:
-            tk.Label(corpo, text="Nenhuma foto ainda. Anexe a foto da caixa, do poste ou do lugar.",
-                     bg=painel, fg=t["ui_texto_fraco"], font=(fonte, 8), anchor="w",
-                     justify="left").pack(fill="x", pady=(2, 4))
             return
-        larg, alt = ppx(96), ppx(68)
+        corpo = tk.Frame(faixa, bg=painel)
+        corpo.pack(fill="x", padx=12, pady=(0, 12))
+        larg, alt = ppx(82), ppx(58)
         for info in imagens[:self.MAX_FOTOS_FAIXA]:
             caixa = tk.Frame(corpo, bg=t["ui_profundo"], width=larg, height=alt, cursor="hand2")
             caixa.pack_propagate(False)
@@ -7861,29 +7891,14 @@ class TelaInicio(tk.Frame):
             mais.bind("<Button-1>", lambda _e, i=item: self.abrir_fotos(i))
 
     def _faixa_do_poste(self, faixa, item):
-        """B1.8: na faixa do poste, os equipamentos presos nele (clique abre);
-        na de um equipamento preso, o poste onde ele esta."""
+        """Mostra o acesso aos equipamentos ou ao poste do local selecionado."""
         t, painel, fonte = TEMA, TEMA["ui_painel"], self.app.fonte_ui
         if item.get("tipo") == "POSTE":
             linha = tk.Frame(faixa, bg=painel)
             linha.pack(fill="x", padx=12, pady=(2, 4))
-            nix_ui.BotaoIcone(linha, t, "box", texto="Equipamentos do poste",
-                              comando=lambda i=item: self.abrir_poste(i)).pack(side="right")
             no_poste = no_lugar_do_poste(item)
-            if not no_poste:
-                tk.Label(linha, text="Nenhum equipamento neste poste ainda.", bg=painel,
-                         fg=t["ui_texto_fraco"], font=(fonte, 9)).pack(side="left", padx=(2, 0))
-            for e in no_poste[:6]:
-                cor = cor_do_local(e["tipo"])
-                chip = tk.Label(linha, text=" " + e["titulo"], compound="left", cursor="hand2",
-                                image=nix_ui.icone(ICONE_LOCAL.get(e["tipo"], "file-text"), cor or "fraco", 14),
-                                bg=misturar(painel, cor or "#888888", 0.14), fg=t["ui_texto"],
-                                font=(fonte, 9), padx=6, pady=2)
-                chip.pack(side="left", padx=(0, 6))
-                chip.bind("<Button-1>", lambda _e, did=e["id"]: self.abrir_item(did))
-            if len(no_poste) > 6:
-                tk.Label(linha, text="+%d" % (len(no_poste) - 6), bg=painel, fg=t["ui_texto"],
-                         font=(fonte, 9)).pack(side="left")
+            nix_ui.BotaoIcone(linha, t, "box", texto="Equipamentos do poste (%d)" % len(no_poste),
+                              variante="suave", comando=lambda: self.abrir_poste(item)).pack(fill="x")
         elif item.get("poste") or item.get("junto_de"):
             poste = self._item(item.get("poste") or item["junto_de"])
             if poste is not None:
@@ -7891,7 +7906,7 @@ class TelaInicio(tk.Frame):
                     "No poste %s (a localização é a do poste)" % poste["titulo"] if item.get("poste")
                     else "No mesmo lugar do poste %s, sem vínculo (clique para ver o poste)" % poste["titulo"]),
                                   image=nix_ui.icone("local-poste", cor_do_local("POSTE"), 14), compound="left",
-                                  bg=painel, fg=t["ui_texto"], font=(fonte, 9), anchor="w", cursor="hand2")
+                                  bg=painel, fg=t["ui_texto"], font=(fonte, 9), anchor="w", cursor="hand2", wraplength=ppx(260), justify="left")
                 rotulo.pack(fill="x", padx=14, pady=(2, 4))
                 rotulo.bind("<Button-1>", lambda _e, p=poste: self.abrir_poste(p))
 
@@ -9172,6 +9187,8 @@ class App(tk.Tk):
         except Exception:
             self.fonte_ui = "TkDefaultFont"
             self.fonte_titulo = "TkDefaultFont"
+        self.fonte_acao = tkfont.Font(self, name="WaspAction", family=self.fonte_titulo, size=10,
+                                      exists="WaspAction" in tkfont.names(self))
 
         estilo = ttk.Style(self)
         try:
@@ -9194,13 +9211,13 @@ class App(tk.Tk):
                          foreground=t["ui_texto_fraco"])
 
         estilo.configure("TButton", background=t["ui_painel"], foreground=t["ui_texto"],
-                         borderwidth=0, focusthickness=0, padding=(6, 6),
+                         borderwidth=0, focusthickness=0, padding=(9, 7),
                          relief="flat", anchor="center")
         estilo.map("TButton",
                    background=[("pressed", t["ui_acento"]), ("active", t["ui_hover"])],
                    foreground=[("pressed", t["ui_acento_texto"])])
         estilo.configure("Acento.TButton", background=t["ui_acento"],
-                         foreground=t["ui_acento_texto"])
+                         foreground=t["ui_acento_texto"], font="WaspAction")
         estilo.map("Acento.TButton", background=[("active", t.get("ui_acento_hover", t["ui_acento"]))])
         estilo.configure("Discreto.TButton", background=t["ui_fundo"],
                          foreground=t["ui_texto_fraco"], padding=(2, 5),
@@ -9210,7 +9227,7 @@ class App(tk.Tk):
 
         estilo.configure("Treeview", background=t["ui_painel"],
                          fieldbackground=t["ui_painel"], foreground=t["ui_texto"],
-                         borderwidth=0, rowheight=22)
+                         borderwidth=0, rowheight=ppx(26))
         estilo.map("Treeview", background=[("selected", t["ui_acento"])],
                    foreground=[("selected", t["ui_acento_texto"])])
         estilo.configure("Treeview.Heading", background=t["ui_fundo"],
@@ -9219,7 +9236,7 @@ class App(tk.Tk):
         estilo.map("Treeview.Heading", background=[("active", t["ui_hover"])])
         estilo.configure("Lateral.Treeview", background=t["ui_fundo"],
                          fieldbackground=t["ui_fundo"], foreground=t["ui_texto"],
-                         borderwidth=0, rowheight=24, indent=14)
+                         borderwidth=0, rowheight=ppx(25), indent=14)
         estilo.map("Lateral.Treeview", background=[("selected", t["ui_hover"])],
                    foreground=[("selected", t["ui_acento"])])
         estilo.layout("Lateral.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
@@ -9227,10 +9244,14 @@ class App(tk.Tk):
         for classe in ("TEntry", "TCombobox", "TSpinbox"):
             estilo.configure(classe, fieldbackground=t["ui_campo"],
                              background=t["ui_campo"], foreground=t["ui_texto"],
-                             bordercolor=t["ui_borda"], arrowcolor=t["ui_texto_fraco"],
-                             insertcolor=t["ui_texto"], padding=4)
+                             bordercolor=t["ui_contorno"], arrowcolor=t["ui_texto_fraco"],
+                             insertcolor=t["ui_texto"], padding=(7, 5))
+            estilo.map(classe, bordercolor=[("focus", t["ui_acento"])])
+            estilo.configure("Acesso." + classe, padding=(10, 8))
         estilo.map("TCombobox", fieldbackground=[("readonly", t["ui_campo"])],
                    foreground=[("readonly", t["ui_texto"])])
+        self.option_add("*Toplevel.background", t["ui_fundo"])
+        self.option_add("*Frame.background", t["ui_fundo"])
         self.option_add("*TCombobox*Listbox.background", t["ui_painel"])
         self.option_add("*TCombobox*Listbox.foreground", t["ui_texto"])
         self.option_add("*TCombobox*Listbox.selectBackground", t["ui_acento"])
@@ -9340,16 +9361,19 @@ class App(tk.Tk):
 
         # ----- barra do topo -----
         barra = tk.Frame(self, bg=t["ui_fundo"])
-        barra.pack(fill="x", padx=14, pady=10)
+        barra.pack(fill="x", padx=14, pady=7)
         tk.Frame(self, bg=t["ui_borda"], height=1).pack(fill="x")
         BotaoIcone(barra, t, "house", dica="Início: cidades e diagramas",
                    comando=self.mostrar_inicio).pack(side="left", padx=(0, 8))
         marca = tk.Label(barra, image=nix_ui.logo_cabecalho(40), bg=t["ui_fundo"])
         marca.pack(side="left")
         nix_ui.Tooltip(marca, "%s %s" % (APP_NOME, VERSAO), t)
-        self.lbl_arquivo = tk.Label(barra, text="", bg=t["ui_fundo"], fg=t["ui_texto"],
+        self.lbl_arquivo = tk.Label(barra, text="", bg=t["ui_fundo"], fg=t["ui_texto"], justify="left",
                                     font=(self.fonte_titulo, 10))
         self.lbl_arquivo.pack(side="left", padx=(10, 0))
+        # Reserve espaço para o menu, o estado de envio e os controles à direita.
+        barra.bind("<Configure>", lambda e: self.lbl_arquivo.configure(
+            wraplength=max(ppx(180), e.width - ppx(740))))
         self.lbl_alterado = tk.Label(barra, text="", bg=t["ui_fundo"], fg=t["ui_acento"],
                                      font=(self.fonte_ui, 10))
         self.lbl_alterado.pack(side="left", padx=(4, 0))
@@ -9362,6 +9386,8 @@ class App(tk.Tk):
 
         self.botao_menu = BotaoIcone(barra, t, "ellipsis", dica="Menu")
         self.botao_menu.pack(side="right")
+        BotaoIcone(barra, t, "save", texto="Salvar", variante="acento", dica="Salvar (Ctrl+S)",
+                   comando=self.acao_salvar).pack(side="right", padx=(10, 8))
         self.menu_principal = nix_ui.MenuSuspenso(self.botao_menu, t, self._itens_menu(),
                                                   alinhar="direita")
         self.botao_menu.comando = self.menu_principal.abrir
@@ -9377,7 +9403,7 @@ class App(tk.Tk):
         partes = (tk.Label(self.campo_comando, image=nix_ui.icone("search", "fraco"),
                            bg=t["ui_painel"]),
                   tk.Label(self.campo_comando, text="Buscar comandos",
-                           bg=t["ui_painel"], fg=t["ui_texto_fraco"], width=24, anchor="w",
+                           bg=t["ui_painel"], fg=t["ui_texto_fraco"], width=18, anchor="w",
                            font=(self.fonte_ui, 9)),
                   tk.Label(self.campo_comando, text="Ctrl+K", bg=t["ui_borda"],
                            fg=t["ui_texto_fraco"], font=(self.fonte_ui, 8), padx=6))
@@ -9388,15 +9414,15 @@ class App(tk.Tk):
             parte.bind("<ButtonRelease-1>", lambda _e: self.abrir_paleta())
 
         # ----- barra lateral -----
-        lateral = tk.Frame(self, bg=t["ui_fundo"], width=ppx(280))
+        lateral = tk.Frame(self, bg=t["ui_fundo"], width=ppx(260))
         lateral.pack(side="left", fill="y")
         lateral.pack_propagate(False)
         topo = tk.Frame(lateral, bg=t["ui_fundo"])
-        topo.pack(fill="x", padx=(16, 8), pady=(6, 6))
+        topo.pack(fill="x", padx=(16, 8), pady=(12, 10))
         self.lbl_qtd_eq = tk.Label(topo, text="Equipamentos", bg=t["ui_fundo"],
-                                   fg=t["ui_texto_fraco"], font=(self.fonte_ui, 8))
+                                   fg=t["ui_texto"], font=(self.fonte_titulo, 11))
         self.lbl_qtd_eq.pack(side="left")
-        BotaoIcone(topo, t, "plus", dica="Novo equipamento",
+        BotaoIcone(topo, t, "plus", dica="Novo equipamento", variante="suave",
                    comando=self.acao_novo_equipamento).pack(side="right")
         BotaoIcone(topo, t, "layers", dica="Criar vários",
                    comando=self.acao_criar_lote).pack(side="right")
@@ -9435,8 +9461,6 @@ class App(tk.Tk):
             alvo.bind("<Button-4>", self._rolar_cartoes)
             alvo.bind("<Button-5>", self._rolar_cartoes)
         self.vazio = tk.Frame(self.quadro_cartoes, bg=t["ui_fundo"])
-        tk.Label(self.vazio, text="Nenhum equipamento ainda.", bg=t["ui_fundo"],
-                 fg=t["ui_texto_fraco"], font=(self.fonte_ui, 9)).pack(anchor="w", pady=(18, 10))
         BotaoIcone(self.vazio, t, "plus", texto="Novo equipamento", variante="acento",
                    comando=self.acao_novo_equipamento).pack(anchor="w", pady=2)
 
@@ -9462,7 +9486,8 @@ class App(tk.Tk):
                                  padx=14, pady=7, font=(self.fonte_ui, 9))
 
         # controles flutuando no canto do diagrama
-        flutuante = tk.Frame(direita, bg=t["ui_painel"])
+        flutuante = tk.Frame(direita, bg=t["ui_painel"], highlightthickness=1,
+                              highlightbackground=t["ui_borda"], highlightcolor=t["ui_borda"], padx=4, pady=3)
         flutuante.place(relx=1.0, rely=1.0, x=-18, y=-18, anchor="se")
         BotaoIcone(flutuante, t, "zoom-out", dica="Afastar", variante="normal",
                    comando=lambda: self.aplicar_zoom(1 / 1.2)).pack(side="left")
@@ -9482,7 +9507,9 @@ class App(tk.Tk):
                    comando=self.acao_organizar).pack(side="left")
 
         # B0.56: legenda fixa no canto (legivel em qualquer zoom)
-        self.painel_legenda = tk.Frame(direita, bg=t["ui_painel"], padx=12, pady=8)
+        self.painel_legenda = tk.Frame(direita, bg=t["ui_painel"], padx=10, pady=8,
+                                       highlightthickness=1, highlightbackground=t["ui_borda"],
+                                       highlightcolor=t["ui_borda"])
         self._legenda_atual = None
 
         self.menu_contexto = nix_ui.MenuSuspenso(self.canvas, t, [])
@@ -9509,8 +9536,8 @@ class App(tk.Tk):
             linhas.insert(0, ("SINAL", [("OK", t["uso"]), ("< -25 dBm", t["ui_aviso"]),
                                         ("< -28 dBm", t["ui_erro"])]))
         for i, (titulo, itens) in enumerate(linhas):
-            tk.Label(painel, text=espacado(titulo), bg=t["ui_painel"], fg=t["ui_texto_fraco"],
-                     font=(self.fonte_ui, 7), anchor="w").grid(row=i, column=0, sticky="w",
+            tk.Label(painel, text=titulo.capitalize(), bg=t["ui_painel"], fg=t["ui_texto_fraco"],
+                     font=(self.fonte_titulo, 9), anchor="w").grid(row=i, column=0, sticky="w",
                                                                pady=(0 if i == 0 else 4, 0))
             linha = tk.Frame(painel, bg=t["ui_painel"])
             linha.grid(row=i, column=1, sticky="w", padx=(6, 0), pady=(0 if i == 0 else 4, 0))
@@ -9798,7 +9825,7 @@ class App(tk.Tk):
         pot = self._potencias()
         self.cena = montar_cena(self.rede, self.porta_selecionada,
                                 destaque=self.destaque, selecao_lote=self.selecao_lote,
-                                potencias=pot, legenda_no_desenho=False)
+                                potencias=pot, com_legenda=False)
         self._desenhar_canvas()
         self._atualizar_legenda(pot)
         if centralizar:
@@ -9957,10 +9984,11 @@ class App(tk.Tk):
         c.xview_moveto(0)
         c.yview_moveto(0)
         familia = getattr(self, "fonte_ui", "TkDefaultFont")
-        c.create_text(cx, cy, text="Nenhum equipamento no diagrama", fill=t["ui_texto"],
-                      font=(familia, 12))
+        c.create_image(cx, cy - 72, image=nix_ui.logo(64))
+        c.create_text(cx, cy, text="Adicione o primeiro equipamento", fill=t["ui_texto"],
+                      font=(self.fonte_titulo, 16))
         c.create_text(cx, cy + 26, fill=t["ui_texto_fraco"], font=(familia, 9),
-                      text="Use Novo equipamento na barra lateral para começar.")
+                      text="Selecione + na barra lateral para começar.")
         if hasattr(self, "lbl_zoom"):
             self.lbl_zoom.configure(text="%d%%" % round(self.escala * 100))
 
@@ -10113,13 +10141,19 @@ class App(tk.Tk):
         if hasattr(self, "botao_local"):
             local = self.rede.local
             if mapa.local_preenchido(local):
-                texto = mapa.resumo_local(local, com_coordenada=False) or "Local sem nome"
+                nome = local.get("nome") or ""
+                tipo = local.get("tipo") or ""
+                texto = "  ·  ".join(p for p in (tipo, nome) if p) or "Localização"
+                if tipo and nome.upper().startswith(tipo.upper()):
+                    texto = nome
+                if cidade and nome == arquivo:
+                    texto = tipo or "Localização"
                 dica = mapa.resumo_local(local) + (
                     "\nClique para ver no mapa" if local["lat"] is not None
                     else "\nSem coordenada - clique para marcar no mapa")
             else:
                 texto, dica = "Definir localização", "Localização do diagrama no mapa"
-            self.botao_local.configure(text=texto)
+            self.botao_local.configure(text=texto, wraplength=ppx(150))
             self.dica_local.texto = dica
         self.lbl_zoom.configure(text="%d%%" % round(self.escala * 100))
 
@@ -11664,7 +11698,7 @@ class App(tk.Tk):
             return
         self.cena = montar_cena(self.rede, self.porta_selecionada, destaque=self.destaque,
                                 selecao_lote=self.selecao_lote, potencias=self._potencias(),
-                                legenda_no_desenho=False)
+                                com_legenda=False)
         # durante o arraste a origem fica parada: senao a vista pularia
         # quando o equipamento passasse da borda do diagrama
         self.cena.minx, self.cena.miny = self._origem_arraste

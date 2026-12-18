@@ -229,7 +229,7 @@ class Tooltip:
         self.janela.configure(bg=self.tema["ui_borda"])
         rotulo = tk.Label(self.janela, text=self.texto, bg=self.tema["ui_painel"],
                           fg=self.tema["ui_texto"], padx=8, pady=4,
-                          font=("TkDefaultFont", 8))
+                          font="TkSmallCaptionFont")
         rotulo.pack(padx=1, pady=1)
         self.janela.update_idletasks()
         self.janela.geometry("+%d+%d" % (x - self.janela.winfo_width() // 2, y))
@@ -245,7 +245,7 @@ class Tooltip:
 
 class BotaoIcone(tk.Label):
     """Botao plano: icone (e texto opcional), fundo muda ao passar o mouse.
-    variante: 'normal' | 'acento' | 'fantasma' (sem fundo ate o hover)."""
+    variante: 'normal' | 'acento' | 'suave' | 'fantasma' (sem fundo ate o hover)."""
 
     def __init__(self, pai, tema, nome_icone=None, texto="", comando=None, dica=None,
                  variante="fantasma", fonte=None, largura=None):
@@ -255,8 +255,8 @@ class BotaoIcone(tk.Label):
         cores = self._cores()
         super().__init__(pai, text=texto, compound="left" if texto else "center",
                          bg=cores["fundo"], fg=cores["texto"], cursor="hand2",
-                         padx=10 if texto else 7, pady=6,
-                         font=fonte or ("TkDefaultFont", 9), bd=0)
+                         padx=11 if texto else 7, pady=7, takefocus=True,
+                         font=fonte or ("WaspAction" if variante == "acento" else "TkDefaultFont"), bd=0)
         if largura:
             self.configure(width=largura)
         elif not texto:
@@ -266,6 +266,10 @@ class BotaoIcone(tk.Label):
         self.bind("<Enter>", self._entrar)
         self.bind("<Leave>", self._sair)
         self.bind("<ButtonRelease-1>", self._clicar)
+        self.bind("<space>", self._clicar)
+        self.bind("<Return>", self._clicar)
+        self.bind("<FocusIn>", self._entrar)
+        self.bind("<FocusOut>", self._sair)
         if dica:
             Tooltip(self, dica, tema)
 
@@ -274,6 +278,9 @@ class BotaoIcone(tk.Label):
         if self.variante == "acento":
             return {"fundo": t.get("ui_acento_hover", t["ui_acento"]) if hover else t["ui_acento"],
                     "texto": t["ui_acento_texto"], "icone": "escuro"}
+        if self.variante == "suave":
+            return {"fundo": t["ui_selecao"] if hover else t["ui_hover"],
+                    "texto": t["ui_acento"], "icone": "acento"}
         if self.variante == "normal":
             return {"fundo": t["ui_hover"] if hover else t["ui_painel"],
                     "texto": t["ui_texto"], "icone": "texto"}
@@ -300,6 +307,7 @@ class BotaoIcone(tk.Label):
     def _clicar(self, _=None):
         if self.comando:
             self.comando()
+        return "break"
 
 
 def dentro_de(widget, container):
@@ -352,6 +360,7 @@ class MenuSuspenso:
         corpo = tk.Frame(self.janela, bg=t["ui_painel"], padx=4, pady=4)
         corpo.pack(padx=1, pady=1)
         self.linhas = []
+        com_atalhos = any(i and i[2] for i in self.itens)
         for item in self.itens:
             if item is None:
                 tk.Frame(corpo, bg=t["ui_borda"], height=1).pack(fill="x", pady=4, padx=6)
@@ -363,12 +372,13 @@ class MenuSuspenso:
                            bg=t["ui_painel"], width=26)
             img.pack(side="left", padx=(4, 2), pady=5)
             rot = tk.Label(linha, text=texto, bg=t["ui_painel"], fg=t["ui_texto"],
-                           anchor="w", width=34, font=("TkDefaultFont", 9))
+                           anchor="w", width=34 if com_atalhos else 25, font="TkDefaultFont")
             rot.pack(side="left")
             ata = tk.Label(linha, text=atalho or "", bg=t["ui_painel"],
-                           fg=t["ui_texto_fraco"], font=("TkDefaultFont", 8), width=8,
+                           fg=t["ui_texto_fraco"], font="TkSmallCaptionFont", width=8,
                            anchor="e")
-            ata.pack(side="left", padx=(8, 8))
+            if com_atalhos:
+                ata.pack(side="left", padx=(8, 8))
             self.linhas.append((texto, comando))
 
             def entrar(_e, partes=(linha, img, rot, ata), nome=nome_icone):
@@ -437,21 +447,21 @@ class CartaoEquipamento(tk.Frame):
 
     def __init__(self, pai, tema, eq, usadas, total, ao_clicar, ao_duplo=None):
         super().__init__(pai, bg=tema["ui_fundo"], cursor="hand2")
-        self.tema, self.eq_id = tema, eq.id
+        self.tema, self.eq_id, self.tipo = tema, eq.id, eq.tipo
         self.selecionado = False
         self.ao_clicar, self.ao_duplo = ao_clicar, ao_duplo
         self.img = tk.Label(self, image=icone(ICONE_POR_TIPO.get(eq.tipo, "box"), "fraco"),
                             bg=tema["ui_fundo"])
-        self.img.grid(row=0, column=0, rowspan=2, padx=(8, 10), pady=7, sticky="n")
+        self.img.grid(row=0, column=0, rowspan=2, padx=(12, 10), pady=10, sticky="n")
         self.nome = tk.Label(self, text=eq.nome, bg=tema["ui_fundo"], fg=tema["ui_texto"],
-                             anchor="w", font=("TkDefaultFont", 9))
-        self.nome.grid(row=0, column=1, sticky="we", pady=(6, 0))
+                             anchor="w", font="WaspAction")
+        self.nome.grid(row=0, column=1, sticky="we", pady=(9, 0))
         self.info = tk.Label(self, text="%s   ·   %d/%d" % (eq.tipo, usadas, total),
                              bg=tema["ui_fundo"], fg=tema["ui_texto_fraco"], anchor="w",
-                             font=("TkDefaultFont", 8))
+                             font="TkDefaultFont")
         self.info.grid(row=1, column=1, sticky="we")
-        self.barra = tk.Canvas(self, height=2, bg=tema["ui_borda"], highlightthickness=0, bd=0)
-        self.barra.grid(row=2, column=1, sticky="we", pady=(4, 8), padx=(0, 10))
+        self.barra = tk.Canvas(self, height=3, bg=tema["ui_borda"], highlightthickness=0, bd=0)
+        self.barra.grid(row=2, column=1, sticky="we", pady=(6, 10), padx=(0, 14))
         self.columnconfigure(1, weight=1)
         self.fracao = (usadas / float(total)) if total else 0.0
         self.barra.bind("<Configure>", self._desenhar_barra)
@@ -468,7 +478,7 @@ class CartaoEquipamento(tk.Frame):
         self.nome.configure(text=eq.nome)
         texto = "%s   ·   %d/%d" % (eq.tipo, usadas, total)
         self.info.configure(text=texto)
-        self.img.configure(image=icone(ICONE_POR_TIPO.get(eq.tipo, "box"), "fraco"))
+        self.tipo = eq.tipo
         self.fracao = (usadas / float(total)) if total else 0.0
         self._desenhar_barra()
 
@@ -483,12 +493,12 @@ class CartaoEquipamento(tk.Frame):
         largura = self.barra.winfo_width()
         cor = self.tema["ui_aviso"] if self.fracao >= 0.9 else self.tema["ui_ok"]
         if self.fracao > 0:
-            self.barra.create_rectangle(0, 0, max(2, largura * self.fracao), 2,
+            self.barra.create_rectangle(0, 0, max(2, largura * self.fracao), 3,
                                         fill=cor, outline="")
 
     def _fundo(self, hover=False):
         t = self.tema
-        cor = t["ui_painel"] if (self.selecionado or hover) else t["ui_fundo"]
+        cor = t["ui_selecao"] if self.selecionado else t["ui_hover"] if hover else t["ui_fundo"]
         for parte in (self, self.img, self.nome, self.info):
             parte.configure(bg=cor)
 
@@ -496,4 +506,5 @@ class CartaoEquipamento(tk.Frame):
         self.selecionado = sim
         t = self.tema
         self.nome.configure(fg=t["ui_acento"] if sim else t["ui_texto"])
+        self.img.configure(image=icone(ICONE_POR_TIPO.get(self.tipo, "box"), "acento" if sim else "fraco"))
         self._fundo()

@@ -1124,9 +1124,11 @@ checar(_atu19.falha_da_ultima_troca(_pasta_falha) is None, "sem marca, sem aviso
 open(os.path.join(_pasta_falha, _atu19.NOME_FALHA_TROCA), "w").close()
 checar(_atu19.falha_da_ultima_troca(_pasta_falha) and _atu19.falha_da_ultima_troca(_pasta_falha) is None,
        "a marca da troca que falhou vira aviso uma vez so")
-checar("upx=False" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "WaspFiber.spec"),
-                           encoding="utf-8").read(), "exe sem UPX (antivirus)")
-checar(VERSAO == "B1.9", "versao B1.9")
+checar("--noupx" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_windows.bat"),
+                          encoding="utf-8").read(), "exe sem UPX (antivirus)")
+checar(VERSAO == "B1.10", "versao B1.10")
+checar(_atu19.e_mais_nova(VERSAO, "B1.9") and not _atu19.e_mais_nova("B1.9", VERSAO),
+       "o atualizador reconhece B1.10 como mais nova que B1.9")
 
 print()
 if FALHAS:
