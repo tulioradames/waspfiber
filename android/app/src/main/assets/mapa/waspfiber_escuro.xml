@@ -27,6 +27,17 @@
         <line stroke="#163049" stroke-width="0.5" stroke-linecap="round" />
     </rule>
 
+    <!-- M1.9: fronteiras de estado (admin_level 4) e pais (2), tracejadas.
+         Municipio (8) nao esta no nordeste.map (o gerador nao guarda). -->
+    <rule e="way" k="boundary" v="administrative">
+        <rule e="way" k="admin_level" v="4">
+            <line stroke="#5C4F6E" stroke-width="1.1" stroke-dasharray="12,5" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="admin_level" v="2">
+            <line stroke="#76658C" stroke-width="1.6" stroke-dasharray="16,6" stroke-linecap="butt" />
+        </rule>
+    </rule>
+
     <!-- M0.40: predios so no zoom maximo e sem contorno -->
     <rule e="way" k="building" v="*" zoom-min="19">
         <area fill="#1A1F27" />
@@ -36,28 +47,28 @@
     <rule e="way" k="area" v="~|no|false">
         <!-- M0.40: sem caminhos de pedestre / trilhas (poluiam pracas e quarteiroes) -->
         <rule e="way" k="highway" v="service|living_street" zoom-min="17">
-            <line stroke="#07090C" stroke-width="0.75" stroke-linecap="round" />
+            <line stroke="#07090C" stroke-width="1.0" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="unclassified|residential|road" zoom-min="14">
-            <line stroke="#07090C" stroke-width="1.05" stroke-linecap="round" />
+            <line stroke="#07090C" stroke-width="1.45" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="tertiary|tertiary_link|secondary|secondary_link|primary|primary_link" zoom-min="10">
-            <line stroke="#07090C" stroke-width="1.5" stroke-linecap="round" />
+            <line stroke="#07090C" stroke-width="2.0" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="motorway|motorway_link|trunk|trunk_link">
-            <line stroke="#07090C" stroke-width="2.0" stroke-linecap="round" />
+            <line stroke="#07090C" stroke-width="2.6" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="service|living_street" zoom-min="17">
             <line stroke="#272F3A" stroke-width="0.6" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="unclassified|residential|road" zoom-min="14">
-            <line stroke="#353E4C" stroke-width="0.8" stroke-linecap="round" />
+            <line stroke="#353E4C" stroke-width="1.0" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="tertiary|tertiary_link|secondary|secondary_link|primary|primary_link" zoom-min="10">
-            <line stroke="#4A5464" stroke-width="1.2" stroke-linecap="round" />
+            <line stroke="#4A5464" stroke-width="1.5" stroke-linecap="round" />
         </rule>
         <rule e="way" k="highway" v="motorway|motorway_link|trunk|trunk_link">
-            <line stroke="#4A5464" stroke-width="1.6" stroke-linecap="round" />
+            <line stroke="#4A5464" stroke-width="2.0" stroke-linecap="round" />
         </rule>
     </rule>
     <rule e="way" k="railway" v="rail|tram|light_rail|subway|narrow_gauge" zoom-min="12">

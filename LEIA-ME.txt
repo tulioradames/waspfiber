@@ -1,4 +1,4 @@
-WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.10 / M1.8
+WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.10 / M1.9
 ==========================================================================
 
 COMO ABRIR
@@ -20,6 +20,13 @@ O QUE MUDOU NA B1.10 (Windows)
   do nome para ver as acoes disponiveis.
 - O mapa do Windows continua com as mesmas camadas e os mesmos niveis
   de zoom da B1.9.
+
+O QUE MUDOU NA M1.9 (Android)
+-----------------------------
+- MAPA BAIXADO NO MODO CLARO: ruas brancas com contorno mais marcado,
+  faceis de ver sobre o fundo.
+- FRONTEIRAS de estado e de pais aparecem tracejadas no mapa baixado
+  (claro e escuro). Os limites entre municipios nao vem no arquivo do mapa.
 
 O QUE MUDOU NA M1.8 (Android)
 -----------------------------
