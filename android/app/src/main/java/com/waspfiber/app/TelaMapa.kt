@@ -109,7 +109,6 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     var tracados by remember { mutableStateOf<List<Tracado>>(emptyList()) }
     var tracadoEscolhido by remember { mutableStateOf<Tracado?>(null) }     // M0.39
     var menuAberto by remember { mutableStateOf(false) }
-    var sobreMapa by remember { mutableStateOf(false) }
     var kmlLido by remember { mutableStateOf<Pair<String, Kml.Lido>?>(null) }
     var importando by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }
     var cancelarImport by remember { mutableStateOf(false) }
@@ -354,32 +353,6 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
 
     val semLocal = itens.orEmpty().filter { it.lat == null }
 
-    if (sobreMapa) {
-        val abrir = androidx.compose.ui.platform.LocalUriHandler.current
-        fun consultar(url: String) {
-            try { abrir.openUri(url) }
-            catch (_: IllegalArgumentException) { toast("Nenhum navegador disponível.") }
-        }
-        AlertDialog(
-            onDismissRequest = { sobreMapa = false },
-            title = { Text("Sobre o mapa") },
-            text = { Column {
-                Text("O WaspFiber usa o Google Maps para exibir o mapa online. " +
-                    "Os equipamentos e cabos são dados da sua rede. Use coordenadas próprias " +
-                    "ou levantamentos de campo para cadastrá-los.")
-                Spacer(Modifier.height(8.dp))
-                Text("O mapa de ruas baixado usa dados do OpenStreetMap e funciona sem internet.")
-                TextButton(onClick = { consultar("https://www.google.com/intl/pt-BR/help/terms_maps/") }) {
-                    Text("Termos do Google Maps")
-                }
-                TextButton(onClick = { consultar("https://policies.google.com/privacy?hl=pt-BR") }) {
-                    Text("Privacidade do Google")
-                }
-            } },
-            confirmButton = { TextButton(onClick = { sobreMapa = false }) { Text("Fechar") } }
-        )
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column {
@@ -413,7 +386,6 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                              leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
                                              onClick = {
                                                  menuAberto = false
-                                                 if (!mapa.google) mapa.tentarGoogle()
                                                  enquadrado = false
                                                  recarregar++
                                              })
@@ -429,10 +401,6 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                                      if (n == 0 && tracados.isEmpty()) toast("Nada com localização para exportar.")
                                                  } catch (e: Exception) { toast("Não consegui gerar o KMZ: ${e.message}") }
                                              })
-                            if (BuildConfig.MAPS_CONFIGURADO) DropdownMenuItem(
-                                text = { Text("Sobre o mapa") },
-                                leadingIcon = { Icon(Icons.Outlined.Info, null) },
-                                onClick = { menuAberto = false; sobreMapa = true })
                         }
                     }
                 },
@@ -530,8 +498,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     Text(aviso, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
                 }
             }
-            // Deixa o crédito do SDK ou da base local visível mesmo com a ficha aberta.
-            val margem = if (mapa.google) 48.dp else
+            // Deixa o crédito do mapa visível mesmo com a ficha aberta.
+            val margem =
                 with(androidx.compose.ui.platform.LocalDensity.current) { 14.sp.toDp() } + 10.dp
             val ficha = Modifier.align(Alignment.BottomCenter)
                 .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = margem)

@@ -1,4 +1,4 @@
-WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.10 / M1.7
+WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.10 / M1.8
 ==========================================================================
 
 COMO ABRIR
@@ -20,6 +20,17 @@ O QUE MUDOU NA B1.10 (Windows)
   do nome para ver as acoes disponiveis.
 - O mapa do Windows continua com as mesmas camadas e os mesmos niveis
   de zoom da B1.9.
+
+O QUE MUDOU NA M1.8 (Android)
+-----------------------------
+- O Google Maps saiu do aplicativo. O mapa da cidade e o editor de
+  tracados voltam a usar o mapa de ruas OpenStreetMap e o satelite Esri
+  (os mesmos do Windows), sem chave e sem depender do Google.
+- Sem internet, continua usando o mapa de ruas baixado no aparelho.
+- MAPA BAIXADO MAIS LIMPO: nomes de ruas, bairros e cidades em tons
+  proximos ao do mapa, sem negrito e menores - o destaque fica para a
+  rede (pinos, cabos e tracados).
+- O novo visual da M1.7 continua.
 
 O QUE MUDOU NA M1.7 (Android)
 -----------------------------

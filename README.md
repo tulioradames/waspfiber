@@ -3,7 +3,7 @@
 <p align="center"><img src="docs/portfolio-banner.svg" alt="WaspFiber — Documentação de redes ópticas" width="100%"></p>
 
 [![Windows B1.10](https://img.shields.io/badge/Windows-B1.10-0f766e)](https://github.com/tulioradames/waspfiber/releases/tag/v1.10)
-[![Android M1.7](https://img.shields.io/badge/Android-M1.7-0f766e)](https://github.com/tulioradames/waspfiber/releases/tag/android-m1.7)
+[![Android M1.8](https://img.shields.io/badge/Android-M1.8-0f766e)](https://github.com/tulioradames/waspfiber/releases)
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
 ![FTTx](https://img.shields.io/badge/Redes-FTTx-0f766e)
@@ -51,7 +51,7 @@ Diagramas de fusão e fibra óptica (FTTX) para Windows: um único `.exe`, sem i
 - **Rastreio** do caminho da fibra com perda em dB e potência estimada em cada ponta.
 - **Pendências** (splitter sem entrada, duplex pela metade, nomes repetidos) e **capacidade** (portas livres).
 - **Tudo no servidor**: login por empresa; cidades e diagramas (POPs, caixas de emenda e CTOs) ficam no Servidor WaspFiber (`servidor/`), com histórico de versões, aviso quando duas pessoas salvam o mesmo diagrama e envio automático do que foi salvo sem conexão.
-- **No Android**, o técnico usa o GPS para cadastrar equipamentos, vê POPs, CEOs e CTOs e edita traçados sobre ruas ou imagens de satélite do Google Maps. Se o Google Maps não carregar, o aplicativo volta ao mapa anterior. Para trabalhar sem internet, baixe o mapa de ruas da região antes de sair. [Configuração dos mapas no Android](android/MAPAS.md).
+- **No Android**, o técnico usa o GPS para cadastrar equipamentos, vê POPs, CEOs e CTOs e edita traçados sobre o mapa de ruas (OpenStreetMap) ou o satélite (Esri), sem Google Maps. Para trabalhar sem internet, baixe o mapa de ruas da região antes de sair.
 - **No Windows**, o mapa de ruas e satélite continua disponível dentro do programa. Cole uma coordenada ou um link do Google Maps para localizar um equipamento ou abra o ponto no Google Maps ou no Google Earth.
 - Paleta de comandos (**Ctrl+K**), desfazer/refazer, recuperação automática.
 - Exporta diagrama em PDF/SVG/PS, relatório PDF completo e CSV para o Excel.
@@ -119,7 +119,7 @@ systemctl --user restart waspfiber
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versões atuais do WaspFiber — **B1.10** (Windows), **M1.7** (Android) e **B1.9** (servidor).
+Versões atuais do WaspFiber — **B1.10** (Windows), **M1.8** (Android) e **B1.9** (servidor).
 
 ---
 

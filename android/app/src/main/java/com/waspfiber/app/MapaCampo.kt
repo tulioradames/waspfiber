@@ -2,9 +2,7 @@ package com.waspfiber.app
 
 import android.graphics.Bitmap
 import android.graphics.Point
-import android.os.SystemClock
 import android.view.View
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,10 +21,6 @@ import androidx.core.view.doOnLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
-import kotlinx.coroutines.delay
 import org.osmdroid.util.GeoPoint
 
 /** As coordenadas e ações pertencem ao WaspFiber. Cada tela monta somente um mapa. */
@@ -61,18 +55,11 @@ internal interface BaseMapa {
     fun ciclo(evento: Lifecycle.Event)
 }
 
-/** Sobrevive à troca de rede e ao carregamento assíncrono do SDK. */
+/** Sobrevive à troca de rede e à recriação do mapa. M1.8: só o mapa local (sem Google Maps). */
 internal class MapaCampo {
     private var base: BaseMapa? = null
     private var ultima = VistaMapa(GeoPoint(-7.2, -36.5), 5.0)
     private var pendente: ((BaseMapa) -> Unit)? = null
-    var google by mutableStateOf(false)
-    var tentativa by mutableIntStateOf(0)
-        private set
-    fun tentarGoogle() {
-        tentarNovamenteEm = 0L
-        tentativa++
-    }
     var aoTocar: (GeoPoint) -> Unit = {}
     val centro get() = base?.vista()?.centro
     fun projecao() = checkNotNull(base).projecao()
@@ -119,68 +106,29 @@ internal class MapaCampo {
     }
 }
 
-// Não insistir a cada tela se o Google não autorizou ou não conseguiu carregar o mapa.
-private var tentarNovamenteEm = 0L
-internal fun usarGoogle(rede: Boolean, configurado: Boolean, servicos: Boolean, emEspera: Boolean) =
-    rede && configurado && servicos && !emEspera
-
 @Composable
 internal fun MostrarMapa(mapa: MapaCampo, fonte: String, modifier: Modifier, aoTocar: (GeoPoint) -> Unit) {
     val ctx = LocalContext.current
     val dono = LocalLifecycleOwner.current
     val rede = MapaOffline.comRede
-    val disponivel = remember(rede) {
-        rede && BuildConfig.MAPS_CONFIGURADO &&
-            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(ctx) == ConnectionResult.SUCCESS
-    }
-    var falhou by remember(rede, mapa.tentativa) { mutableStateOf(SystemClock.elapsedRealtime() < tentarNovamenteEm) }
-    val google = usarGoogle(rede, BuildConfig.MAPS_CONFIGURADO, disponivel, falhou)
     val claro = Tema.sol
     val baixado = MapaOffline.usandoBaixado(ctx)
-    SideEffect { mapa.aoTocar = aoTocar; mapa.google = google }
+    SideEffect { mapa.aoTocar = aoTocar }
     Box(modifier.clipToBounds()) {
-        key(google, dono) {
-            var carregado by remember { mutableStateOf(false) }
+        key(dono) {
             var base by remember { mutableStateOf<BaseMapa?>(null) }
-            fun indisponivel() {
-                if (!falhou) {
-                    tentarNovamenteEm = SystemClock.elapsedRealtime() + 300_000L
-                    falhou = true
-                    Toast.makeText(ctx, "Google Maps indisponível. Usando o mapa de reserva.", Toast.LENGTH_SHORT).show()
-                }
-            }
             DisposableEffect(Unit) {
                 var vigente = true
-                val motor = if (google) {
-                    try {
-                        MapaGoogle(ctx, fonte, claro, { mapa.aoTocar(it) }, { if (vigente) carregado = true })
-                    } catch (_: RuntimeException) {
-                        indisponivel()
-                        null
-                    }
-                } else MapaLocal(ctx, fonte) { mapa.aoTocar(it) }
+                val motor = MapaLocal(ctx, fonte) { mapa.aoTocar(it) }
                 base = motor
-                val obs = LifecycleEventObserver { _, ev -> motor?.ciclo(ev) }
+                val obs = LifecycleEventObserver { _, ev -> motor.ciclo(ev) }
                 dono.lifecycle.addObserver(obs)
-                fun pronto() {
-                    motor?.view?.doOnLayout { if (vigente) mapa.conectar(motor) }
-                }
-                if (motor is MapaGoogle) motor.iniciar { if (vigente) pronto() } else pronto()
+                motor.view.doOnLayout { if (vigente) mapa.conectar(motor) }
                 onDispose {
                     vigente = false
                     dono.lifecycle.removeObserver(obs)
                     mapa.desconectar()
-                    motor?.ciclo(Lifecycle.Event.ON_DESTROY)
-                }
-            }
-            // getMapAsync também é chamado com uma chave recusada. Só considerar
-            // o mapa pronto quando o SDK confirmar que carregou as imagens.
-            LaunchedEffect(carregado, fonte) {
-                if (google && !carregado) dono.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    // A confirmação só chega quando inclusive os blocos das bordas
-                    // terminaram de baixar. No satélite há mais imagens por tela.
-                    delay(if (fonte == "satelite") 45_000L else 25_000L)
-                    if (!carregado) indisponivel()
+                    motor.ciclo(Lifecycle.Event.ON_DESTROY)
                 }
             }
             val motor = base
@@ -197,7 +145,7 @@ internal fun MostrarMapa(mapa: MapaCampo, fonte: String, modifier: Modifier, aoT
                 .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         )
-        if (!google) Text(
+        Text(
             if (fonte == "satelite" && !baixado) "Imagens © Esri, Maxar, Earthstar Geographics"
             else "© OpenStreetMap",
             fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurface,
