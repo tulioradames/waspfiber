@@ -14,7 +14,7 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import kotlin.math.log2
 
-/** Ruas baixadas (Mapsforge) ou a base anterior em aparelhos sem Google Maps. */
+/** O mapa do app: ruas OpenStreetMap / satélite Esri online, ou as ruas baixadas (Mapsforge). */
 internal class MapaLocal(ctx: Context, fonte: String, toque: (GeoPoint) -> Unit) : BaseMapa {
     override val view = MapView(ctx).apply {
         setMultiTouchControls(true)
@@ -29,7 +29,7 @@ internal class MapaLocal(ctx: Context, fonte: String, toque: (GeoPoint) -> Unit)
     private val linhas = mutableListOf<Polyline>()
     private val marcadores = linkedMapOf<String, Marker>()
     private var tecnico: Marker? = null
-    // Google usa 256 dp por bloco. O tamanho do bloco local é expresso em pixels.
+    // zoom equivalente a blocos de 256 dp (os pinos e o enquadramento ficam iguais em qualquer tela)
     private val ajuste = log2(256.0 * ctx.resources.displayMetrics.density / TileSystem.getTileSize())
     private var encerrado = false
 

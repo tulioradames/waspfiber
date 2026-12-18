@@ -7,14 +7,6 @@ import org.junit.Test
 import org.osmdroid.util.GeoPoint
 
 class MapaCampoTest {
-    @Test fun googleSomenteComInternetChaveEServicos() {
-        assertTrue(usarGoogle(true, true, true, false))
-        assertFalse(usarGoogle(false, true, true, false))
-        assertFalse(usarGoogle(true, false, true, false))
-        assertFalse(usarGoogle(true, true, false, false))
-        assertFalse(usarGoogle(true, true, true, true))
-    }
-
     private class BaseTeste : BaseMapa {
         override val view: View get() = error("Teste sem tela")
         var atual = VistaMapa(GeoPoint(0.0, 0.0), 4.0)
