@@ -91,7 +91,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.9"
+VERSAO_SERVIDOR = "B1.10"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -2595,11 +2595,21 @@ class Manipulador(BaseHTTPRequestHandler):
             raise ErroApi(404, "Nada aqui.")
         except ErroApi as erro:
             self._responder(erro.status, dict(erro.extra, erro=erro.mensagem))
+        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, TimeoutError):
+            # B1.10: o cliente fechou a conexao no meio (download cancelado, celular sem
+            # sinal): nao ha a quem responder - nao tenta mandar 500 nem suja o log
+            self.close_connection = True
         except Exception as erro:   # nunca derruba o servidor
             self.log_message("ERRO %r", erro)
-            self._responder(500, {"erro": "Erro interno do servidor."})
+            try:
+                self._responder(500, {"erro": "Erro interno do servidor."})
+            except OSError:
+                self.close_connection = True
         finally:
-            self._descartar_resto()
+            try:
+                self._descartar_resto()
+            except OSError:
+                self.close_connection = True
 
     def do_GET(self):
         self._tratar("GET")

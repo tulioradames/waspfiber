@@ -1,4 +1,4 @@
-WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.10 / M1.9
+WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.11 / M1.10
 ==========================================================================
 
 COMO ABRIR
@@ -9,6 +9,15 @@ clique em "Mais informacoes" > "Executar assim mesmo".
 Depois disso o programa se atualiza sozinho quando sai versao nova.
 O app do celular (Android) e baixado no site do servidor e tambem se
 atualiza sozinho.
+
+O QUE MUDOU NA B1.11 (Windows) / M1.10 (Android) / servidor B1.10
+-----------------------------------------------------------------
+- WINDOWS: duplo clique num local da lista abre o diagrama mesmo perto do
+  fim da lista (antes a ficha de fotos aparecia no 1o clique, empurrava a
+  lista e o 2o clique abria a observacao ou as fotos).
+- ANDROID: se a internet cai no meio do download do mapa, a retomada
+  continua exatamente de onde cada parte parou (nada e baixado de novo).
+- SERVIDOR: download cancelado pelo celular/PC nao aparece mais como erro.
 
 O QUE MUDOU NA B1.10 (Windows)
 ------------------------------
