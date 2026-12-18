@@ -34,7 +34,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.10"
+VERSAO = "B1.11"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -3473,6 +3473,15 @@ def autosaves_orfaos():
         if m and caminho != caminho_autosave() and not processo_vivo(int(m.group(1))):
             saida.append(caminho)
     return saida
+
+
+def tempo_duplo_clique_ms():
+    """B1.11: o tempo de duplo clique do Windows (+ folga); 500 ms fora do Windows."""
+    try:
+        import ctypes
+        return int(ctypes.windll.user32.GetDoubleClickTime()) + 30
+    except Exception:
+        return 500
 
 
 def gravar_autosave(rede, caminho_original=None, documento=None):
@@ -7513,8 +7522,9 @@ class TelaInicio(tk.Frame):
             linha = LinhaLista(self.lista_diagramas.corpo, t,
                                ICONE_LOCAL.get(item["tipo"], "file-text"), item["titulo"],
                                "  ·  ".join(partes) + "\n" + quando, "",
-                               ao_clicar=lambda i=item: self._escolher_diagrama(i, no_mapa=True),
-                               ao_duplo=lambda i=item: self.abrir_item(i["id"]),
+                               ao_clicar=lambda i=item: self._escolher_diagrama(i, no_mapa=True,
+                                                                                da_lista=True),
+                               ao_duplo=lambda i=item: self._abrir_da_lista(i),
                                fonte=self.app.fonte_ui, fonte_titulo=self.app.fonte_titulo,
                                estilo="cartao", selo=selo,
                                cor_icone=cor_tipo,
@@ -7810,7 +7820,25 @@ class TelaInicio(tk.Frame):
         proxima = self.PROXIMA_FONTE.get(self.mapa_cidade.fonte, "mapa")
         self.bt_fonte_mapa.configure(text=mapa.FONTES[proxima]["rotulo"])
 
-    def _escolher_diagrama(self, item, no_mapa=False):
+    def _abrir_da_lista(self, item):
+        """B1.11: duplo clique na lista - a ficha adiada do 1o clique nao aparece mais."""
+        self._cancelar_faixa_adiada()
+        self.abrir_item(item["id"])
+
+    def _cancelar_faixa_adiada(self):
+        pendente = getattr(self, "_faixa_adiada", None)
+        if pendente:
+            try:
+                self.after_cancel(pendente)
+            except tk.TclError:
+                pass
+        self._faixa_adiada = None
+
+    def _escolher_diagrama(self, item, no_mapa=False, da_lista=False):
+        """da_lista (B1.11): clique numa linha da lista. A ficha do local so aparece
+        depois do tempo do duplo clique: se aparecesse na hora, ela empurrava a lista e
+        o 2o clique caia na ficha (abria a observacao/fotos em vez do diagrama)."""
+        self._cancelar_faixa_adiada()
         self.diagrama_escolhido = item["id"]
         if "titulo" not in item:
             item = self._item(self.diagrama_escolhido) or item
@@ -7820,6 +7848,21 @@ class TelaInicio(tk.Frame):
             # B1.8: o que esta num poste e mostrado pelo pino do poste
             self.mapa_cidade.escolher(item.get("poste") or item.get("junto_de") or item["id"],
                                       centralizar=True)
+        if da_lista:
+            def mostrar(did=item["id"]):
+                self._faixa_adiada = None
+                if self.diagrama_escolhido == did:
+                    self._mostrar_faixa_depois_de_escolher(item, no_mapa)
+            self._faixa_adiada = self.after(tempo_duplo_clique_ms(), mostrar)
+            return
+        self._mostrar_faixa_depois_de_escolher(item, no_mapa)
+
+    def _mostrar_faixa_depois_de_escolher(self, item, no_mapa):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
         self._mostrar_faixa_fotos(item)
         if no_mapa:
             # A ficha reduz a altura útil da lista. Não desloque linhas que
@@ -7838,6 +7881,8 @@ class TelaInicio(tk.Frame):
 
     def _mostrar_faixa_fotos(self, item):
         """Detalhes do local na base da lista, sem cobrir os marcadores."""
+        if item is None:
+            self._cancelar_faixa_adiada()     # B1.11: lista recarregada / saiu da cidade
         t = TEMA
         faixa = self.faixa_fotos
         for filho in faixa.winfo_children():

@@ -99,6 +99,14 @@ class BaixarMapaTest {
         assertTrue(!File(parte.path + ".faixas").exists())
     }
 
+    /** M1.10: os Range que a retomada tem que pedir: de onde cada faixa parou ate o fim dela.
+     *  E nenhuma faixa com progresso gravado volta pro proprio comeco. */
+    private fun pedidosDaRetomada(marcas: File): Set<String> {
+        val fs = Api.lerFaixas(marcas, dados.size.toLong())!!
+        assertTrue("alguma faixa andou: ${fs.map { it.toList() }}", fs.any { it[2] > it[0] })
+        return fs.filter { it[2] < it[1] }.map { "bytes=${it[2]}-${it[1] - 1}" }.toSet()
+    }
+
     @Test fun retomaDeOndeParou() = runBlocking {
         val parte = File(pasta, "ne.map.parte")
         cortarDepois = 700_000
@@ -108,12 +116,13 @@ class BaixarMapaTest {
         val marcas = File(parte.path + ".faixas")
         val feito = Api.feitoDasFaixas(marcas, dados.size.toLong())!!
         assertTrue("feito=$feito", feito in 1L until dados.size.toLong())
+        val esperadas = pedidosDaRetomada(marcas)
         cortarDepois = Long.MAX_VALUE
         faixasPedidas.clear()
         Api.baixarMapa("ne", parte, dados.size.toLong()) { _, _ -> }
         assertArrayEquals(dados, parte.readBytes())
-        // nao comecou do zero: nenhuma faixa pedida a partir do inicio de novo
-        assertTrue(faixasPedidas.toString(), faixasPedidas.none { it.startsWith("bytes=0-") })
+        // M1.10: cada faixa continua exatamente de onde parou (nada baixado de novo)
+        assertEquals(esperadas, faixasPedidas.toSet())
     }
 
     @Test fun continuaDownloadAntigoDeUmaConexao() = runBlocking {
@@ -153,11 +162,12 @@ class BaixarMapaTest {
         cortarDepois = 700_000
         try { Api.baixarMapaConferido(remoto(), parte, marca, relistar = { null }) { _, _ -> }; fail() }
         catch (e: ErroServidor) { assertTrue(e.semConexao) }
+        val esperadas = pedidosDaRetomada(File(parte.path + ".faixas"))
         cortarDepois = Long.MAX_VALUE
         faixasPedidas.clear(); ifRanges.clear()
         Api.baixarMapaConferido(remoto(), parte, marca, relistar = { fail(); null }) { _, _ -> }
         assertArrayEquals(dados, parte.readBytes())
-        assertTrue(faixasPedidas.toString(), faixasPedidas.none { it.startsWith("bytes=0-") })
+        assertEquals(esperadas, faixasPedidas.toSet())
         assertTrue(ifRanges.toString(), ifRanges.isNotEmpty() && ifRanges.all { it == "\"v1\"" })
     }
 

@@ -1082,6 +1082,25 @@ _con.close()
 checar(_rs.status == 206 and _rs2.status == 206 and _rs3.status == 200,
        "If-Range: mesmo arquivo continua (206); arquivo trocado vem inteiro (200)",
        (_rs.status, _rs2.status, _rs3.status))
+# B1.10: cliente que fecha no meio do download nao vira "ERRO" nem 500 no log
+_logs, _orig_log, _orig_env = [], ws.Manipulador.log_message, ws.Manipulador._enviar_arquivo
+ws.Manipulador.log_message = lambda self, f, *a: _logs.append(f % a)
+def _cortado(self, *a, **k):
+    raise BrokenPipeError(32, "Broken pipe")
+ws.Manipulador._enviar_arquivo = _cortado
+try:
+    _con = _hc.HTTPConnection("127.0.0.1", srv4.server_address[1], timeout=20)
+    _con.request("GET", "/baixar/WaspFiber-B0.93.exe")
+    try:
+        _con.getresponse().read()
+    except Exception:
+        pass
+    _con.close()
+    time.sleep(0.3)
+finally:
+    ws.Manipulador.log_message, ws.Manipulador._enviar_arquivo = _orig_log, _orig_env
+checar(not any("ERRO" in l or " 500 " in l for l in _logs),
+       "B1.10: download cortado pelo cliente nao suja o log com ERRO/500", _logs)
 srv.shutdown()
 
 print("== B1.3: confirmacao do e-mail no Criar conta ==")
@@ -1696,7 +1715,7 @@ checar(b" 503 " in _resp.split(b"\r\n")[0] and b"ocupado" in _resp, "conexoes de
 for _p in _presos:
     _p.close()
 time.sleep(0.3)
-checar(nuvem.Conexao(url9).saude()["versao"] == "B1.9", "liberou as vagas: atende de novo")
+checar(nuvem.Conexao(url9).saude()["versao"] == ws.VERSAO_SERVIDOR, "liberou as vagas: atende de novo")
 srv9.shutdown()
 
 print()

@@ -432,11 +432,19 @@ object Api {
             }
         }
         avisar(true)
-        kotlinx.coroutines.coroutineScope {
-            for (f in faixas) {
-                if (f[2] >= f[1]) continue
-                launch(Dispatchers.IO) { baixarFaixa(id, parte, f, total, etag, trava) { avisar(false) } }
+        try {
+            kotlinx.coroutines.coroutineScope {
+                for (f in faixas) {
+                    if (f[2] >= f[1]) continue
+                    launch(Dispatchers.IO) { baixarFaixa(id, parte, f, total, etag, trava) { avisar(false) } }
+                }
             }
+        } catch (e: Throwable) {
+            // M1.10: a conexao caiu - grava onde CADA faixa parou de verdade (antes so a
+            // cada 1 MB do total: o que veio depois era baixado de novo, e uma faixa sem
+            // marca recomecava do zero)
+            try { synchronized(trava) { gravarFaixas(marcas, faixas) } } catch (_: IOException) { }
+            throw e
         }
         avisar(true)
         marcas.delete()

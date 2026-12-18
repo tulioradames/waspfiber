@@ -882,6 +882,27 @@ tela._escolher_diagrama(_ceo, no_mapa=True)
 checar(tela.mapa_cidade.escolhido == _ceo["id"], "clicar na lista destaca o pino no mapa")
 checar(tela.linhas_diagrama[_ceo["id"]].cor_icone == fttx.cor_do_local("CEO"),
        "icone do CEO usa a cor do tipo no tema ativo")
+# B1.11: clique na lista - a ficha so aparece depois do tempo do duplo clique
+tela._mostrar_faixa_fotos(None)
+app.update()
+_linha_ceo = tela.linhas_diagrama[_ceo["id"]]
+_linha_ceo.lbl_titulo.event_generate("<ButtonRelease-1>")
+app.update()
+checar(tela.diagrama_escolhido == _ceo["id"] and not tela.faixa_fotos.winfo_ismapped(),
+       "B1.11: 1o clique na lista escolhe, mas a ficha espera o duplo clique")
+_abriu_l = []
+_orig_ai = tela.abrir_item
+tela.abrir_item = lambda did: _abriu_l.append(did)
+tela._abrir_da_lista(_ceo)
+tela.abrir_item = _orig_ai
+time.sleep(fttx.tempo_duplo_clique_ms() / 1000 + 0.1)
+app.update()
+checar(_abriu_l == [_ceo["id"]] and not tela.faixa_fotos.winfo_ismapped(),
+       "B1.11: duplo clique na lista abre o diagrama e a ficha nao aparece")
+_linha_ceo.lbl_titulo.event_generate("<ButtonRelease-1>")
+time.sleep(fttx.tempo_duplo_clique_ms() / 1000 + 0.1)
+app.update()
+checar(tela.faixa_fotos.winfo_ismapped(), "B1.11: clique simples mostra a ficha depois da espera")
 abriu = []
 _orig_abrir = app.abrir_diagrama
 app.abrir_diagrama = lambda c, d: abriu.append(d)
