@@ -856,6 +856,7 @@ _ms = tela.mapa_cidade.marcadores
 checar(sorted(m["tipo"] for m in _ms) == ["CEO", "POP"] and not tela.mapa_cidade.aviso,
        "mapa da cidade mostra os equipamentos com coordenada", [m["titulo"] for m in _ms])
 _w, _h = tela.mapa_cidade._tamanho()
+checar(not tela.faixa_fotos.winfo_ismapped(), "sem local selecionado, a lista ocupa toda a coluna")
 _xs = [tela.mapa_cidade.tela_do_ponto(m["lat"], m["lon"]) for m in _ms]
 checar(all(0 < x < _w and 0 < y < _h for x, y in _xs), "o mapa se enquadra nos equipamentos", _xs)
 _pop = next(m for m in _ms if m["tipo"] == "POP")
@@ -868,6 +869,14 @@ tela.mapa_cidade._release(_ev)
 app.update()
 checar(tela.diagrama_escolhido == _pop["id"] and tela.linhas_diagrama[_pop["id"]].selecionado,
        "clicar no pino escolhe o equipamento na lista")
+checar(tela.faixa_fotos.winfo_ismapped() and tela.mapa_cidade._tamanho() == (_w, _h),
+       "a ficha do local aparece sem redimensionar o mapa")
+tela.linhas_diagrama[_pop["id"]].mais.event_generate("<ButtonRelease-1>")
+app.update()
+checar(app.menu_contexto.aberto() and [nome for nome, _ in app.menu_contexto.linhas] ==
+       ["Fotos e observação", "Renomear", "Excluir"], "os três pontos abrem as ações do POP")
+app._tecla_esc()
+checar(not app.menu_contexto.aberto(), "Esc fecha o menu do local sem sair do mapa")
 _ceo = next(i for i in tela.itens if i["tipo"] == "CEO")
 tela._escolher_diagrama(_ceo, no_mapa=True)
 checar(tela.mapa_cidade.escolhido == _ceo["id"], "clicar na lista destaca o pino no mapa")

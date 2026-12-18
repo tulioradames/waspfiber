@@ -1,5 +1,5 @@
-WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.9 / M1.7
-=========================================================================
+WASPFIBER - diagramas de fusao e fibra optica (FTTX)    versao B1.10 / M1.7
+==========================================================================
 
 COMO ABRIR
 ----------
@@ -9,6 +9,17 @@ clique em "Mais informacoes" > "Executar assim mesmo".
 Depois disso o programa se atualiza sozinho quando sai versao nova.
 O app do celular (Android) e baixado no site do servidor e tambem se
 atualiza sozinho.
+
+O QUE MUDOU NA B1.10 (Windows)
+------------------------------
+- Novo visual nas telas de acesso, cidades e edicao de diagramas.
+- Na tela da cidade, use "Adicionar ao mapa" para cadastrar um local.
+  Os botoes de importar e exportar KMZ ficam na mesma barra.
+- Ao selecionar um local, as fotos e a observacao aparecem na lateral
+  sem mudar o enquadramento do mapa. Clique nos tres pontos ao lado
+  do nome para ver as acoes disponiveis.
+- O mapa do Windows continua com as mesmas camadas e os mesmos niveis
+  de zoom da B1.9.
 
 O QUE MUDOU NA M1.7 (Android)
 -----------------------------
