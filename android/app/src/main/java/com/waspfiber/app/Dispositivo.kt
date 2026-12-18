@@ -23,19 +23,42 @@ object Preferencias {
 
     fun sessao(ctx: Context): Sessao? {
         val p = prefs(ctx)
-        val token = p.getString("token", null) ?: return null
+        val token = tokenGuardado(ctx) ?: return null
         return Sessao(token, p.getString("email", "")!!, p.getString("nome", "")!!,
                       p.getString("papel", "usuario")!!, p.getString("empresa", "")!!,
                       p.getString("empresa_nome", "")!!)
     }
 
     fun guardar(ctx: Context, s: Sessao) {
-        prefs(ctx).edit().putString("token", s.token).putString("email", s.email)
+        val e = prefs(ctx).edit().putString("email", s.email)
             .putString("nome", s.nome).putString("papel", s.papel)
-            .putString("empresa", s.empresa).putString("empresa_nome", s.empresaNome).apply()
+            .putString("empresa", s.empresa).putString("empresa_nome", s.empresaNome)
+        guardarToken(e, s.token)
+        e.apply()
     }
 
-    fun esquecerToken(ctx: Context) = prefs(ctx).edit().remove("token").apply()
+    fun esquecerToken(ctx: Context) = prefs(ctx).edit().remove("token").remove("token_cifrado").apply()
+
+    // M1.6: o token fica cifrado (AES-GCM com chave do Android Keystore, que nao sai do
+    // aparelho). O token antigo em texto e migrado na primeira leitura.
+    private fun tokenGuardado(ctx: Context): String? {
+        val p = prefs(ctx)
+        p.getString("token_cifrado", null)?.let { c ->
+            return Cofre.abrir(c)          // chave perdida (ex.: backup restaurado): entra de novo
+        }
+        val claro = p.getString("token", null) ?: return null
+        val e = p.edit()
+        guardarToken(e, claro)
+        e.apply()
+        return claro
+    }
+
+    private fun guardarToken(e: android.content.SharedPreferences.Editor, token: String) {
+        val c = Cofre.fechar(token)
+        // sem Keystore funcionando (aparelho com defeito): fica como antes, pra nao travar o login
+        if (c != null) e.putString("token_cifrado", c).remove("token")
+        else e.putString("token", token).remove("token_cifrado")
+    }
 
     /** token de dispositivo do servidor: fica mesmo depois de sair da conta */
     fun dispositivo(ctx: Context): String? = prefs(ctx).getString("dispositivo", null)
@@ -52,6 +75,42 @@ object Preferencias {
     /** M0.18: o aviso de cima das portas, depois de fechado, nao volta */
     fun dicaPortasFechada(ctx: Context) = prefs(ctx).getBoolean("dica_portas_fechada", false)
     fun fecharDicaPortas(ctx: Context) = prefs(ctx).edit().putBoolean("dica_portas_fechada", true).apply()
+}
+
+/** M1.6: cifra textos pequenos com uma chave AES do Android Keystore (AES/GCM). */
+object Cofre {
+    private const val APELIDO = "waspfiber_token"
+    private const val LOJA = "AndroidKeyStore"
+
+    private fun chave(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance(LOJA).apply { load(null) }
+        (ks.getKey(APELIDO, null) as? javax.crypto.SecretKey)?.let { return it }
+        val g = javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, LOJA)
+        g.init(android.security.keystore.KeyGenParameterSpec.Builder(APELIDO,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build())
+        return g.generateKey()
+    }
+
+    /** base64(iv + cifrado); null se o Keystore falhar */
+    fun fechar(texto: String): String? = try {
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, chave())
+        val iv = c.iv
+        val dados = c.doFinal(texto.toByteArray(Charsets.UTF_8))
+        android.util.Base64.encodeToString(byteArrayOf(iv.size.toByte()) + iv + dados, android.util.Base64.NO_WRAP)
+    } catch (e: Exception) { null }
+
+    fun abrir(guardado: String): String? = try {
+        val b = android.util.Base64.decode(guardado, android.util.Base64.NO_WRAP)
+        val n = b[0].toInt()
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, chave(), javax.crypto.spec.GCMParameterSpec(128, b, 1, n))
+        String(c.doFinal(b, 1 + n, b.size - 1 - n), Charsets.UTF_8)
+    } catch (e: Exception) { null }
 }
 
 // ---------------- GPS ----------------
@@ -140,8 +199,26 @@ object Tipos {
         (if (claro) cores else coresEscuras)[tipo]
             ?: if (claro) 0xFF526560.toInt() else 0xFFA4B2AC.toInt()
 
-    /** O próprio ícone do equipamento fica centralizado na coordenada. */
+    /** M1.6: os pinos ja desenhados, por (tipo, escolhido, quantidade, tema, densidade):
+     *  antes cada local ganhava um bitmap 52dp novo a cada mudanca do mapa */
+    private val pinos by lazy {
+        object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
+            override fun sizeOf(chave: String, b: Bitmap) = b.byteCount
+        }
+    }
+
+    /** O próprio ícone do equipamento fica centralizado na coordenada (bitmap compartilhado: nao alterar). */
     fun marcador(ctx: Context, tipo: String, escolhido: Boolean, qtd: Int = 0): Bitmap {
+        val q = qtd.coerceIn(0, 100)                         // 100+ desenha "99+" igual
+        val chave = chavePino(tipo, escolhido, q, Tema.sol, ctx.resources.displayMetrics.density)
+        pinos.get(chave)?.let { return it }
+        return desenharMarcador(ctx, tipo, escolhido, q).also { pinos.put(chave, it) }
+    }
+
+    fun chavePino(tipo: String, escolhido: Boolean, qtd: Int, sol: Boolean, densidade: Float) =
+        "$tipo|$escolhido|$qtd|$sol|$densidade"
+
+    private fun desenharMarcador(ctx: Context, tipo: String, escolhido: Boolean, qtd: Int): Bitmap {
         val d = ctx.resources.displayMetrics.density
         val lado = (52 * d).toInt()
         val bmp = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)

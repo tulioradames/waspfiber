@@ -58,8 +58,14 @@ object MapaOffline {
 
     private fun temInternet(cm: ConnectivityManager): Boolean {
         val cap = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        // M1.6: Wi-Fi com portal de login (sem acesso de verdade) usa o mapa baixado. Nao exige
+        // VALIDATED: redes que bloqueiam a checagem do Google ficariam sempre sem mapa online
+        return cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            !cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
     }
+
+    /** M1.6: o ouvinte da rede registrado (pra tirar quando a Activity acaba) */
+    private var ouvinte: ConnectivityManager.NetworkCallback? = null
 
     /** acompanha a rede do celular (chamar uma vez, ao abrir o app) */
     fun vigiarRede(ctx: Context) {
@@ -72,11 +78,22 @@ object MapaOffline {
             // M0.19: a internet voltou de fato (rede com acesso): confere o servidor e tira a faixa
             if (!antes && comRede) Repo.aoVoltarRede()
         }; Unit }
-        cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        pararDeVigiar(ctx)
+        val o = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) = atualizar()
             override fun onLost(network: android.net.Network) { principal.post { comRede = false } }
             override fun onCapabilitiesChanged(network: android.net.Network, c: NetworkCapabilities) = atualizar()
-        })
+        }
+        cm.registerDefaultNetworkCallback(o)
+        ouvinte = o
+    }
+
+    /** M1.6: tira o ouvinte da rede (chamar no onDestroy da Activity) */
+    fun pararDeVigiar(ctx: Context) {
+        val o = ouvinte ?: return
+        ouvinte = null
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        try { cm.unregisterNetworkCallback(o) } catch (_: IllegalArgumentException) { }
     }
 
     /** o mapa da tela vem do arquivo baixado? (so sem rede e com o mapa no celular) */

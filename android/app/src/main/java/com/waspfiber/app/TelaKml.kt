@@ -53,18 +53,10 @@ object ImportarKml {
     suspend fun lerArquivo(ctx: Context, uri: Uri): Pair<String, Kml.Lido> = withContext(Dispatchers.IO) {
         val nome = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "arquivo.kmz"
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { ent ->
-            val saida = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(65536)
-            while (true) {
-                val n = ent.read(buf)
-                if (n < 0) break
-                saida.write(buf, 0, n)
-                if (saida.size() > Kml.MAX_KML) throw Kml.ErroKml("Arquivo grande demais.")
-            }
-            saida.toByteArray()
-        } ?: throw Kml.ErroKml("Não consegui abrir o arquivo.")
-        nome to Kml.ler(bytes)
+        // M1.6: le direto do arquivo (o KMZ abre como zip em fluxo), sem copiar tudo pra memoria
+        val lido = ctx.contentResolver.openInputStream(uri)?.use { ent -> Kml.lerFluxo(ent) }
+            ?: throw Kml.ErroKml("Não consegui abrir o arquivo.")
+        nome to lido
     }
 
     data class Resultado(val criados: Int, val tracados: Int, val pulados: Int, val falhas: List<String>,

@@ -8,7 +8,8 @@ Description=Servidor WaspFiber (diagramas FTTH)
 After=network-online.target
 
 [Service]
-ExecStart=/usr/bin/python3 %h/waspfiber-servidor/waspfiber_servidor.py servir --dados %h/waspfiber-dados --porta 8765
+# B1.9: escuta so no localhost - o Tailscale Funnel chega por 127.0.0.1
+ExecStart=/usr/bin/python3 %h/waspfiber-servidor/waspfiber_servidor.py servir --dados %h/waspfiber-dados --endereco 127.0.0.1 --porta 8765
 Restart=always
 RestartSec=3
 

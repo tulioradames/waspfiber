@@ -77,11 +77,19 @@ python teste_core.py          # modelo, rastreio, busca, exportações
 xvfb-run -a python teste_gui.py   # interface (Linux) ou: python teste_gui.py
 ```
 
-## Confirmação de e-mail no "Criar conta" (servidor B1.3)
+## Confirmação de e-mail no "Criar conta" (servidor B1.9)
 
-Com o e-mail configurado, quem pede acesso recebe um link. O pedido só aparece
-para o gestor aprovar depois que a pessoa abre o link e toca em **Confirmar**.
-Sem configuração, o "Criar conta" funciona como antes.
+Com o e-mail configurado, quem cria a conta com o e-mail do domínio da empresa
+recebe um link. Ao abrir o link e tocar em **Confirmar**, a conta fica ativa na
+hora (como técnico), sem aprovação do gestor. Sem o e-mail configurado, o pedido
+fica para o gestor aprovar no programa.
+
+Tirar o acesso de alguém (sai na hora de todos os aparelhos):
+
+```
+python3 waspfiber_servidor.py desativar-usuario EMPRESA email@empresa.com.br
+python3 waspfiber_servidor.py ativar-usuario EMPRESA email@empresa.com.br
+```
 
 No servidor, crie `~/waspfiber-email.json` (fora da pasta de dados, para o
 backup não levar a senha) e deixe só o seu usuário ler (`chmod 600`):
@@ -111,7 +119,7 @@ systemctl --user restart waspfiber
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versão atual: **B1.4** (PC e servidor) / **M1.3** (Android).
+Versão atual: **B1.9** (PC e servidor) / **M1.6** (Android).
 
 ---
 

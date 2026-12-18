@@ -115,4 +115,11 @@ class KmlTest {
         assertEquals("p1", Kml.posteDoPonto(Kml.Ponto("x", -7.00001, -35.00001, "", "", "CTO"), postes))
         assertEquals("", Kml.posteDoPonto(Kml.Ponto("x", -7.0005, -35.0, "", "", "CTO"), postes))
     }
+
+    @Test fun kmzLidoEmFluxoIgualAosBytes() {
+        // M1.6: o KMZ vem direto do arquivo (sem copiar tudo pra memoria)
+        val kmz = Kml.kmz(Kml.montarKml("Cidade", emptyList(), emptyList()))
+        val r = Kml.lerFluxo(java.io.ByteArrayInputStream(kmz))
+        assertEquals(Kml.ler(kmz).titulo, r.titulo)
+    }
 }

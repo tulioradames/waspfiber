@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Servidor WaspFiber (B0.39).
+"""Servidor WaspFiber (B1.9).
 
 Guarda as cidades e os diagramas de cada empresa (provedor) e entrega pro
 programa pela rede, com login. So biblioteca padrao do Python 3.8+.
@@ -7,13 +7,16 @@ programa pela rede, com login. So biblioteca padrao do Python 3.8+.
 Organizacao em disco (pasta de dados):
 
     dados/
-        sessoes.json
+        sessoes.json                     (B1.9: so o hash do token de cada sessao)
+        auditoria.log                    (B1.9: uma linha JSON por exclusao, renomeacao,
+                                          salvar forcado e (des)ativacao de usuario)
         dispositivos.json                aparelhos que ja entraram (so o hash do token)
         empresas/<empresa>/
             empresa.json                 nome da empresa
             usuarios.json                usuarios (senha guardada com PBKDF2)
             cidades/<cidade>/
                 cidade.json
+                ids_cliente.json         (B1.9: id_cliente -> diagrama, criar sem repetir)
                 diagramas/<diagrama>.wasp.json
                 historico/<diagrama>/<data>.wasp.json   (ultimas 30 versoes)
 
@@ -23,6 +26,8 @@ Uso:
     python3 waspfiber_servidor.py criar-usuario --dados ... <empresa> <login> "<Nome>"
                                                  (a senha e pedida no terminal)
     python3 waspfiber_servidor.py listar --dados ...
+    python3 waspfiber_servidor.py desativar-usuario --dados ... <empresa> <login>   (B1.9)
+    python3 waspfiber_servidor.py ativar-usuario --dados ... <empresa> <login>      (B1.9)
 
 API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     GET  /api/saude
@@ -32,6 +37,8 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     GET  /api/municipios               (B0.51) UFs com municipios cadastrados
     GET  /api/municipios/<UF>          (B0.51) [{nome, bbox}] pra escolher a cidade
     POST /api/pedidos/aprovar          (gestor) {email, papel: "gestor"|"tecnico"}
+    POST /api/usuarios/desativar       (B1.9, gestor) {login} - derruba as sessoes da pessoa
+    POST /api/usuarios/ativar          (B1.9, gestor) {login}
     POST /api/cidades/<c>/tecnicos     (B0.50, admin) {tecnicos: [login...]}
     GET  /api/cidades/<c>/mapa         (B0.50) mapa de ruas so da cidade (aceita Range)
     GET  /api/empresas                       (publico: nome e dominio de e-mail)
@@ -40,13 +47,16 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     GET  /api/cidades
     POST /api/cidades                        {nome, uf, tecnicos?}
     GET  /api/cidades/<c>/diagramas
-    POST /api/cidades/<c>/diagramas          {nome, conteudo}
+    POST /api/cidades/<c>/diagramas          {nome, conteudo, id_cliente?}
+                                             (B1.9: id_cliente repetido -> 200 {id, versao, repetido})
     GET  /api/cidades/<c>/diagramas/<d>
     PUT  /api/cidades/<c>/diagramas/<d>      {conteudo, versao_base, forcar?}
     POST /api/cidades/<c>/renomear           {nome, uf}
     DELETE /api/cidades/<c>                  (B0.92: qualquer usuario; vai pra lixeira)
     POST /api/cidades/<c>/diagramas/<d>/renomear   {nome}
     DELETE /api/cidades/<c>/diagramas/<d>    (B0.92: qualquer usuario; vai pra lixeira)
+                                             (B1.9: ?versao_base=N -> 409 se mudou depois)
+    PUT  /api/cidades/<c>/diagramas/<d>/observacao  {texto, versao_base?} (B1.9: 409 se mudou)
 
 Site e atualizacao automatica (B0.84, publicos):
     GET  /  ou  /baixar                      pagina de download (PC e celular)
@@ -67,6 +77,7 @@ import math
 import os
 import re
 import secrets
+import shutil
 import smtplib
 import ssl
 import sys
@@ -80,7 +91,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.8"
+VERSAO_SERVIDOR = "B1.9"
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -94,10 +105,13 @@ MAX_HISTORICO = 30
 # nunca o dono da conta no aparelho de sempre.
 # B1.5: trava RETIRADA a pedido (senha errada nao trava mais o login; continua
 # a espera de 1 s por senha errada). TRAVA_LOGIN = True volta o bloqueio abaixo.
-TRAVA_LOGIN = False
-MAX_ERROS_LOGIN = 5
+# B1.9: trava de volta, mas curta (decisao do dono): 10 senhas erradas seguidas
+# na mesma conta -> espera 1 minuto. Passado o minuto, a conta de erros recomeca.
+TRAVA_LOGIN = True
+MAX_ERROS_LOGIN = 10
 JANELA_ERROS_S = 15 * 60
-BLOQUEIO_S = 15 * 60
+BLOQUEIO_S = 60
+MAX_CHAVES_ERROS = 10000        # B1.9: logins inventados nao enchem a memoria
 DIAS_DISPOSITIVO = 180          # token de dispositivo sem uso por mais que isso vence
 MAX_DISPOSITIVOS_CONTA = 10     # por conta: os mais antigos saem
 _SAL_FALSO = secrets.token_hex(16)   # conta que nao existe gasta o mesmo PBKDF2
@@ -109,15 +123,30 @@ MAX_PROFUNDIDADE_JSON = 64
 # B1.3: confirmacao do e-mail no "Criar conta"
 # B1.6: DESLIGADA a pedido - o pedido vai direto para o gestor aprovar, sem
 # link no e-mail. EXIGIR_CONFIRMAR_EMAIL = True volta a exigir (com o SMTP).
-EXIGIR_CONFIRMAR_EMAIL = False
-# B1.7: a pedido, quem cria a conta com o e-mail do dominio da empresa ja
-# entra (como tecnico), sem o gestor aprovar. So vale sem a confirmacao do
-# e-mail ligada. LIBERAR_NA_HORA = False volta o pedido para o gestor.
-LIBERAR_NA_HORA = True
+# B1.9: LIGADA (decisao do dono): o link do e-mail e a UNICA aprovacao - ao
+# confirmar, a conta ja fica ativa (tecnico), sem o gestor. A B1.7 (conta
+# liberada na hora, sem confirmar nada) foi RETIRADA. Sem o SMTP configurado
+# (~/waspfiber-email.json) nao ha como confirmar: o pedido fica pendente e o
+# gestor aprova no programa, como antes.
+EXIGIR_CONFIRMAR_EMAIL = True
 CONFIRMAR_VALIDADE_S = 48 * 3600     # o link do e-mail vale 48 h
 ENVIOS_POR_EMAIL_HORA = 3            # o mesmo endereco nao recebe mais que isso
 ENVIOS_POR_HORA = 30                 # nem o servidor manda mais que isso no total
 CONFIG_EMAIL_PADRAO = "~/waspfiber-email.json"
+# B1.9: conexoes. Sem limite de tempo uma conexao parada (slowloris) segurava
+# uma thread pra sempre; sem limite de threads, muitas derrubavam o servidor.
+TEMPO_CONEXAO_S = 30
+MAX_CONEXOES = 256
+# B1.9: disco. Cota de imagens por empresa (empresa.json pode ter
+# "cota_imagens_gb") e no maximo tantas imagens por pessoa por hora.
+COTA_IMAGENS_EMPRESA = int(float(os.environ.get("WASPFIBER_COTA_IMAGENS_GB", "2")) * 1024 ** 3)
+IMAGENS_POR_HORA = 600
+# B1.9: o backup diario apaga da lixeira e do historico o que tem mais que isso
+DIAS_GUARDAR_LIXEIRA = 180
+RE_ID_CLIENTE = re.compile(r"[A-Za-z0-9._-]{1,100}")
+RE_LOGIN = re.compile(r"[a-z0-9._%+@-]{2,80}")
+MSG_USUARIOS_DEFEITO = ("O arquivo de usuários da empresa está com defeito no servidor: nada foi "
+                        "alterado. Avise o administrador do servidor.")
 
 
 class Correio:
@@ -225,13 +254,19 @@ def _hash_token(token):
 
 MSG_LOGIN = ("E-mail ou senha incorretos. Se voce acabou de criar a conta, ela ainda "
              "aguarda a aprovacao do administrador.")
+# B1.9: com a confirmacao por e-mail. A MESMA mensagem para senha errada e para
+# conta sem confirmar (senao "criar conta + entrar" revela quem ja tinha conta)
+MSG_LOGIN_CONFIRMAR = ("E-mail ou senha incorretos. Se você acabou de criar a conta, confirme o "
+                       "seu e-mail pelo link que enviamos antes de entrar.")
 
 
-def _msg_login():
-    """B1.7: sem aprovacao do gestor, nao fala mais em "aguarda a aprovacao"."""
-    if LIBERAR_NA_HORA and not EXIGIR_CONFIRMAR_EMAIL:
-        return "E-mail ou senha incorretos."
-    return MSG_LOGIN
+def _texto_espera(segundos):
+    """B1.9: '1 minuto' / '40 segundos' (mensagem da trava de senha errada)."""
+    segundos = max(1, int(math.ceil(segundos)))
+    if segundos >= 60:
+        minutos = int(math.ceil(segundos / 60.0))
+        return "%d minuto%s" % (minutos, "" if minutos == 1 else "s")
+    return "%d segundo%s" % (segundos, "" if segundos == 1 else "s")
 # backup automatico (B0.40): um .tar.gz por dia, guarda os ultimos 14
 INTERVALO_BACKUP_S = 24 * 3600
 MAX_BACKUPS = 14
@@ -320,34 +355,70 @@ def _ler_json(caminho, padrao=None):
         return padrao
 
 
-def _gravar_json(caminho, dados):
+def _ler_obj(caminho):
+    """B1.9: JSON que precisa ser um objeto: com defeito (ou lista) vira {}."""
+    dados = _ler_json(caminho, None)
+    return dados if isinstance(dados, dict) else {}
+
+
+def _fsync_pasta(pasta):
+    """B1.9: grava no disco a troca de nome (os.replace) - so no Linux."""
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(pasta, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def _gravar_bytes(caminho, bruto):
+    """B1.9: tmp + flush + fsync + os.replace (queda de energia nao deixa o
+    arquivo vazio/pela metade)."""
     os.makedirs(os.path.dirname(caminho), exist_ok=True)
     tmp = "%s.%s.tmp" % (caminho, secrets.token_hex(4))
     try:
-        with open(tmp, "w", encoding="utf-8") as fp:
-            json.dump(dados, fp, ensure_ascii=False, indent=1)
+        with open(tmp, "wb") as fp:
+            fp.write(bruto)
+            fp.flush()
+            os.fsync(fp.fileno())
         os.replace(tmp, caminho)
+        _fsync_pasta(os.path.dirname(caminho))
     finally:
         if os.path.exists(tmp):          # falhou no meio: nao deixa .tmp pra tras
             os.remove(tmp)
 
 
-def hash_senha(senha, sal=None):
-    sal = sal or secrets.token_hex(16)
-    with _VAGAS_HASH:
-        h = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(sal), 200000)
-    return sal, h.hex()
+def _gravar_json(caminho, dados):
+    _gravar_bytes(caminho, json.dumps(dados, ensure_ascii=False, indent=1).encode("utf-8"))
 
 
 _TEMPO_HASH = []
 
 
+def hash_senha(senha, sal=None):
+    sal = sal or secrets.token_hex(16)
+    with _VAGAS_HASH:
+        t = time.time()
+        h = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(sal), 200000)
+        # B1.9: media dos PBKDF2 de verdade (sem a espera na fila): a medida
+        # unica de antes, se feita com a CPU ocupada, ficava errada pra sempre
+        # e o tempo da resposta revelava quem tem conta
+        d = time.time() - t
+        if _TEMPO_HASH:
+            _TEMPO_HASH[0] = 0.7 * _TEMPO_HASH[0] + 0.3 * d
+        else:
+            _TEMPO_HASH.append(d)
+    return sal, h.hex()
+
+
 def _esperar_como_hash():
     """Espera o tempo de um PBKDF2 sem gastar CPU (pra quem nao tem conta)."""
     if not _TEMPO_HASH:
-        t = time.time()
         hash_senha("x" * 12, _SAL_FALSO)
-        _TEMPO_HASH.append(time.time() - t)
     time.sleep(_TEMPO_HASH[0])
 
 
@@ -566,11 +637,51 @@ class Armazem:
         self._sha_mapas = {}         # B1.4: caminho -> (tamanho, mtime_ns, sha256)
         self._sha_calculando = set()
         self.gerador = None          # B0.50: GeradorMapas (recorta o mapa de cada cidade)
-        self.sessoes =_ler_json(os.path.join(self.pasta, "sessoes.json"), {}) or {}
+        self.sessoes = self._carregar_sessoes()
         self.erros_login = {}        # (grupo, empresa, login[, dispositivo]) -> [instantes]
+        self._tentando = {}          # B1.9: mesma chave -> tentativas conferindo a senha agora
+        self._podado_em = 0.0
         # sha256(token de dispositivo) -> {empresa, login, usado}
-        self.dispositivos = _ler_json(os.path.join(self.pasta, "dispositivos.json"), {}) or {}
+        self.dispositivos = _ler_obj(os.path.join(self.pasta, "dispositivos.json"))
         self.correio = Correio(None)     # B1.3: desligado ate criar_servidor configurar
+        self._cache_usuarios = {}    # B1.9: empresa -> (mtime_ns, tamanho, usuarios) (so leitura)
+        self._trava_auditoria = threading.Lock()
+        self._trava_imagens = threading.Lock()
+        self._uso_imagens = {}       # B1.9: empresa -> bytes das imagens (cota)
+        self._envios_imagem = {}     # B1.9: (empresa, login) -> instantes dos envios
+
+    def _carregar_sessoes(self):
+        """B1.9: sessoes.json guarda so o sha256 do token (ia em texto puro, e
+        no backup). Arquivo antigo: troca cada token pelo hash ao ligar - quem
+        estava logado continua logado."""
+        caminho = os.path.join(self.pasta, "sessoes.json")
+        brutas = _ler_obj(caminho)
+        sessoes, migrou = {}, False
+        for chave, s in brutas.items():
+            if not isinstance(s, dict):
+                migrou = True
+                continue
+            if re.fullmatch(r"[0-9a-f]{64}", chave):
+                sessoes[chave] = s
+            else:                    # token em texto puro (ate a B1.8)
+                sessoes[_hash_token(chave)] = s
+                migrou = True
+        if migrou:
+            _gravar_json(caminho, sessoes)
+        return sessoes
+
+    # ---------------- auditoria (B1.9) ----------------
+    def auditar(self, empresa_id, usuario, acao, alvo, **extra):
+        """Uma linha JSON em <dados>/auditoria.log por acao que apaga, renomeia,
+        forca ou (des)ativa. Falha ao gravar nao impede a acao."""
+        linha = dict(extra, quando=time.strftime("%Y-%m-%d %H:%M:%S"), empresa=empresa_id,
+                     usuario=usuario, acao=acao, alvo=alvo)
+        try:
+            with self._trava_auditoria:
+                with open(os.path.join(self.pasta, "auditoria.log"), "a", encoding="utf-8") as fp:
+                    fp.write(json.dumps(linha, ensure_ascii=True, sort_keys=True) + "\n")
+        except (OSError, ValueError) as erro:
+            print("auditoria falhou: %s" % erro, flush=True)
 
     # ---------------- mapas offline (B0.49) ----------------
     def listar_mapas(self):
@@ -702,7 +813,7 @@ class Armazem:
 
     def empresa(self, empresa_id):
         dados = _ler_json(os.path.join(self._p_empresa(empresa_id), "empresa.json"))
-        if not dados:
+        if not dados or not isinstance(dados, dict):
             raise ErroApi(404, "Empresa nao encontrada.")
         return dados
 
@@ -711,7 +822,7 @@ class Armazem:
         base = os.path.join(self.pasta, "empresas")
         for eid in sorted(os.listdir(base)) if os.path.isdir(base) else []:
             dados = _ler_json(os.path.join(base, eid, "empresa.json"))
-            if dados:
+            if dados and isinstance(dados, dict):    # B1.9: com defeito fica de fora
                 yield eid, dados
 
     def definir_dominio(self, empresa_id, dominio):
@@ -740,23 +851,63 @@ class Armazem:
         return None, None
 
     # ---------------- usuarios ----------------
+    def _p_usuarios(self, empresa_id):
+        return os.path.join(self._p_empresa(empresa_id), "usuarios.json")
+
+    def _usuarios(self, empresa_id):
+        """Contas da empresa. B1.9: arquivo com defeito e 500 - nunca {}: quem
+        gravasse depois de ler {} apagaria todas as contas da empresa."""
+        caminho = self._p_usuarios(empresa_id)
+        try:
+            with open(caminho, encoding="utf-8") as fp:
+                dados = json.load(fp)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            dados = None
+        if not isinstance(dados, dict):
+            print("usuarios.json com defeito: %s" % caminho, flush=True)
+            raise ErroApi(500, MSG_USUARIOS_DEFEITO)
+        return dados
+
+    def _usuarios_rapido(self, empresa_id):
+        """B1.9: as contas para conferir cada pedido (sessao): le o arquivo so
+        quando ele muda. SO LEITURA - quem altera usa _usuarios()."""
+        caminho = self._p_usuarios(empresa_id)
+        try:
+            st = os.stat(caminho)
+        except OSError:
+            return {}
+        chave = (st.st_mtime_ns, st.st_size)
+        guardado = self._cache_usuarios.get(empresa_id)
+        if guardado and guardado[0] == chave:
+            return guardado[1]
+        usuarios = self._usuarios(empresa_id)
+        self._cache_usuarios[empresa_id] = (chave, usuarios)
+        return usuarios
+
+    def _gravar_usuarios(self, empresa_id, usuarios):
+        """Chamar com a trava geral."""
+        self._cache_usuarios.pop(empresa_id, None)
+        _gravar_json(self._p_usuarios(empresa_id), usuarios)
+        self._cache_usuarios.pop(empresa_id, None)
+
     def definir_usuario(self, empresa_id, login, nome, senha, papel="usuario", status="ativo",
                         _hash=None, _extra=None):
         self.empresa(empresa_id)
         login = (login or "").strip().lower()
-        if not re.fullmatch(r"[a-z0-9._%+@-]{2,80}", login):
+        if not RE_LOGIN.fullmatch(login):
             raise ValueError("Login invalido (use o e-mail, ou letras, numeros, ponto, - ou _).")
         if len(senha or "") < 8:
             raise ValueError("A senha precisa ter pelo menos 8 caracteres.")
-        caminho = os.path.join(self._p_empresa(empresa_id), "usuarios.json")
         sal, h = _hash or hash_senha(senha)      # PBKDF2 fora da trava (~0,2 s)
         with self.trava:
-            usuarios = _ler_json(caminho, {}) or {}
+            usuarios = self._usuarios(empresa_id)
             ja_tinha = login in usuarios
             usuarios[login] = {"nome": nome or login, "sal": sal, "hash": h, "papel": papel,
                                "status": status, "criado_em": time.strftime("%Y-%m-%d %H:%M:%S")}
             usuarios[login].update(_extra or {})
-            _gravar_json(caminho, usuarios)
+            self._gravar_usuarios(empresa_id, usuarios)
             if ja_tinha:
                 self._esquecer_acessos(empresa_id, login)
 
@@ -785,13 +936,13 @@ class Armazem:
                 trava = self._travas_empresa[empresa_id] = threading.RLock()
             return trava
 
-    def _usuarios(self, empresa_id):
-        return _ler_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"), {}) or {}
-
     def renomear_usuario(self, empresa_id, antigo, novo):
-        """Troca o login (ex.: 'tulio' -> 'tulio@empresa.com.br'), mantendo a senha."""
-        antigo, novo = antigo.strip().lower(), novo.strip().lower()
-        caminho = os.path.join(self._p_empresa(empresa_id), "usuarios.json")
+        """Troca o login (ex.: 'tulio' -> 'tulio@empresa.com.br'), mantendo a senha.
+        B1.9: confere o login novo e leva junto as sessoes, os dispositivos e
+        as cidades em que a pessoa e tecnica."""
+        antigo, novo = (antigo or "").strip().lower(), (novo or "").strip().lower()
+        if not RE_LOGIN.fullmatch(novo):
+            raise ValueError("Login novo invalido (use o e-mail, ou letras, numeros, ponto, - ou _).")
         with self.trava:
             usuarios = self._usuarios(empresa_id)
             if antigo not in usuarios:
@@ -799,12 +950,74 @@ class Armazem:
             if novo in usuarios:
                 raise ValueError("Ja existe o usuario '%s'." % novo)
             usuarios[novo] = usuarios.pop(antigo)
-            _gravar_json(caminho, usuarios)
+            self._gravar_usuarios(empresa_id, usuarios)
+            mudou = False
+            for s in self.sessoes.values():
+                if s.get("empresa") == empresa_id and s.get("usuario") == antigo:
+                    s["usuario"], mudou = novo, True
+            if mudou:
+                _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
+            mudou = False
+            for d in self.dispositivos.values():
+                if d.get("empresa") == empresa_id and d.get("login") == antigo:
+                    d["login"], mudou = novo, True
+            if mudou:
+                _gravar_json(os.path.join(self.pasta, "dispositivos.json"), self.dispositivos)
+            for k in [k for k in self.erros_login if k[1:3] == (empresa_id, antigo)]:
+                del self.erros_login[k]
+            with self.trava_empresa(empresa_id):         # ordem: geral -> empresa
+                base = os.path.join(self._p_empresa(empresa_id), "cidades")
+                for cid in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+                    cam = os.path.join(base, cid, "cidade.json")
+                    dados = _ler_obj(cam)
+                    tec = dados.get("tecnicos")
+                    if isinstance(tec, list) and antigo in tec:
+                        dados["tecnicos"] = [novo if t == antigo else t for t in tec]
+                        _gravar_json(cam, dados)
+        self.auditar(empresa_id, "(linha de comando)", "renomear_usuario", antigo, novo=novo)
+
+    def definir_status_usuario(self, empresa_id, login, ativo, quem="(linha de comando)",
+                               papel_quem=None):
+        """B1.9: desativar tira o acesso NA HORA (as sessoes e os dispositivos
+        da conta sao apagados e sessao() confere o status a cada pedido).
+        papel_quem: o papel de quem pede pela API (None = linha de comando)."""
+        login = (login or "").strip().lower()
+        with self.trava:
+            usuarios = self._usuarios(empresa_id)
+            conta = usuarios.get(login)
+            if conta is None:
+                raise ErroApi(404, "Usuário não encontrado.")
+            if papel_quem is not None:               # pela API (gestor)
+                if login == quem:
+                    raise ErroApi(400, "Você não pode desativar ou ativar a sua própria conta.")
+                if conta.get("papel") == "admin" and papel_quem != "admin":
+                    raise ErroApi(403, "Só o administrador mexe na conta de outro administrador.")
+                if ativo and conta.get("status", "ativo") not in ("inativo", "ativo"):
+                    raise ErroApi(409, "Esta conta é um pedido de acesso: aprove pelos pedidos.")
+            conta["status"] = "ativo" if ativo else "inativo"
+            if ativo:
+                conta.pop("confirmar_hash", None)
+                conta.pop("confirmar_ate", None)
+            conta["status_por"] = quem
+            conta["status_em"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            self._gravar_usuarios(empresa_id, usuarios)
+            if not ativo:
+                self._esquecer_acessos(empresa_id, login)
+        self.auditar(empresa_id, quem, "ativar_usuario" if ativo else "desativar_usuario", login)
+        return {"ok": True, "login": login, "status": conta["status"]}
+
+    def _confirmar_por_email(self):
+        """B1.9: o Criar conta confirma o e-mail (ligado e com SMTP configurado)."""
+        return EXIGIR_CONFIRMAR_EMAIL and self.correio.config() is not None
+
+    def _msg_login(self):
+        return MSG_LOGIN_CONFIRMAR if self._confirmar_por_email() else MSG_LOGIN
 
     def criar_conta(self, nome, email, senha):
         """'Criar conta' do programa: so com e-mail do dominio de uma empresa.
-        A conta nasce PENDENTE: o administrador da empresa aprova no programa.
-        B1.7: com LIBERAR_NA_HORA (e sem confirmar o e-mail) ja nasce ativa."""
+        B1.9: com o SMTP configurado, a conta nasce PENDENTE e o link enviado
+        ao e-mail e a unica aprovacao (confirmou, ja entra como tecnico). Sem o
+        SMTP, fica pendente para o gestor aprovar no programa."""
         nome, email = (nome or "").strip(), (email or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+", email):
             raise ErroApi(400, "E-mail invalido.")
@@ -819,7 +1032,7 @@ class Armazem:
         # PBKDF2 sempre e sempre fora da trava: e-mail novo ou que ja tem conta
         # levam o mesmo tempo e o servidor nao para enquanto isso
         sal_hash = hash_senha(senha)
-        confirmar = EXIGIR_CONFIRMAR_EMAIL and self.correio.config() is not None   # B1.3/B1.6
+        confirmar = self._confirmar_por_email()      # B1.3/B1.6/B1.9
         aviso = None
         with self.trava:
             usuarios = self._usuarios(empresa_id)
@@ -830,7 +1043,7 @@ class Armazem:
             if vencidos:                 # link nao confirmado em 48 h: o pedido some
                 for login in vencidos:
                     del usuarios[login]
-                _gravar_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"), usuarios)
+                self._gravar_usuarios(empresa_id, usuarios)
             # o limite vem ANTES de olhar se o e-mail existe: senao o 429 so
             # aparece pra e-mail novo e revela quem ja tem conta
             if len([u for u in usuarios.values() if u.get("status") == "pendente"]) >= 50:
@@ -840,18 +1053,14 @@ class Armazem:
                 if conta is None:
                     # e-mail que ja tem conta: mesma resposta de um pedido novo (nao
                     # revela quem tem conta) e a conta que existe fica como esta
-                    if LIBERAR_NA_HORA:          # B1.7: ja entra, sem aprovacao
-                        self.definir_usuario(empresa_id, email, nome, senha, "tecnico", "ativo",
-                                             _hash=sal_hash)
-                    else:
-                        self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
-                                             _hash=sal_hash)
+                    self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
+                                         _hash=sal_hash)
             elif self.correio.pode_enviar(email):
                 if conta is None or conta.get("confirmar_hash"):
                     # pedido novo, ou um que ainda nao foi confirmado (o link antigo
                     # deixa de valer: quem tem a caixa de e-mail decide)
                     token = secrets.token_urlsafe(32)
-                    self.definir_usuario(empresa_id, email, nome, senha, "usuario", "pendente",
+                    self.definir_usuario(empresa_id, email, nome, senha, "tecnico", "pendente",
                                          _hash=sal_hash, _extra={
                                              "confirmar_hash": _hash_token(token),
                                              "confirmar_ate": agora + CONFIRMAR_VALIDADE_S})
@@ -860,23 +1069,17 @@ class Armazem:
                     # ja tem conta (ou pedido confirmado): nada muda, so avisa o dono
                     aviso = ("ja_tem", conta.get("status"))
         resposta = {"empresa_nome": empresa["nome"], "status": "pendente"}
-        if not confirmar and LIBERAR_NA_HORA:
-            # B1.7: a mesma resposta para e-mail novo ou que ja tinha conta
-            resposta.update(status="ativo", empresa=empresa["nome"],
-                            mensagem="Conta criada na %s. Já pode entrar com o seu e-mail e a senha."
-                            % empresa["nome"])
-            # programas antigos (B1.6/M1.3) so mostram "Pedido enviado para a <nome>...
-            # assim que o administrador aprovar": o aviso vai junto do nome
-            resposta["empresa_nome"] = "%s (conta já liberada: pode entrar agora)" % empresa["nome"]
         if confirmar:
             if aviso:
                 self._mandar_aviso(email, empresa["nome"], *aviso)
             resposta["confirmar_email"] = True
-            resposta["mensagem"] = ("Enviamos um link para %s. Abra o e-mail e confirme; depois "
-                                    "o administrador da %s libera o acesso." % (email, empresa["nome"]))
+            resposta["mensagem"] = ("Enviamos um link para %s. Abra o e-mail e confirme: depois "
+                                    "disso já pode entrar no WaspFiber com o seu e-mail e a senha."
+                                    % email)
             # programas antigos (B1.2/M1.2) so mostram o nome da empresa na
             # mensagem "Pedido enviado para a ...": o aviso vai junto
-            resposta["empresa_nome"] = "%s (antes, confirme o link enviado ao seu e-mail)" % empresa["nome"]
+            resposta["empresa_nome"] = ("%s (confirme o link enviado ao seu e-mail; depois já "
+                                        "pode entrar)" % empresa["nome"])
         return resposta
 
     def _mandar_aviso(self, email_, empresa_nome, tipo, valor):
@@ -887,12 +1090,13 @@ class Armazem:
                 "Recebemos um pedido de acesso ao WaspFiber da %s com este e-mail.\n"
                 "Para confirmar que o e-mail é seu, abra o link abaixo e toque em "
                 "\"Confirmar\" (vale por 48 horas):\n\n%s\n\n"
-                "Depois disso, o administrador da %s libera o seu acesso.\n\n"
+                "Confirmado, a sua conta fica liberada na hora: é só entrar no WaspFiber "
+                "com o seu e-mail e a senha.\n\n"
                 "Se não foi você, ignore esta mensagem: sem a confirmação o pedido não vale.\n"
-                % (empresa_nome, link, empresa_nome)))
+                % (empresa_nome, link)))
         else:
-            situacao = (" e ela ainda aguarda a aprovação do administrador"
-                        if valor == "pendente" else "")
+            situacao = {"pendente": " e ela ainda aguarda a aprovação do administrador",
+                        "inativo": ", que está desativada"}.get(valor, "")
             self.correio.enviar(email_, "Pedido de acesso ao WaspFiber", (
                 "Olá,\n\n"
                 "Alguém pediu acesso ao WaspFiber da %s com este e-mail, mas ele já tem "
@@ -902,13 +1106,17 @@ class Armazem:
 
     def confirmar_email(self, token):
         """B1.3: o link do e-mail. Devolve o nome da empresa, ou None se o link
-        nao vale (errado, usado ou vencido)."""
+        nao vale (errado, usado ou vencido). B1.9: confirmar e a aprovacao - a
+        conta fica ativa (tecnico) na hora."""
         if not isinstance(token, str) or not 20 <= len(token) <= 100:
             return None
         h = _hash_token(token)
         with self.trava:
             for empresa_id, dados in self._empresas():
-                usuarios = self._usuarios(empresa_id)
+                try:
+                    usuarios = self._usuarios(empresa_id)
+                except ErroApi:          # arquivo com defeito: nao trava as outras empresas
+                    continue
                 for login, u in usuarios.items():
                     if u.get("confirmar_hash") and hmac.compare_digest(u["confirmar_hash"], h):
                         if u.get("confirmar_ate", 0) < time.time():
@@ -916,8 +1124,11 @@ class Armazem:
                         del u["confirmar_hash"]
                         u.pop("confirmar_ate", None)
                         u["email_confirmado_em"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                        _gravar_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"),
-                                     usuarios)
+                        if u.get("status") == "pendente":
+                            u["status"] = "ativo"
+                            if u.get("papel") not in PAPEIS_LIBERAR:
+                                u["papel"] = "tecnico"
+                        self._gravar_usuarios(empresa_id, usuarios)
                         return dados.get("nome", empresa_id)
         return None
 
@@ -931,7 +1142,6 @@ class Armazem:
 
     def decidir_pedido(self, empresa_id, email, aprovar, papel="tecnico"):
         email = (email or "").strip().lower()
-        caminho = os.path.join(self._p_empresa(empresa_id), "usuarios.json")
         with self.trava:
             usuarios = self._usuarios(empresa_id)
             conta = usuarios.get(email)
@@ -947,7 +1157,7 @@ class Armazem:
                 conta.pop("confirmar_ate", None)
             else:
                 del usuarios[email]
-            _gravar_json(caminho, usuarios)
+            self._gravar_usuarios(empresa_id, usuarios)
         return {"ok": True}
 
     def entrar_email(self, email, senha, dispositivo=None):
@@ -957,24 +1167,68 @@ class Armazem:
             # mesmo tempo, sem gastar CPU com PBKDF2
             _esperar_como_hash()
             time.sleep(1.0)
-            raise ErroApi(401, _msg_login())
+            raise ErroApi(401, self._msg_login())
         return self.entrar(empresa_id, email, senha, dispositivo)
 
+    def _podar_erros(self, agora):
+        """B1.9: tira da memoria os erros de login velhos (logins inventados
+        enchiam erros_login pra sempre). Chamar com a trava."""
+        if agora - self._podado_em < 60 and len(self.erros_login) <= MAX_CHAVES_ERROS:
+            return
+        self._podado_em = agora
+        validade = max(JANELA_ERROS_S, BLOQUEIO_S)
+        for k in [k for k, v in self.erros_login.items()
+                  if k not in self._tentando and (not v or agora - v[-1] > validade)]:
+            del self.erros_login[k]
+        if len(self.erros_login) > MAX_CHAVES_ERROS:     # ataque com muitos logins: os mais velhos saem
+            velhos = sorted((v[-1] if v else 0, k) for k, v in self.erros_login.items()
+                            if k not in self._tentando)
+            for _, k in velhos[:len(self.erros_login) - MAX_CHAVES_ERROS]:
+                del self.erros_login[k]
+
     def _bloqueado(self, chave):
-        """Minutos que faltam pra liberar o login (0 = liberado)."""
+        """Segundos que faltam pra liberar o login (0 = liberado). Chamar com a
+        trava. B1.9: as tentativas ainda conferindo a senha (em paralelo) contam
+        junto - a vaga e reservada antes do PBKDF2."""
         if not TRAVA_LOGIN:
             self.erros_login.pop(chave, None)
             return 0
         agora = time.time()
-        if len(self.erros_login) > 10000:      # logins inventados nao enchem a memoria
-            for k in [k for k, v in self.erros_login.items()
-                      if not v or agora - v[-1] > max(JANELA_ERROS_S, BLOQUEIO_S)]:
-                del self.erros_login[k]
+        self._podar_erros(agora)
         erros = [t for t in self.erros_login.get(chave, []) if agora - t < JANELA_ERROS_S]
-        self.erros_login[chave] = erros
-        if len(erros) >= MAX_ERROS_LOGIN and agora - erros[-1] < BLOQUEIO_S:
-            return int((BLOQUEIO_S - (agora - erros[-1])) // 60) + 1
+        if erros:
+            self.erros_login[chave] = erros[-MAX_ERROS_LOGIN:]
+        else:
+            self.erros_login.pop(chave, None)
+        andamento = self._tentando.get(chave, 0)
+        if len(erros) + andamento < MAX_ERROS_LOGIN:
+            return 0
+        if andamento:                # o limite esta nas tentativas conferindo agora
+            return BLOQUEIO_S
+        falta = BLOQUEIO_S - (agora - erros[-1])
+        if falta > 0:
+            return falta
+        self.erros_login.pop(chave, None)    # passou o minuto: a conta de erros recomeca
         return 0
+
+    def _fim_tentativa(self, chave, reservou, errou):
+        """B1.9: devolve a vaga reservada; senha errada vira um erro (com a hora
+        do FIM da conferencia: o bloqueio conta dali)."""
+        with self.trava:
+            if reservou:
+                n = self._tentando.get(chave, 0) - 1
+                if n > 0:
+                    self._tentando[chave] = n
+                else:
+                    self._tentando.pop(chave, None)
+            if errou is None:
+                return
+            if errou and TRAVA_LOGIN:
+                self.erros_login.setdefault(chave, []).append(time.time())
+            elif not errou:
+                # so o balde desta tentativa: zerar o "anon" devolveria ao estranho
+                # as tentativas que ele ja gastou
+                self.erros_login.pop(chave, None)
 
     def _dispositivo_da_conta(self, dispositivo, empresa_id, login):
         """Hash do token de dispositivo, se ele e mesmo desta conta (senao None)."""
@@ -1012,47 +1266,52 @@ class Armazem:
         with self.trava:
             h_disp = self._dispositivo_da_conta(dispositivo, empresa_id, login)
             chave = ("disp", empresa_id, login, h_disp) if h_disp else ("anon", empresa_id, login)
-            minutos = self._bloqueado(chave)
-            if not minutos:
-                # reserva a tentativa ANTES de conferir a senha: pedidos em
-                # paralelo contam todos e nao passam do limite (sai no acerto)
-                self.erros_login.setdefault(chave, []).append(time.time())
-        if minutos:
-            raise ErroApi(429, "Muitas tentativas com senha errada. Tente de novo em %d minuto%s."
-                          % (minutos, "" if minutos == 1 else "s"))
+            espera = self._bloqueado(chave)
+            reservou = bool(TRAVA_LOGIN and not espera)
+            if reservou:
+                # B1.9: reserva a vaga ANTES de conferir a senha (na mesma trava
+                # que conferiu o limite): pedidos em paralelo nunca passam dele
+                self._tentando[chave] = self._tentando.get(chave, 0) + 1
+        if espera:
+            raise ErroApi(429, "Muitas tentativas com senha errada. Aguarde %s e tente de novo."
+                          % _texto_espera(espera))
+        errou, status = None, ""     # None = nem certo nem errado (erro do servidor)
         try:
-            empresa = self.empresa(empresa_id)
-            usuarios = _ler_json(os.path.join(self._p_empresa(empresa_id), "usuarios.json"), {})
-        except ErroApi:
-            empresa, usuarios = None, {}
-        conta = (usuarios or {}).get(login)
-        if conta:
-            _, h = hash_senha(senha or "", conta["sal"])
-            ok = hmac.compare_digest(h, conta["hash"])
-        else:
-            _esperar_como_hash()     # o tempo da resposta nao revela quem tem conta
-            ok = False
-        pendente = ok and conta.get("status") == "pendente"
-        if not (empresa and ok) or pendente:
+            try:
+                empresa = self.empresa(empresa_id)
+            except ErroApi:
+                empresa = None
+            usuarios = self._usuarios(empresa_id) if empresa else {}
+            conta = usuarios.get(login)
+            if conta:
+                _, h = hash_senha(senha or "", conta["sal"])
+                ok = hmac.compare_digest(h, conta["hash"])
+            else:
+                _esperar_como_hash()     # o tempo da resposta nao revela quem tem conta
+                ok = False
+            status = conta.get("status", "ativo") if ok else ""
+            errou = not (empresa and ok)
+        finally:
+            # pendente (senha certa) nao conta como erro: so devolve a vaga
+            self._fim_tentativa(chave, reservou, errou if status != "pendente" else False)
+        if errou or status == "pendente":
             # pendente responde IGUAL a senha errada (status, texto e tempo): senao
             # "criar conta + entrar" revela quais e-mails ja tinham conta
-            if pendente:
-                with self.trava:
-                    self.erros_login.pop(chave, None)
             time.sleep(1.0)          # freia tentativa de adivinhar senha
-            raise ErroApi(401, _msg_login() if "@" in login
+            raise ErroApi(401, self._msg_login() if "@" in login
                           else "Empresa, usuario ou senha incorretos.")
-        with self.trava:
-            # so o balde desta tentativa: zerar o "anon" devolveria ao estranho
-            # as tentativas que ele ja gastou
-            self.erros_login.pop(chave, None)
+        if status != "ativo":
+            # B1.9: conta desativada (so quem sabe a senha chega aqui)
+            raise ErroApi(403, "Esta conta foi desativada. Fale com o gestor da empresa.")
         papel = conta.get("papel", "usuario")
         token = secrets.token_urlsafe(32)
         with self.trava:
             novo_disp = self._lembrar_dispositivo(h_disp, empresa_id, login)
             self._limpar_sessoes()
-            self.sessoes[token] = {"empresa": empresa_id, "usuario": login, "papel": papel,
-                                   "nome": conta["nome"], "expira": time.time() + DIAS_SESSAO * 86400}
+            # B1.9: no disco (e no backup) so o hash do token
+            self.sessoes[_hash_token(token)] = {"empresa": empresa_id, "usuario": login, "papel": papel,
+                                                "nome": conta["nome"],
+                                                "expira": time.time() + DIAS_SESSAO * 86400}
             _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
         return {"token": token, "usuario": login, "nome": conta["nome"], "papel": papel,
                 "empresa": empresa_id, "empresa_nome": empresa["nome"],
@@ -1060,7 +1319,7 @@ class Armazem:
 
     def sair(self, token):
         with self.trava:
-            if self.sessoes.pop(token, None) is not None:
+            if self.sessoes.pop(_hash_token(token or ""), None) is not None:
                 _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
 
     def _limpar_sessoes(self):
@@ -1069,10 +1328,19 @@ class Armazem:
             del self.sessoes[token]
 
     def sessao(self, token):
-        s = self.sessoes.get(token or "")
+        """B1.9: confere a cada pedido se a conta ainda existe e esta ativa, e
+        usa o papel/nome de agora (nao os guardados quando a pessoa entrou)."""
+        h = _hash_token(token) if token else ""
+        s = self.sessoes.get(h)
         if not s or s.get("expira", 0) < time.time():
             raise ErroApi(401, "Sessao expirada. Entre de novo.")
-        return s
+        conta = self._usuarios_rapido(s.get("empresa", "")).get(s.get("usuario", ""))
+        if not isinstance(conta, dict) or conta.get("status", "ativo") != "ativo":
+            with self.trava:         # acesso tirado: a sessao nao volta a valer depois
+                if self.sessoes.pop(h, None) is not None:
+                    _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
+            raise ErroApi(401, "Seu acesso foi encerrado. Entre de novo ou fale com o gestor da empresa.")
+        return dict(s, papel=conta.get("papel", "usuario"), nome=conta.get("nome") or s.get("nome", ""))
 
     # ---------------- cidades ----------------
     def _p_cidade(self, empresa_id, cidade_id):
@@ -1088,7 +1356,11 @@ class Armazem:
         cidades = []
         for cid in sorted(os.listdir(base)) if os.path.isdir(base) else []:
             dados = _ler_json(os.path.join(base, cid, "cidade.json"))
-            if not dados:
+            if not dados or not isinstance(dados, dict):
+                # B1.9: cidade.json com defeito (ou que nao e objeto) fica de fora
+                # - antes derrubava a lista inteira
+                if dados is not None or os.path.isfile(os.path.join(base, cid, "cidade.json")):
+                    print("cidade.json com defeito: %s/%s" % (empresa_id, cid), flush=True)
                 continue
             pasta_d = os.path.join(base, cid, "diagramas")
             qtd = len([n for n in os.listdir(pasta_d) if n.endswith(EXTENSAO)]) \
@@ -1129,7 +1401,7 @@ class Armazem:
         lista = self._limpar_tecnicos(empresa_id, tecnicos)
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # de novo, na trava: pode ter sido excluida
-            dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
+            dados = _ler_obj(os.path.join(p, "cidade.json"))
             dados.update(tecnicos=lista, tecnicos_por=por,
                          tecnicos_em=time.strftime("%Y-%m-%d %H:%M:%S"))
             _gravar_json(os.path.join(p, "cidade.json"), dados)
@@ -1189,7 +1461,7 @@ class Armazem:
         """Troca nome e UF (o id - a pasta - continua o mesmo)."""
         nome, uf = (nome or "").strip(), (uf or "").strip().upper()
         p = self._p_cidade(empresa_id, cidade_id)
-        categoria = (_ler_json(os.path.join(p, "cidade.json"), {}) or {}).get("categoria", "cidade")
+        categoria = (_ler_obj(os.path.join(p, "cidade.json"))).get("categoria", "cidade")
         if categoria == "backbone":
             uf = ""
         if not nome:
@@ -1200,7 +1472,7 @@ class Armazem:
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # de novo, na trava: pode ter sido excluida
             self._titulo_livre(empresa_id, titulo, menos=cidade_id, categoria=categoria)
-            dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
+            dados = _ler_obj(os.path.join(p, "cidade.json"))
             dados.update(nome=nome, uf=uf, titulo=titulo, renomeada_por=por,
                          renomeada_em=time.strftime("%Y-%m-%d %H:%M:%S"),
                          mapa_id=self.mapa_da_cidade(nome, uf) if categoria == "cidade" else "")
@@ -1215,7 +1487,7 @@ class Armazem:
         lixeira = os.path.join(self._p_empresa(empresa_id), "lixeira")
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # 2o pedido ao mesmo tempo: 404, nao 500
-            dados = _ler_json(os.path.join(p, "cidade.json"), {}) or {}
+            dados = _ler_obj(os.path.join(p, "cidade.json"))
             dados.update(excluida_por=por, excluida_em=time.strftime("%Y-%m-%d %H:%M:%S"))
             _gravar_json(os.path.join(p, "cidade.json"), dados)
             os.makedirs(lixeira, exist_ok=True)
@@ -1333,15 +1605,23 @@ class Armazem:
 
     @staticmethod
     def _resumo(caminho, did):
-        bruto = open(caminho, "rb").read()
+        try:
+            bruto = open(caminho, "rb").read()
+        except OSError:              # B1.9: sumiu/sem permissao: fica de fora da lista
+            return None
         item = {"id": did, "titulo": did, "tipo": "", "endereco": "", "equipamentos": 0,
                 "fusoes": 0, "tem_coordenada": False, "modificado": os.path.getmtime(caminho),
                 "versao": versao_de(bruto), "alterado_por": "", "erro": "", "imagens": [],
-                "observacao": "", "observacao_por": "", "observacao_em": "", "poste": ""}
+                "observacao": "", "observacao_por": "", "observacao_em": "", "poste": "",
+                "versao_extra": Armazem._versao_extra(caminho)}
         try:
             dados = json.loads(bruto.decode("utf-8"))
+            if not isinstance(dados, dict):
+                raise ValueError("nao e objeto")
             local = dados.get("local") or {}
             meta = dados.get("_servidor") or {}
+            if not isinstance(local, dict) or not isinstance(meta, dict):
+                raise ValueError("local invalido")
             item.update(tipo=str(local.get("tipo") or ""),
                         titulo=str(local.get("nome") or "").strip() or did,
                         endereco=str(local.get("endereco") or ""),
@@ -1387,7 +1667,11 @@ class Armazem:
         itens = []
         for nome in os.listdir(pasta) if os.path.isdir(pasta) else []:
             if nome.endswith(EXTENSAO):
-                itens.append(self._resumo(os.path.join(pasta, nome), nome[:-len(EXTENSAO)]))
+                # B1.9: JSON com defeito continua na lista com "erro" (o PC mostra o
+                # aviso e da pra excluir); o que nem abre fica de fora
+                item = self._resumo(os.path.join(pasta, nome), nome[:-len(EXTENSAO)])
+                if item is not None:
+                    itens.append(item)
         resolver_postes(itens)
         ordem = {"POP": 0, "CEO": 1, "CTO": 2, "RESERVA": 3, "FALHA": 4, "POSTE": 5}
         return sorted(itens, key=lambda i: (ordem.get(i["tipo"], 6), slug(i["titulo"])))
@@ -1397,11 +1681,54 @@ class Armazem:
         if not os.path.isfile(caminho):
             raise ErroApi(404, "Diagrama nao encontrado.")
         bruto = open(caminho, "rb").read()
-        return {"id": diagrama_id, "conteudo": json.loads(bruto.decode("utf-8")),
-                "versao": versao_de(bruto)}
+        try:
+            conteudo = json.loads(bruto.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            # B1.9: mensagem clara em vez de "Erro interno"
+            raise ErroApi(500, "O arquivo deste diagrama está com defeito no servidor. Peça ao "
+                               "administrador para restaurar uma versão do histórico.")
+        return {"id": diagrama_id, "conteudo": conteudo, "versao": versao_de(bruto)}
 
     # ---------------- imagens (B0.86) ----------------
-    def guardar_imagem(self, empresa_id, bruto):
+    def _conferir_ritmo_imagens(self, empresa_id, login):
+        """B1.9: no maximo IMAGENS_POR_HORA envios por pessoa por hora."""
+        agora = time.time()
+        with self.trava:
+            if len(self._envios_imagem) > 1000:
+                self._envios_imagem = {k: v for k, v in self._envios_imagem.items()
+                                       if v and agora - v[-1] < 3600}
+            meus = [t for t in self._envios_imagem.get((empresa_id, login), []) if agora - t < 3600]
+            if len(meus) >= IMAGENS_POR_HORA:
+                self._envios_imagem[(empresa_id, login)] = meus
+                raise ErroApi(429, "Muitas imagens enviadas na última hora (máximo %d por pessoa). "
+                                   "Tente de novo mais tarde." % IMAGENS_POR_HORA)
+            self._envios_imagem[(empresa_id, login)] = meus + [agora]
+
+    def _cota_imagens(self, empresa_id):
+        try:
+            gb = float(self.empresa(empresa_id).get("cota_imagens_gb") or 0)
+        except (TypeError, ValueError):
+            gb = 0
+        return int(gb * 1024 ** 3) if gb > 0 else COTA_IMAGENS_EMPRESA
+
+    def _uso_imagens_empresa(self, pasta):
+        """Bytes das imagens da empresa (calculado uma vez; chamar com _trava_imagens)."""
+        uso = self._uso_imagens.get(pasta)
+        if uso is None:
+            uso = 0
+            if os.path.isdir(pasta):
+                for item in os.scandir(pasta):
+                    if ID_IMAGEM.fullmatch(item.name):
+                        try:
+                            uso += item.stat().st_size
+                        except OSError:
+                            pass
+            self._uso_imagens[pasta] = uso
+        return uso
+
+    def guardar_imagem(self, empresa_id, bruto, login=None):
+        if login:
+            self._conferir_ritmo_imagens(empresa_id, login)
         if not bruto:
             raise ErroApi(400, "Imagem vazia.")
         if len(bruto) > MAX_IMAGEM:
@@ -1413,11 +1740,16 @@ class Armazem:
         pasta = os.path.join(self._p_empresa(empresa_id), "imagens")
         caminho = os.path.join(pasta, iid)
         if not os.path.isfile(caminho):
-            os.makedirs(pasta, exist_ok=True)
-            tmp = "%s.%s.tmp" % (caminho, secrets.token_hex(4))
-            with open(tmp, "wb") as fp:
-                fp.write(bruto)
-            os.replace(tmp, caminho)
+            cota = self._cota_imagens(empresa_id)
+            with self._trava_imagens:
+                if not os.path.isfile(caminho):
+                    uso = self._uso_imagens_empresa(pasta)
+                    if uso + len(bruto) > cota:          # B1.9: o disco nao enche
+                        raise ErroApi(413, "A empresa atingiu o limite de espaço para imagens "
+                                           "(%s GB). Fale com o administrador do servidor."
+                                           % ("%g" % (cota / 1024.0 ** 3)))
+                    _gravar_bytes(caminho, bruto)        # B1.9: com fsync
+                    self._uso_imagens[pasta] = uso + len(bruto)
         return {"id": iid, "tamanho": len(bruto)}
 
     def caminho_imagem(self, empresa_id, iid):
@@ -1442,15 +1774,28 @@ class Armazem:
         return dados if isinstance(dados, dict) else {}
 
     @staticmethod
+    def _versao_extra(caminho_diagrama):
+        """B1.9: versao do arquivo de fotos/observacao do local ("" = nao tem)."""
+        try:
+            with open(Armazem._p_imagens_local(caminho_diagrama), "rb") as fp:
+                return versao_de(fp.read())
+        except OSError:
+            return ""
+
+    @staticmethod
     def _ler_imagens_local(caminho_diagrama):
         dados = Armazem._ler_extra_local(caminho_diagrama)
         return [i for i in dados.get("imagens") or []
                 if isinstance(i, dict) and ID_IMAGEM.fullmatch(str(i.get("id") or ""))]
 
-    def observacao_do_local(self, empresa_id, cidade_id, diagrama_id, por, texto):
+    def observacao_do_local(self, empresa_id, cidade_id, diagrama_id, por, texto, versao_base=None):
         """B0.88: observacao do local (tecnico em campo / escritorio). Fica no
-        mesmo arquivo das fotos: nao muda a versao do diagrama."""
+        mesmo arquivo das fotos: nao muda a versao do diagrama.
+        B1.9: versao_base (opcional, o "versao_extra" da lista): se outra
+        pessoa mexeu depois, 409 em vez de apagar o texto dela."""
         texto = _texto(texto, "texto").replace("\r\n", "\n").strip()
+        if versao_base is not None and not isinstance(versao_base, str):
+            raise ErroApi(400, "Campo 'versao_base' invalido.")
         if len(texto) > MAX_OBSERVACAO:
             raise ErroApi(413, "Observacao grande demais (maximo %d letras)." % MAX_OBSERVACAO)
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
@@ -1459,10 +1804,19 @@ class Armazem:
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
             dados = self._ler_extra_local(caminho)
+            atual = self._versao_extra(caminho)
+            if versao_base is not None and versao_base != atual:
+                velha = dados.get("observacao") if isinstance(dados.get("observacao"), dict) else {}
+                raise ErroApi(409, "Outra pessoa alterou a observação deste local depois que você abriu.",
+                              {"versao_atual": atual, "observacao": str(velha.get("texto") or ""),
+                               "observacao_por": str(velha.get("por") or ""),
+                               "observacao_em": str(velha.get("quando") or "")})
             obs = {"texto": texto, "por": por, "quando": time.strftime("%Y-%m-%d %H:%M")}
             dados["observacao"] = obs
             _gravar_json(self._p_imagens_local(caminho), dados)
-        return {"observacao": obs["texto"], "observacao_por": por, "observacao_em": obs["quando"]}
+            nova = self._versao_extra(caminho)
+        return {"observacao": obs["texto"], "observacao_por": por, "observacao_em": obs["quando"],
+                "versao_extra": nova}
 
     def imagens_do_local(self, empresa_id, cidade_id, diagrama_id, por, adicionar=None,
                          remover=None):
@@ -1490,7 +1844,8 @@ class Armazem:
             dados = self._ler_extra_local(caminho)       # B0.88: guarda a observacao junto
             dados["imagens"] = imagens
             _gravar_json(self._p_imagens_local(caminho), dados)
-        return {"imagens": imagens}
+            nova = self._versao_extra(caminho)
+        return {"imagens": imagens, "versao_extra": nova}
 
     @staticmethod
     def _conferir_diagrama(conteudo):
@@ -1507,15 +1862,7 @@ class Armazem:
         # e uma so pro servidor e um diagrama grande segurava todas as empresas
         bruto = json.dumps(conteudo, ensure_ascii=False, separators=(",", ":"),
                            allow_nan=False).encode("utf-8")
-        os.makedirs(os.path.dirname(caminho), exist_ok=True)
-        tmp = "%s.%s.tmp" % (caminho, secrets.token_hex(4))
-        try:
-            with open(tmp, "wb") as fp:
-                fp.write(bruto)
-            os.replace(tmp, caminho)
-        finally:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+        _gravar_bytes(caminho, bruto)    # B1.9: flush + fsync antes do os.replace
         return versao_de(bruto)
 
     def _guardar_historico(self, caminho, cidade_pasta, diagrama_id):
@@ -1535,16 +1882,38 @@ class Armazem:
             except OSError:
                 pass
 
-    def criar_diagrama(self, empresa_id, cidade_id, nome, conteudo, por):
+    def criar_diagrama(self, empresa_id, cidade_id, nome, conteudo, por, id_cliente=None):
+        """B1.9: id_cliente (opcional, gerado pelo aparelho): o mesmo id_cliente
+        de novo (fila offline reenviando) devolve o diagrama ja criado, com
+        "repetido": true, em vez de criar uma copia."""
+        if id_cliente == "":
+            id_cliente = None
+        if id_cliente is not None and (not isinstance(id_cliente, str)
+                                       or not RE_ID_CLIENTE.fullmatch(id_cliente)):
+            raise ErroApi(400, "Campo 'id_cliente' invalido.")
         base = slug(nome)[:70] or "diagrama"
         self._conferir_diagrama(conteudo)
-        pasta = os.path.join(self._p_cidade(empresa_id, cidade_id), "diagramas")
+        p_cidade = self._p_cidade(empresa_id, cidade_id)
+        pasta = os.path.join(p_cidade, "diagramas")
+        p_indice = os.path.join(p_cidade, "ids_cliente.json")
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # excluida enquanto isso: 404, nao 201
+            indice = _ler_obj(p_indice) if id_cliente else {}
+            if id_cliente:
+                ja = indice.get(id_cliente)
+                if isinstance(ja, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", ja):
+                    try:
+                        with open(os.path.join(pasta, ja + EXTENSAO), "rb") as fp:
+                            return {"id": ja, "versao": versao_de(fp.read()), "repetido": True}
+                    except OSError:
+                        pass             # foi excluido: cria de novo
             did, n = base, 2
             while os.path.exists(os.path.join(pasta, did + EXTENSAO)):
                 did, n = "%s-%d" % (base, n), n + 1
             versao = self._gravar_diagrama(os.path.join(pasta, did + EXTENSAO), conteudo, por)
+            if id_cliente:
+                indice[id_cliente] = did
+                _gravar_json(p_indice, indice)
         return {"id": did, "versao": versao}
 
     def renomear_diagrama(self, empresa_id, cidade_id, diagrama_id, nome, por):
@@ -1557,22 +1926,41 @@ class Armazem:
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
-            conteudo = json.loads(open(caminho, "rb").read().decode("utf-8"))
+            try:
+                conteudo = json.loads(open(caminho, "rb").read().decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                conteudo = None
+            if not isinstance(conteudo, dict):   # B1.9: mensagem clara, nao "Erro interno"
+                raise ErroApi(409, "O arquivo deste diagrama está com defeito no servidor: não dá "
+                                   "para renomear. Peça ao administrador para restaurar uma versão "
+                                   "do histórico.")
             self._guardar_historico(caminho, self._p_cidade(empresa_id, cidade_id), diagrama_id)
-            local = conteudo.get("local") or {}
+            local = conteudo.get("local") if isinstance(conteudo.get("local"), dict) else {}
             local["nome"] = nome
             conteudo["local"] = local
             versao = self._gravar_diagrama(caminho, conteudo, por)
         return {"id": diagrama_id, "versao": versao, "titulo": nome}
 
-    def excluir_diagrama(self, empresa_id, cidade_id, diagrama_id, por):
-        """Nao apaga: move pra lixeira da cidade."""
+    def excluir_diagrama(self, empresa_id, cidade_id, diagrama_id, por, versao_base=None):
+        """Nao apaga: move pra lixeira da cidade. B1.9: com versao_base (a fila
+        offline do celular), 409 se alguem salvou o diagrama depois."""
+        if versao_base is not None and not isinstance(versao_base, str):
+            raise ErroApi(400, "Campo 'versao_base' invalido.")
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         lixeira = os.path.join(self._p_cidade(empresa_id, cidade_id), "lixeira")
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
+            if versao_base is not None:
+                atual = versao_de(open(caminho, "rb").read())
+                if atual != versao_base:
+                    meta = _ler_obj(caminho).get("_servidor")
+                    meta = meta if isinstance(meta, dict) else {}
+                    raise ErroApi(409, "Outra pessoa alterou este diagrama depois que você abriu: "
+                                       "ele não foi excluído.",
+                                  {"versao_atual": atual, "alterado_por": meta.get("alterado_por", ""),
+                                   "alterado_em": meta.get("alterado_em", "")})
             os.makedirs(lixeira, exist_ok=True)
             base = _nome_unico(diagrama_id)    # 2 exclusoes no mesmo segundo nao se apagam
             os.replace(caminho, os.path.join(lixeira, base + EXTENSAO))
@@ -1582,7 +1970,7 @@ class Armazem:
         return {"ok": True}
 
     def salvar_diagrama(self, empresa_id, cidade_id, diagrama_id, conteudo, versao_base,
-                        por, forcar=False, com_imagens=False):
+                        por, forcar=False, com_imagens=False, quem=None):
         caminho = self._p_diagrama(empresa_id, cidade_id, diagrama_id)
         self._conferir_diagrama(conteudo)
         if versao_base is not None and not isinstance(versao_base, str):
@@ -1593,7 +1981,8 @@ class Armazem:
                 raise ErroApi(404, "Diagrama nao encontrado (pode ter sido apagado).")
             atual = versao_de(open(caminho, "rb").read())
             if atual != versao_base and not forcar:
-                meta = (_ler_json(caminho, {}) or {}).get("_servidor") or {}
+                meta = _ler_obj(caminho).get("_servidor")
+                meta = meta if isinstance(meta, dict) else {}
                 raise ErroApi(409, "Outra pessoa salvou este diagrama depois que voce abriu.",
                               {"versao_atual": atual, "alterado_por": meta.get("alterado_por", ""),
                                "alterado_em": meta.get("alterado_em", "")})
@@ -1601,6 +1990,9 @@ class Armazem:
             if not com_imagens:
                 conteudo = manter_imagens(_ler_json(caminho, {}), conteudo)
             versao = self._gravar_diagrama(caminho, conteudo, por)
+            if atual != versao_base:     # B1.9: forcou por cima da versao de outra pessoa
+                self.auditar(empresa_id, quem or por, "forcar_salvar", "%s/%s" % (cidade_id, diagrama_id),
+                             versao_base=versao_base, versao_sobrescrita=atual, versao_nova=versao)
         return {"id": diagrama_id, "versao": versao}
 
 
@@ -1615,13 +2007,17 @@ def fazer_backup(pasta_dados, pasta_backups):
     destino = os.path.join(pasta_backups,
                            "waspfiber-dados-%s.tar.gz" % time.strftime("%Y%m%d-%H%M%S"))
     tmp = destino + ".tmp"
-    with tarfile.open(tmp, "w:gz") as tar:
-        # B0.86: as imagens ficam de fora (nunca mudam nem sao apagadas - copiar
-        # todas todo dia so encheria o disco)
-        tar.add(pasta_dados, arcname="waspfiber-dados",
-                filter=lambda info: None if info.name.endswith(".tmp")
-                or "/imagens/" in info.name + "/" else info)
-    os.replace(tmp, destino)
+    try:
+        with tarfile.open(tmp, "w:gz") as tar:
+            # B0.86: as imagens ficam de fora (nunca mudam nem sao apagadas - copiar
+            # todas todo dia so encheria o disco). B1.9: elas tem o backup_imagens.
+            tar.add(pasta_dados, arcname="waspfiber-dados",
+                    filter=lambda info: None if info.name.endswith(".tmp")
+                    or "/imagens/" in info.name + "/" else info)
+        os.replace(tmp, destino)
+    finally:
+        if os.path.exists(tmp):          # B1.9: falhou no meio: nao deixa o .tmp
+            os.remove(tmp)
     antigos = sorted(n for n in os.listdir(pasta_backups)
                      if n.startswith("waspfiber-dados-") and n.endswith(".tar.gz"))
     for velho in antigos[:-MAX_BACKUPS]:
@@ -1630,6 +2026,117 @@ def fazer_backup(pasta_dados, pasta_backups):
         except OSError:
             pass
     return destino
+
+
+def _data_do_nome(nome):
+    """B1.9: instante do nome da lixeira/historico ("<id>-20261210-153000-a1b2c3[.ext]"),
+    ou None se o nome nao tem data (ai nao e apagado)."""
+    achados = re.findall(r"(?:^|-)(\d{8}-\d{6})-[0-9a-f]{6}(?=\.|$)", nome)
+    if not achados:
+        return None
+    try:
+        return time.mktime(time.strptime(achados[-1], "%Y%m%d-%H%M%S"))
+    except (ValueError, OverflowError):
+        return None
+
+
+def limpar_antigos(pasta_dados, dias=None):
+    """B1.9: apaga da lixeira (cidades e diagramas excluidos) e do historico
+    de versoes o que tem mais de DIAS_GUARDAR_LIXEIRA dias. So mexe nessas
+    pastas - nunca nos dados em uso. Devolve quantos itens saiu."""
+    dias = DIAS_GUARDAR_LIXEIRA if dias is None else dias
+    limite = time.time() - dias * 86400
+
+    def _pastas(caminho):
+        try:
+            return sorted(n for n in os.listdir(caminho) if os.path.isdir(os.path.join(caminho, n)))
+        except OSError:
+            return []
+    base = os.path.join(pasta_dados, "empresas")
+    alvos = []
+    for emp in _pastas(base):
+        alvos.append(os.path.join(base, emp, "lixeira"))
+        cidades = os.path.join(base, emp, "cidades")
+        for cid in _pastas(cidades):
+            alvos.append(os.path.join(cidades, cid, "lixeira"))
+            hist = os.path.join(cidades, cid, "historico")
+            alvos.extend(os.path.join(hist, d) for d in _pastas(hist))
+    removidos = 0
+    for pasta in alvos:
+        try:
+            nomes = os.listdir(pasta)
+        except OSError:
+            continue
+        for nome in nomes:
+            quando = _data_do_nome(nome)
+            if quando is None or quando >= limite:
+                continue
+            caminho = os.path.join(pasta, nome)
+            try:
+                if os.path.isdir(caminho) and not os.path.islink(caminho):
+                    shutil.rmtree(caminho)
+                else:
+                    os.remove(caminho)
+                removidos += 1
+            except OSError:
+                pass
+    return removidos
+
+
+def backup_imagens(pasta_dados, pasta_backups):
+    """B1.9: copia as imagens novas para <backups>/imagens/<empresa>/ (as
+    imagens nunca mudam: so as que faltam; hardlink quando da, senao copia).
+    Devolve quantas copiou."""
+    base = os.path.join(pasta_dados, "empresas")
+    copiadas = 0
+    for emp in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        origem = os.path.join(base, emp, "imagens")
+        if not os.path.isdir(origem):
+            continue
+        destino = os.path.join(pasta_backups, "imagens", emp)
+        os.makedirs(destino, exist_ok=True)
+        for nome in os.listdir(origem):
+            alvo = os.path.join(destino, nome)
+            if not ID_IMAGEM.fullmatch(nome) or os.path.exists(alvo):
+                continue
+            try:
+                os.link(os.path.join(origem, nome), alvo)
+            except OSError:          # outro disco / sem hardlink: copia
+                tmp = "%s.%s.tmp" % (alvo, secrets.token_hex(4))
+                try:
+                    shutil.copyfile(os.path.join(origem, nome), tmp)
+                    os.replace(tmp, alvo)
+                finally:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+            copiadas += 1
+    return copiadas
+
+
+def rodar_backup(pasta_dados, pasta_backups):
+    """B1.9: o backup completo - .tar.gz do dia (sem imagens), copia das
+    imagens novas e limpeza da lixeira/historico antigos. O resultado (ou o
+    erro) fica em <backups>/ultimo-status.json, alem do print."""
+    caminho_status = os.path.join(pasta_backups, "ultimo-status.json")
+    anterior = _ler_obj(caminho_status)
+    status = {"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "ok": False,
+              "ultimo_ok_em": anterior.get("ultimo_ok_em", "")}
+    try:
+        status["arquivo"] = fazer_backup(pasta_dados, pasta_backups)
+        status["imagens_copiadas"] = backup_imagens(pasta_dados, pasta_backups)
+        # a limpeza vem DEPOIS do backup: o que sai ainda fica nos .tar.gz recentes
+        status["antigos_apagados"] = limpar_antigos(pasta_dados)
+        status["ok"] = True
+        status["ultimo_ok_em"] = status["quando"]
+        return status
+    except Exception as erro:
+        status["erro"] = "%s: %s" % (erro.__class__.__name__, erro)
+        raise
+    finally:
+        try:
+            _gravar_json(caminho_status, status)
+        except OSError as erro:
+            print("backup: nao gravou %s: %s" % (caminho_status, erro), flush=True)
 
 
 def backup_periodico(pasta_dados, pasta_backups):
@@ -1642,7 +2149,9 @@ def backup_periodico(pasta_dados, pasta_backups):
             ultimo = os.path.getmtime(os.path.join(pasta_backups, existentes[-1])) \
                 if existentes else 0
             if time.time() - ultimo >= INTERVALO_BACKUP_S - 60:
-                print("backup:", fazer_backup(pasta_dados, pasta_backups), flush=True)
+                st = rodar_backup(pasta_dados, pasta_backups)
+                print("backup: %s (imagens novas: %d, antigos apagados: %d)"
+                      % (st["arquivo"], st["imagens_copiadas"], st["antigos_apagados"]), flush=True)
         except Exception as erro:
             print("backup falhou:", erro, flush=True)
         time.sleep(3600)
@@ -1656,6 +2165,9 @@ class Manipulador(BaseHTTPRequestHandler):
     armazem = None
     server_version = "WaspFiber/" + VERSAO_SERVIDOR
     protocol_version = "HTTP/1.1"
+    # B1.9: conexao parada (sem mandar nada) por mais que isso e fechada - antes
+    # segurava a thread pra sempre (slowloris)
+    timeout = TEMPO_CONEXAO_S
 
     def log_message(self, formato, *args):
         sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), formato % args))
@@ -1778,8 +2290,8 @@ class Manipulador(BaseHTTPRequestHandler):
             if empresa:
                 return self._enviar_pagina(site.pagina_aviso(
                     "E-mail confirmado",
-                    "Pronto! O seu pedido de acesso foi para o administrador da %s. "
-                    "Assim que ele liberar, entre no WaspFiber com o seu e-mail e a senha." % empresa))
+                    "Pronto! A sua conta na %s está liberada. Já pode entrar no WaspFiber "
+                    "com o seu e-mail e a senha." % empresa))
             return self._enviar_pagina(site.pagina_aviso(
                 "Link inválido",
                 "Este link não vale mais: ele já foi usado, passou de 48 horas ou foi "
@@ -1792,8 +2304,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 "Link inválido", "O link está incompleto. Abra de novo pelo e-mail."))
         return self._enviar_pagina(site.pagina_aviso(
             "Confirmar e-mail",
-            "Toque no botão para confirmar que este e-mail é seu e enviar o pedido de "
-            "acesso ao administrador da empresa.", botao=("Confirmar", token)))
+            "Toque no botão para confirmar que este e-mail é seu. Confirmado, a sua conta "
+            "fica liberada na hora.", botao=("Confirmar", token)))
 
     def _tratar_site(self, partes):
         """B0.84: site de download. True se a rota era do site."""
@@ -1865,7 +2377,9 @@ class Manipulador(BaseHTTPRequestHandler):
         with open(caminho, "rb") as arq:
             arq.seek(inicio)
             while falta > 0:
-                bloco = arq.read(min(1 << 20, falta))
+                # B1.9: 64 KiB - o timeout do socket vale pro sendall inteiro: bloco
+                # pequeno nao derruba celular lento (4 faixas de ~30 KB/s cada)
+                bloco = arq.read(min(1 << 16, falta))
                 if not bloco:
                     break
                 self.wfile.write(bloco)
@@ -1951,6 +2465,15 @@ class Manipulador(BaseHTTPRequestHandler):
                                                                  rota[1] == "aprovar",
                                                                  _texto(d.get("papel"), "papel")
                                                                  or "tecnico"))
+            # B1.9: gestor desativa/ativa a conta de alguem da equipe
+            if len(rota) == 2 and rota[0] == "usuarios" and rota[1] in ("desativar", "ativar") \
+                    and metodo == "POST":
+                if not eh_gestor(s.get("papel")):
+                    raise ErroApi(403, "Só os gestores da empresa desativam ou ativam contas.")
+                d = self._corpo()
+                return self._responder(200, a.definir_status_usuario(
+                    emp, _texto(d.get("login"), "login"), rota[1] == "ativar",
+                    quem=s["usuario"], papel_quem=s.get("papel")))
             admin = eh_gestor(s.get("papel"))
             if rota == ["municipios"] and metodo == "GET":
                 return self._responder(200, {"ufs": [u for u in ESTADOS_ATENDIDOS
@@ -1959,7 +2482,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._responder(200, {"municipios": municipios_da_uf(rota[1])})
             if rota == ["imagens"] and metodo == "POST":
                 # B0.86: corpo = os bytes da imagem (JPG ou PNG)
-                return self._responder(201, a.guardar_imagem(emp, self._corpo_bruto(MAX_IMAGEM)))
+                return self._responder(201, a.guardar_imagem(emp, self._corpo_bruto(MAX_IMAGEM),
+                                                             s["usuario"]))
             if len(rota) == 2 and rota[0] == "imagens" and metodo in ("GET", "HEAD"):
                 caminho = a.caminho_imagem(emp, rota[1])
                 with open(caminho, "rb") as arq:
@@ -1993,17 +2517,23 @@ class Manipulador(BaseHTTPRequestHandler):
                     raise ErroApi(404, "O mapa dessa cidade ainda nao esta pronto.", {"mapa": est})
                 return self._enviar_arquivo(a.caminho_mapa_cidade(est["id"]), est["versao"])
             if len(rota) == 2 and rota[0] == "cidades" and metodo == "DELETE":
-                return self._responder(200, a.excluir_cidade(emp, rota[1], por))
+                r = a.excluir_cidade(emp, rota[1], por)
+                a.auditar(emp, s["usuario"], "excluir_cidade", rota[1])      # B1.9
+                return self._responder(200, r)
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "renomear" \
                     and metodo == "POST":
                 d = self._corpo()
-                return self._responder(200, a.renomear_cidade(emp, rota[1], _texto(d.get("nome"), "nome"),
-                                                              _texto(d.get("uf"), "uf"), por))
+                r = a.renomear_cidade(emp, rota[1], _texto(d.get("nome"), "nome"),
+                                      _texto(d.get("uf"), "uf"), por)
+                a.auditar(emp, s["usuario"], "renomear_cidade", rota[1], titulo=r.get("titulo", ""))
+                return self._responder(200, r)
             if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and rota[4] == "renomear" and metodo == "POST":
                 d = self._corpo()
-                return self._responder(200, a.renomear_diagrama(emp, rota[1], rota[3],
-                                                                d.get("nome"), por))
+                r = a.renomear_diagrama(emp, rota[1], rota[3], d.get("nome"), por)
+                a.auditar(emp, s["usuario"], "renomear_diagrama", "%s/%s" % (rota[1], rota[3]),
+                          titulo=r.get("titulo", ""))
+                return self._responder(200, r)
             # B0.89: tracados da cidade (linhas do KML/KMZ)
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "tracados":
                 if metodo == "GET":
@@ -2015,12 +2545,16 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._responder(200, a.alterar_tracado(emp, rota[1], rota[3], self._corpo(), por))
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "tracados" \
                     and rota[3] == "remover" and metodo == "POST":
-                return self._responder(200, a.remover_tracados(emp, rota[1], self._corpo().get("ids"), por))
+                d = self._corpo()
+                r = a.remover_tracados(emp, rota[1], d.get("ids"), por)
+                a.auditar(emp, s["usuario"], "remover_tracados", rota[1], ids=_textos(d.get("ids"), "ids"))
+                return self._responder(200, r)
             # B0.88: observacao do local (PUT {"texto": "..."})
             if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and rota[4] == "observacao" and metodo == "PUT":
+                d = self._corpo()
                 return self._responder(200, a.observacao_do_local(emp, rota[1], rota[3], por,
-                                                                  self._corpo().get("texto")))
+                                                                  d.get("texto"), d.get("versao_base")))
             # B0.87: fotos do local (POST {"imagem": {...}} / DELETE .../imagens/<id>)
             if len(rota) == 5 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and rota[4] == "imagens" and metodo == "POST":
@@ -2032,15 +2566,24 @@ class Manipulador(BaseHTTPRequestHandler):
                                                                remover=rota[5]))
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "diagramas" \
                     and metodo == "DELETE":
-                return self._responder(200, a.excluir_diagrama(emp, rota[1], rota[3], por))
+                # B1.9: ?versao_base=N (ou no corpo JSON): 409 se o diagrama mudou depois
+                consulta = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                vb = (consulta.get("versao_base") or [None])[0]
+                if vb is None and self._tamanho_cl:
+                    vb = self._corpo().get("versao_base")
+                r = a.excluir_diagrama(emp, rota[1], rota[3], por, vb)
+                a.auditar(emp, s["usuario"], "excluir_diagrama", "%s/%s" % (rota[1], rota[3]),
+                          versao_base=vb)
+                return self._responder(200, r)
             if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "diagramas":
                 if metodo == "GET":
                     return self._responder(200, {"diagramas": a.listar_diagramas(emp, rota[1])})
                 if metodo == "POST":
                     d = self._corpo()
-                    return self._responder(201, a.criar_diagrama(emp, rota[1],
-                                                                 _texto(d.get("nome"), "nome"),
-                                                                 d.get("conteudo"), por))
+                    r = a.criar_diagrama(emp, rota[1], _texto(d.get("nome"), "nome"),
+                                         d.get("conteudo"), por, d.get("id_cliente"))
+                    # B1.9: id_cliente ja visto -> 200 com o diagrama que ja existe
+                    return self._responder(200 if r.get("repetido") else 201, r)
             if len(rota) == 4 and rota[0] == "cidades" and rota[2] == "diagramas":
                 if metodo == "GET":
                     return self._responder(200, a.ler_diagrama(emp, rota[1], rota[3]))
@@ -2048,7 +2591,7 @@ class Manipulador(BaseHTTPRequestHandler):
                     d = self._corpo()
                     return self._responder(200, a.salvar_diagrama(
                         emp, rota[1], rota[3], d.get("conteudo"), d.get("versao_base"), por,
-                        bool(d.get("forcar")), bool(d.get("com_imagens"))))
+                        bool(d.get("forcar")), bool(d.get("com_imagens")), quem=s["usuario"]))
             raise ErroApi(404, "Nada aqui.")
         except ErroApi as erro:
             self._responder(erro.status, dict(erro.extra, erro=erro.mensagem))
@@ -2074,6 +2617,49 @@ class Manipulador(BaseHTTPRequestHandler):
         self._tratar("DELETE")
 
 
+class ServidorWasp(ThreadingHTTPServer):
+    """B1.9: no maximo MAX_CONEXOES conexoes atendidas ao mesmo tempo (uma
+    thread cada); as que passam disso recebem 503 na hora e sao fechadas."""
+    daemon_threads = True
+
+    def __init__(self, endereco, classe, max_conexoes=None):
+        self.max_conexoes = max_conexoes or MAX_CONEXOES
+        self._vagas = threading.BoundedSemaphore(self.max_conexoes)
+        super().__init__(endereco, classe)
+
+    def process_request(self, request, client_address):
+        if not self._vagas.acquire(blocking=False):
+            corpo = json.dumps({"erro": "Servidor ocupado. Tente de novo em instantes."},
+                               ensure_ascii=True).encode("ascii")
+            try:
+                request.settimeout(2)
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\n"
+                                b"Content-Type: application/json; charset=utf-8\r\n"
+                                b"Retry-After: 5\r\nConnection: close\r\n"
+                                b"Content-Length: " + str(len(corpo)).encode("ascii") + b"\r\n\r\n" + corpo)
+                # o que o cliente ja mandou e nao foi lido viraria um RST que apaga
+                # o 503 do lado dele: le (sem esperar) o que ja chegou
+                request.setblocking(False)
+                for _ in range(16):
+                    if not request.recv(65536):
+                        break
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._vagas.release()        # a thread nem comecou
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._vagas.release()
+
+
 def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None,
                    gerar_mapa=None, pasta_versoes=None, config_email=None):
     """gerar_mapa(bbox, saida): troca o recorte de verdade (Java) - so nos testes.
@@ -2087,7 +2673,7 @@ def criar_servidor(pasta_dados, endereco="0.0.0.0", porta=8765, pasta_mapas=None
         armazem.gerador = GeradorMapas(armazem.pasta_mapas, gerar_mapa)
         armazem.pedir_mapas_faltando()
     classe = type("ManipuladorWasp", (Manipulador,), {"armazem": armazem, "versoes": versoes})
-    return ThreadingHTTPServer((endereco, porta), classe)
+    return ServidorWasp((endereco, porta), classe)
 
 
 # ============================================================================
@@ -2098,7 +2684,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Servidor WaspFiber")
     sub = ap.add_subparsers(dest="comando", required=True)
     for nome in ("servir", "criar-empresa", "criar-usuario", "listar", "backup",
-                 "definir-dominio", "renomear-usuario"):
+                 "definir-dominio", "renomear-usuario", "desativar-usuario", "ativar-usuario"):
         p = sub.add_parser(nome)
         p.add_argument("--dados", default="~/waspfiber-dados")
         if nome in ("servir", "backup"):
@@ -2106,6 +2692,8 @@ def main(argv=None):
         if nome == "servir":
             p.add_argument("--email", default=CONFIG_EMAIL_PADRAO,
                            help="JSON com o SMTP pra confirmar o e-mail do 'Criar conta'")
+            # B1.9: o waspfiber.service passa 127.0.0.1 (o Tailscale Funnel chega pelo
+            # localhost); o padrao continua 0.0.0.0 pra quem roda na mao
             p.add_argument("--endereco", default="0.0.0.0")
             p.add_argument("--porta", type=int, default=8765)
         if nome == "criar-empresa":
@@ -2123,6 +2711,9 @@ def main(argv=None):
             p.add_argument("empresa")
             p.add_argument("antigo")
             p.add_argument("novo")
+        if nome in ("desativar-usuario", "ativar-usuario"):     # B1.9
+            p.add_argument("empresa")
+            p.add_argument("login")
     p = sub.add_parser("testar-email", help="manda um e-mail de teste com a configuracao do SMTP")
     p.add_argument("para")
     p.add_argument("--email", default=CONFIG_EMAIL_PADRAO)
@@ -2165,19 +2756,30 @@ def main(argv=None):
         print("Publicado: %s %s (%s bytes, sha256 %s)" % (args.plataforma, info["versao"],
                                                          info["tamanho"], info["sha256"]))
         return
+    try:
+        _executar_comando(args)
+    except (ErroApi, ValueError) as erro:    # B1.9: mensagem, nao traceback
+        sys.exit(getattr(erro, "mensagem", None) or str(erro))
+
+
+def _executar_comando(args):
     armazem = Armazem(args.dados)
     if args.comando == "servir":
         srv = criar_servidor(args.dados, args.endereco, args.porta, config_email=args.email)
         if EXIGIR_CONFIRMAR_EMAIL and srv.RequestHandlerClass.armazem.correio.config():
             print("Criar conta: confirma o e-mail (configuracao em %s)" % args.email, flush=True)
+        elif EXIGIR_CONFIRMAR_EMAIL:
+            print("AVISO: sem a configuracao de e-mail (%s), o Criar conta nao confirma o "
+                  "e-mail: os pedidos ficam para o gestor aprovar no programa." % args.email, flush=True)
         threading.Thread(target=backup_periodico, daemon=True, args=(
             armazem.pasta, os.path.abspath(os.path.expanduser(args.backups)))).start()
         print("WaspFiber %s servindo em %s:%d (dados em %s)"
               % (VERSAO_SERVIDOR, args.endereco, args.porta, armazem.pasta), flush=True)
         srv.serve_forever()
     elif args.comando == "backup":
-        print("Backup:", fazer_backup(armazem.pasta,
-                                      os.path.abspath(os.path.expanduser(args.backups))))
+        st = rodar_backup(armazem.pasta, os.path.abspath(os.path.expanduser(args.backups)))
+        print("Backup: %s (imagens novas: %d, antigos apagados: %d)"
+              % (st["arquivo"], st["imagens_copiadas"], st["antigos_apagados"]))
     elif args.comando == "criar-empresa":
         print("Empresa criada:", armazem.criar_empresa(args.id, args.nome))
     elif args.comando == "criar-usuario":
@@ -2193,6 +2795,10 @@ def main(argv=None):
     elif args.comando == "renomear-usuario":
         armazem.renomear_usuario(args.empresa, args.antigo, args.novo)
         print("Usuario '%s' agora e '%s'." % (args.antigo, args.novo))
+    elif args.comando in ("desativar-usuario", "ativar-usuario"):
+        r = armazem.definir_status_usuario(args.empresa, args.login,
+                                           args.comando == "ativar-usuario")
+        print("Usuario '%s' da empresa '%s': %s." % (r["login"], args.empresa, r["status"]))
     elif args.comando == "listar":
         for emp, dados in armazem._empresas():
             usuarios = armazem._usuarios(emp)

@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 TEMPO_LIMITE = 15
@@ -69,7 +70,39 @@ def consultar(url_servidor, versao_atual, plataforma="desktop"):
     info = dados.get(plataforma) if isinstance(dados, dict) else None
     if not isinstance(info, dict) or not info.get("url") or not info.get("sha256"):
         return None
-    return info if e_mais_nova(info.get("versao"), versao_atual) else None
+    if not e_mais_nova(info.get("versao"), versao_atual):
+        return None
+    url_do_download(url_servidor, info)        # B1.9: endereco estranho nem e oferecido
+    if int(info.get("tamanho") or 0) <= 0:
+        raise ErroAtualizacao("O servidor não informou o tamanho da versão nova.")
+    return info
+
+
+# B1.9: sem biblioteca de criptografia nao da pra conferir assinatura Ed25519;
+# entao o arquivo so vem do MESMO servidor configurado, por HTTPS (http so no
+# proprio computador, pros testes), e confere tamanho + SHA-256.
+_LOCAIS = ("127.0.0.1", "localhost", "::1")
+
+
+def url_do_download(url_servidor, info):
+    """URL completa do arquivo novo, ou ErroAtualizacao se nao for confiavel."""
+    servidor = urllib.parse.urlparse(url_servidor.rstrip("/"))
+    caminho = str(info.get("url") or "")
+    alvo = urllib.parse.urlparse(caminho)
+    if alvo.scheme or alvo.netloc or caminho.startswith("//"):
+        completo = caminho
+    elif caminho.startswith("/"):
+        completo = url_servidor.rstrip("/") + caminho
+    else:
+        raise ErroAtualizacao("Endereço da versão nova inválido.")
+    alvo = urllib.parse.urlparse(completo)
+    host = (alvo.hostname or "").lower()
+    if not host or host != (servidor.hostname or "").lower() or alvo.port != servidor.port:
+        raise ErroAtualizacao("A versão nova não vem do servidor do WaspFiber (%s): recusada."
+                              % (host or "?"))
+    if alvo.scheme != "https" and not (alvo.scheme == "http" and host in _LOCAIS):
+        raise ErroAtualizacao("A versão nova não vem por conexão segura (HTTPS): recusada.")
+    return completo
 
 
 # ---------------------------------------------------------------- baixar
@@ -96,7 +129,11 @@ def baixar(url_servidor, info, progresso=None, cancelado=None, pasta=None):
     nome = os.path.basename(info["arquivo"])
     final = os.path.join(pasta, nome)
     total = int(info.get("tamanho") or 0)
-    if os.path.isfile(final) and _sha256(final) == info["sha256"]:
+    url = url_do_download(url_servidor, info)          # B1.9
+    if total <= 0:
+        raise ErroAtualizacao("O servidor não informou o tamanho da versão nova.")
+    if os.path.isfile(final) and os.path.getsize(final) == total \
+            and _sha256(final) == info["sha256"]:
         return final                                   # ja tinha baixado
     parcial = final + ".parcial"
     inicio = os.path.getsize(parcial) if os.path.isfile(parcial) else 0
@@ -104,7 +141,7 @@ def baixar(url_servidor, info, progresso=None, cancelado=None, pasta=None):
         os.remove(parcial)
         inicio = 0
     cab = {"Range": "bytes=%d-" % inicio} if inicio else {}
-    pedido = urllib.request.Request(url_servidor.rstrip("/") + info["url"], headers=cab)
+    pedido = urllib.request.Request(url, headers=cab)
     try:
         with urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE) as resp:
             if inicio and resp.status != 206:          # servidor nao retomou: do zero
@@ -119,12 +156,18 @@ def baixar(url_servidor, info, progresso=None, cancelado=None, pasta=None):
                         break
                     arq.write(bloco)
                     baixado += len(bloco)
+                    if baixado > total:                # B1.9: maior que o anunciado: para
+                        break
                     if progresso:
                         progresso(baixado, total)
     except (urllib.error.URLError, OSError) as erro:
         raise ErroAtualizacao("O download parou (%s). Tente de novo: ele continua de onde "
                               "parou." % getattr(erro, "reason", erro))
-    if total and os.path.getsize(parcial) != total:
+    tamanho = os.path.getsize(parcial)
+    if tamanho > total:
+        os.remove(parcial)
+        raise ErroAtualizacao("O arquivo baixado é maior do que o anunciado: recusado.")
+    if tamanho != total:
         raise ErroAtualizacao("O arquivo veio incompleto. Tente de novo.")
     if _sha256(parcial) != info["sha256"]:
         os.remove(parcial)
@@ -146,19 +189,33 @@ def destino_da_troca(exe_atual, nome_novo):
     return os.path.abspath(exe_atual)
 
 
+NOME_FALHA_TROCA = "troca-falhou.txt"
+AVISO_FALHA_TROCA = ("A atualização do WaspFiber não foi instalada: o arquivo do programa "
+                     "continuou em uso (antivírus ou outra janela do WaspFiber aberta). "
+                     "Feche todas as janelas do WaspFiber e tente atualizar de novo.")
+
+
 def script_de_troca(novo, exe_atual, destino):
     """Texto do .bat: espera o programa fechar, troca e abre o novo.
     Enquanto o .exe roda, o Windows nao deixa abri-lo pra escrita (mas deixa
     renomear!), entao a espera e abrir pra acrescentar nada: so passa quando
-    o programa (os 2 processos do PyInstaller) fechou de vez."""
+    o programa (os 2 processos do PyInstaller) fechou de vez.
+    B1.9: espera mais (antivirus segura o .exe recem-fechado) e, se nao der,
+    nao reabre a versao velha calado: deixa troca-falhou.txt (o programa
+    mostra o aviso ao abrir) e, se o .exe continua preso, avisa numa janela."""
+    falha = os.path.join(os.path.dirname(novo), NOME_FALHA_TROCA)
+    janela = ("powershell -NoProfile -WindowStyle Hidden -Command \"Add-Type -AssemblyName "
+              "PresentationFramework; [System.Windows.MessageBox]::Show('%s', 'WaspFiber')\""
+              % AVISO_FALHA_TROCA.replace("'", "''"))
     linhas = [
         "@echo off",
         "chcp 65001 >nul",
+        'del /f /q "%s" >nul 2>&1' % falha,
         "set N=0",
         ":fecha",
         '(>>"%s" (call )) 2>nul && goto fechou' % exe_atual,
         "set /a N+=1",
-        "if %N% geq 90 goto desiste",
+        "if %N% geq 180 goto preso",
         "ping -n 2 127.0.0.1 >nul",
         "goto fecha",
         ":fechou",
@@ -166,7 +223,7 @@ def script_de_troca(novo, exe_atual, destino):
         ":espera",
         'move /y "%s" "%s.velho" >nul 2>&1 && goto troca' % (exe_atual, exe_atual),
         "set /a N+=1",
-        "if %N% geq 30 goto desiste",
+        "if %N% geq 60 goto desiste",
         "ping -n 2 127.0.0.1 >nul",
         "goto espera",
         ":troca",
@@ -176,11 +233,30 @@ def script_de_troca(novo, exe_atual, destino):
         'del /f /q "%s" >nul 2>&1' % novo,
         'start "" "%s"' % destino,
         'del /f /q "%~f0" >nul 2>&1 & exit /b 0',
+        ":preso",
+        # o .exe nunca foi liberado: nao abre outro por cima, so avisa
+        '(echo preso) > "%s"' % falha,
+        janela,
+        "exit /b 1",
         ":desiste",
+        # liberou mas nao deu pra trocar: abre a versao velha, que mostra o aviso
+        '(echo desistiu) > "%s"' % falha,
         'start "" "%s"' % exe_atual,
         "exit /b 1",
     ]
     return "\r\n".join(linhas) + "\r\n"
+
+
+def falha_da_ultima_troca(pasta=None):
+    """B1.9: o aviso da troca que nao deu certo (e apaga a marca), ou None."""
+    caminho = os.path.join(pasta or pasta_atualizacao(), NOME_FALHA_TROCA)
+    if not os.path.isfile(caminho):
+        return None
+    try:
+        os.remove(caminho)
+    except OSError:
+        pass
+    return AVISO_FALHA_TROCA
 
 
 def trocar_e_reabrir(novo, exe_atual=None):

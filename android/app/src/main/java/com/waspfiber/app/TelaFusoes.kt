@@ -73,6 +73,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -138,6 +140,12 @@ private fun Bolinha(cor: Int?, tamanho: Int = 14) {
     }
 }
 
+/** M1.6: o diagrama em edicao sobrevive a morte do processo (Android fecha o app em segundo
+ *  plano): guarda o JSON como texto. Grande demais nao guarda (limite do Bundle), recarrega. */
+private val SalvarModelo = Saver<Modelo?, String>(
+    save = { m -> m?.json?.toString()?.takeIf { it.length <= 60_000 } },   // Bundle < ~1 MB no total
+    restore = { t -> try { Modelo(JSONObject(t)) } catch (e: Exception) { null } })
+
 /** O diagrama de fusao de um POP / CEO / CTO pelo celular: os equipamentos
  *  (cabos, DIOs, CTO com splitters, OLT...), as portas de cada um e as
  *  fusoes. Grava no mesmo diagrama que o programa de PC abre. */
@@ -147,10 +155,12 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                aoAbrirOutro: (ItemDiagrama) -> Unit, tratar: (ErroServidor) -> String) {
     val escopo = rememberCoroutineScope()
     val avisos = remember { SnackbarHostState() }
-    var modelo by remember { mutableStateOf<Modelo?>(null) }
-    var versao by remember { mutableStateOf("") }
+    // M1.6: rememberSaveable - a edicao nao salva volta depois da morte do processo
+    var modelo by rememberSaveable(stateSaver = SalvarModelo) { mutableStateOf<Modelo?>(null) }
+    var versao by rememberSaveable { mutableStateOf("") }
     var rev by remember { mutableIntStateOf(0) }          // muda a cada edicao: redesenha
-    var alterado by remember { mutableStateOf(false) }
+    var alterado by rememberSaveable { mutableStateOf(false) }
+    var modeloDe by rememberSaveable { mutableStateOf("") }   // M1.6: de qual local e o modelo guardado
     var carregando by remember { mutableStateOf(true) }
     var salvando by remember { mutableStateOf(false) }
     var erro by remember { mutableStateOf("") }
@@ -189,16 +199,25 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         }
     }
 
-    fun carregar() {
+    /** manterEdicao: voltou da morte do processo com edicao nao salva - fica com ela (M1.6) */
+    fun carregar(manterEdicao: Boolean = false) {
         carregando = true; erro = ""
         escopo.launch {
             try {
-                val d = Repo.abrir(cidade.id, item.id)
-                modelo = Modelo(d.conteudo); versao = d.versao; alterado = false; rev++
+                val atual = modelo
+                val conteudo: JSONObject
+                if (manterEdicao && atual != null && alterado && modeloDe == item.id) {
+                    conteudo = atual.json
+                } else {
+                    val d = Repo.abrir(cidade.id, item.id)
+                    modelo = Modelo(d.conteudo); versao = d.versao; alterado = false; modeloDe = item.id
+                    conteudo = d.conteudo
+                }
+                rev++
                 abertos.removeAll { modelo?.equipamento(it) == null }
                 // os locais ligados por cabo (pro sinal atravessar), em cadeia
                 val mapa = HashMap<String, JSONObject>()
-                val fila = ArrayDeque(Enlaces.ligados(d.conteudo))
+                val fila = ArrayDeque(Enlaces.ligados(conteudo))
                 while (fila.isNotEmpty() && mapa.size < Enlaces.MAX_DIAGRAMAS) {
                     val did = fila.removeFirst()
                     if (did == item.id || did in mapa) continue
@@ -213,7 +232,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
             carregando = false
         }
     }
-    LaunchedEffect(item.id) { carregar() }
+    LaunchedEffect(item.id) { carregar(manterEdicao = true) }
 
     /** grava o enlace dos dois lados: primeiro o outro local, depois este */
     fun aplicarEnlace(rp: RotaPendente, pontos: List<Pair<Double, Double>>, metros: Double) {
@@ -222,6 +241,10 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         val fibras = eq.modulos.firstOrNull()?.portas?.size ?: 0
         salvando = true
         escopo.launch {
+            // M1.6: copia de antes, pra desfazer o lado de la se o lado de ca nao gravar
+            val destinoAntes = JSONObject(rp.conteudoDestino.toString())
+            val enlaceAntes = Enlaces.enlace(m0.json, rp.cabo)?.let { JSONObject(it.toString()) }
+            var salvoLa: Salvo? = null
             try {
                 val dm = Modelo(rp.conteudoDestino)
                 val caboLa = rp.caboDestino ?: dm.adicionarEquipamento(Modelo.CABO, eq.nome, fibras,
@@ -233,7 +256,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 Enlaces.definir(rp.conteudoDestino, caboLa, JSONObject().put("diagrama", item.id).put("cabo", rp.cabo)
                     .put("titulo", item.titulo).put("saida", saidaLa).put("saida_outro", saidaAqui)
                     .put("rota", Enlaces.rotaJson(pontos.reversed())).put("metros", metros))
-                Repo.salvar(cidade.id, rp.destino.id, rp.conteudoDestino, rp.versaoDestino)
+                salvoLa = Repo.salvar(cidade.id, rp.destino.id, rp.conteudoDestino, rp.versaoDestino)
                 Enlaces.definir(m0.json, rp.cabo, JSONObject().put("diagrama", rp.destino.id).put("cabo", caboLa)
                     .put("titulo", rp.destino.titulo).put("saida", saidaAqui).put("saida_outro", saidaLa)
                     .put("rota", Enlaces.rotaJson(pontos)).put("metros", metros))
@@ -243,7 +266,19 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 alterado = false
                 avisar("Cabo ligado a ${rp.destino.titulo} (${formatarMetros(metros)})")
             } catch (e: ErroServidor) {
-                avisar(if (e.status == 409) "Alguém salvou um dos locais agora. Abra de novo e repita." else tratar(e))
+                val msg = if (e.status == 409) "Alguém salvou um dos locais agora. Abra de novo e repita." else tratar(e)
+                // M1.6: o lado de la ja gravou e o de ca nao: desfaz la (nunca fica ligado de um lado so)
+                val la = salvoLa
+                if (la != null) {
+                    Enlaces.definir(m0.json, rp.cabo, enlaceAntes)
+                    outros = outros + (rp.destino.id to destinoAntes)
+                    rev++
+                    val desfeito = try {
+                        Repo.salvar(cidade.id, rp.destino.id, destinoAntes, la.versao); true
+                    } catch (e2: ErroServidor) { false }
+                    avisar(if (desfeito) "$msg O cabo não foi ligado." else
+                        "$msg Atenção: o cabo ficou ligado só em ${rp.destino.titulo}. Abra ${rp.destino.titulo} e desligue o cabo.")
+                } else avisar(msg)
             } catch (e: ErroModelo) { avisar(e.message ?: "Não foi possível") }
             finally { salvando = false }
         }
@@ -254,14 +289,18 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         val enl = Enlaces.enlace(m0.json, cabo) ?: return
         salvando = true
         escopo.launch {
+            // M1.6: se o lado de ca nao gravar, religa o lado de la (nunca fica de um lado so)
+            var desfeitoLa: Triple<String, JSONObject, Salvo>? = null      // diagrama, conteudo de antes, salvo
+            val enlaceAntes = JSONObject(enl.toString())
             try {
                 val did = enl.optString("diagrama")
                 try {
                     val d = Repo.abrir(cidade.id, did)
                     val outroCabo = enl.optString("cabo")
                     if (Enlaces.enlace(d.conteudo, outroCabo)?.optString("diagrama") == item.id) {
+                        val antes = JSONObject(d.conteudo.toString())
                         Enlaces.definir(d.conteudo, outroCabo, null)
-                        Repo.salvar(cidade.id, did, d.conteudo, d.versao)
+                        desfeitoLa = Triple(did, antes, Repo.salvar(cidade.id, did, d.conteudo, d.versao))
                     }
                 } catch (e: ErroServidor) { if (e.status != 404) throw e }
                 Enlaces.definir(m0.json, cabo, null)
@@ -270,7 +309,19 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 versao = Repo.salvar(cidade.id, item.id, m0.json, versao).versao
                 alterado = false
                 avisar("Cabo desligado")
-            } catch (e: ErroServidor) { avisar(tratar(e)) }
+            } catch (e: ErroServidor) {
+                val msg = tratar(e)
+                val la = desfeitoLa
+                if (la != null) {
+                    Enlaces.definir(m0.json, cabo, enlaceAntes)
+                    outros = outros + (la.first to la.second)
+                    rev++
+                    val ok = try { Repo.salvar(cidade.id, la.first, la.second, la.third.versao); true }
+                             catch (e2: ErroServidor) { false }
+                    avisar(if (ok) "$msg O cabo continua ligado." else
+                        "$msg Atenção: o cabo ficou desligado só do outro lado (${enl.optString("titulo")}). Desligue de novo.")
+                } else avisar(msg)
+            }
             finally { salvando = false }
         }
     }
