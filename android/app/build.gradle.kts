@@ -17,6 +17,24 @@ val assinatura = Properties().apply {
 fun valorAssinatura(chave: String, ambiente: String): String? =
     assinatura.getProperty(chave) ?: System.getenv(ambiente)
 
+// A chave Android faz parte do manifesto do APK. Restrinja-a no Cloud pelo
+// pacote, SHA-1 e Maps SDK for Android. O debug nunca herda a chave de produção.
+val mapas = Properties().apply {
+    val arquivo = gradle.gradleUserHomeDir.resolve("waspfiber-maps.properties")
+    if (arquivo.isFile) arquivo.inputStream().use { load(it) }
+}
+fun chaveMapa(nome: String): String =
+    (System.getenv(nome) ?: mapas.getProperty(nome)).orEmpty().trim()
+
+// Manifestos intermediários, relatórios de lint e o APK também contêm a chave.
+// Só muda a pasta de saída em cópias de trabalho sincronizadas pelo OneDrive.
+val checkoutSincronizado = generateSequence(rootDir.canonicalFile) { it.parentFile }
+    .any { it.name == "OneDrive" || it.name.startsWith("OneDrive - ") }
+if (checkoutSincronizado) {
+    val id = rootDir.canonicalPath.hashCode().toUInt().toString(16)
+    layout.buildDirectory.set(gradle.gradleUserHomeDir.resolve("waspfiber-builds/$id/app"))
+}
+
 android {
     namespace = "com.waspfiber.app"
     compileSdk = 35
@@ -26,8 +44,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // -PcodigoTeste=N gera um APK "mais novo" so pra testar a atualizacao automatica
-        versionCode = (project.findProperty("codigoTeste") as String?)?.toInt() ?: 48
-        versionName = if (project.hasProperty("codigoTeste")) "M0.${project.property("codigoTeste")}" else "M1.6"
+        versionCode = (project.findProperty("codigoTeste") as String?)?.toInt() ?: 49
+        versionName = if (project.hasProperty("codigoTeste")) "M0.${project.property("codigoTeste")}" else "M1.7"
     }
 
     signingConfigs {
@@ -47,11 +65,17 @@ android {
         // o APK de release fala com o servidor de verdade; o de teste (debug), com um
         // servidor de teste no computador do desenvolvedor (10.0.2.2 = o PC, no emulador)
         debug {
+            val chave = chaveMapa("WASPFIBER_MAPS_DEBUG_KEY")
+            manifestPlaceholders["mapsKey"] = chave
+            buildConfigField("boolean", "MAPS_CONFIGURADO", chave.isNotBlank().toString())
             applicationIdSuffix = ".teste"       // instala junto com o app de verdade
             buildConfigField("String", "SERVIDOR", "\"http://10.0.2.2:8799\"")
             manifestPlaceholders["textoAberto"] = "true"
         }
         release {
+            val chave = chaveMapa("WASPFIBER_MAPS_KEY")
+            manifestPlaceholders["mapsKey"] = chave
+            buildConfigField("boolean", "MAPS_CONFIGURADO", chave.isNotBlank().toString())
             isMinifyEnabled = false
             // M1.6: nunca cai na chave de debug (ver a checagem no fim do arquivo)
             signingConfig = signingConfigs.findByName("release")
@@ -90,7 +114,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    // mapa (OpenStreetMap / satelite Esri), sem chave e sem Google
+    // Mapa nativo padrão, sem Map ID. O mapa local continua independente.
+    implementation("com.google.android.gms:play-services-maps:20.1.0")
+    // OpenStreetMap / Esri em aparelhos sem o serviço
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     // M0.9: mapa de ruas sem internet (arquivo Mapsforge baixado uma vez do servidor)
     implementation("org.osmdroid:osmdroid-mapsforge:6.1.20")

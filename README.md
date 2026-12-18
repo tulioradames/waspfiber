@@ -51,8 +51,8 @@ Diagramas de fusão e fibra óptica (FTTX) para Windows: um único `.exe`, sem i
 - **Rastreio** do caminho da fibra com perda em dB e potência estimada em cada ponta.
 - **Pendências** (splitter sem entrada, duplex pela metade, nomes repetidos) e **capacidade** (portas livres).
 - **Tudo no servidor**: login por empresa; cidades e diagramas (POPs, caixas de emenda e CTOs) ficam no Servidor WaspFiber (`servidor/`), com histórico de versões, aviso quando duas pessoas salvam o mesmo diagrama e envio automático do que foi salvo sem conexão.
-- **App Android** (pasta `android/`, Kotlin): o técnico entra com o e-mail da empresa, vê o mapa da cidade com os POPs, CEOs e CTOs e a própria posição (GPS), e cria ou corrige equipamentos pelo GPS. Mesmo servidor e mesmos dados do programa de PC.
-- **Localização no mapa**: cada diagrama é um POP, caixa de emenda ou CTO com coordenada — mapa (ruas/satélite) dentro do programa, sem chave nem custo, cola coordenada ou link do Google Maps, abre no **Google Maps** e no **Google Earth**.
+- **No Android**, o técnico usa o GPS para cadastrar equipamentos, vê POPs, CEOs e CTOs e edita traçados sobre ruas ou imagens de satélite do Google Maps. Se o Google Maps não carregar, o aplicativo volta ao mapa anterior. Para trabalhar sem internet, baixe o mapa de ruas da região antes de sair. [Configuração dos mapas no Android](android/MAPAS.md).
+- **No Windows**, o mapa de ruas e satélite continua disponível dentro do programa. Cole uma coordenada ou um link do Google Maps para localizar um equipamento ou abra o ponto no Google Maps ou no Google Earth.
 - Paleta de comandos (**Ctrl+K**), desfazer/refazer, recuperação automática.
 - Exporta diagrama em PDF/SVG/PS, relatório PDF completo e CSV para o Excel.
 
@@ -119,7 +119,7 @@ systemctl --user restart waspfiber
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versão atual: **B1.9** (PC e servidor) / **M1.6** (Android).
+Versão atual: **B1.9** (PC e servidor) / **M1.7** (Android).
 
 ---
 

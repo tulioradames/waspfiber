@@ -73,7 +73,7 @@ fun DialogoNovaCidade(aoCancelar: () -> Unit, aoCriar: suspend (nome: String, uf
                                         criando = false
                                     }
                                 }.padding(vertical = 12.dp, horizontal = 4.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
                 }

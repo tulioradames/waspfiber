@@ -73,8 +73,12 @@ goto fail
 set CLASSPATH=%APP_HOME%\gradle\wrapper\gradle-wrapper.jar
 
 
+@rem O historico das tarefas inclui as propriedades do manifesto Android.
+set "WASP_CACHE="
+if not "%APP_HOME:OneDrive=%"=="%APP_HOME%" set WASP_CACHE=--project-cache-dir "%USERPROFILE%\.gradle\waspfiber-builds\cache\%APP_HOME::=%\."
+
 @rem Execute Gradle
-"%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -classpath "%CLASSPATH%" org.gradle.wrapper.GradleWrapperMain %*
+"%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -classpath "%CLASSPATH%" org.gradle.wrapper.GradleWrapperMain %WASP_CACHE% %*
 
 :end
 @rem End local scope for the variables with windows NT shell

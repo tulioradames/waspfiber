@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,14 +66,14 @@ import kotlinx.coroutines.launch
 fun CartaoImagens(imagens: List<InfoImagem>, preparando: Int, aoCamera: () -> Unit,
                   aoGaleria: () -> Unit, aoVer: (InfoImagem) -> Unit,
                   modifier: Modifier = Modifier.fillMaxWidth()) {
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp),
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small,
             modifier = modifier) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = if (imagens.isEmpty() && preparando == 0) 4.dp else 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(if (imagens.isEmpty()) "Fotos" else "Fotos (${imagens.size})", fontSize = 15.sp,
-                     fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
+                Text(if (imagens.isEmpty()) "Fotos" else "Fotos (${imagens.size})", style = MaterialTheme.typography.titleSmall,
+                     color = MaterialTheme.colorScheme.onSurface,
                      modifier = Modifier.weight(1f))
                 IconButton(onClick = aoCamera) {
                     Icon(Icons.Outlined.PhotoCamera, "Tirar foto", tint = MaterialTheme.colorScheme.primary)
@@ -83,11 +82,7 @@ fun CartaoImagens(imagens: List<InfoImagem>, preparando: Int, aoCamera: () -> Un
                     Icon(Icons.Outlined.AddPhotoAlternate, "Escolher da galeria", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            if (imagens.isEmpty() && preparando == 0) {
-                Text("Foto da caixa, do poste ou do lugar: toque na câmera ou na galeria.",
-                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                     modifier = Modifier.padding(end = 10.dp))
-            } else {
+            if (imagens.isNotEmpty() || preparando > 0) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(top = 4.dp, end = 10.dp)) {
                     items(imagens, key = { it.id }) { img ->

@@ -7,8 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,9 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
@@ -117,44 +113,6 @@ object PilhaSalva {
     } catch (e: Exception) { null }
 }
 
-val Cores = darkColorScheme(
-    // M0.15: botoes em branco-gelo com texto grafite (o ciano saturado saiu)
-    primary = Color(0xFFF1F5F9), onPrimary = Color(0xFF090B0E),
-    primaryContainer = Color(0xFFF1F5F9), onPrimaryContainer = Color(0xFF090B0E),
-    // M0.16: paleta do projeto visual - fundo #090B0E, paineis #101318,
-    // cartoes #161B22, linhas #232A34
-    secondaryContainer = Color(0xFF1D232C), onSecondaryContainer = Color(0xFFF1F5F9),
-    tertiaryContainer = Color(0xFF1D232C), onTertiaryContainer = Color(0xFFF1F5F9),
-    secondary = Color(0xFF5AD18A), onSecondary = Color(0xFF06210F),
-    background = Color(0xFF090B0E), onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF101318), onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF161B22), onSurfaceVariant = Color(0xFF8B95A1),
-    surfaceContainer = Color(0xFF161B22), surfaceContainerHigh = Color(0xFF1D232C),
-    surfaceContainerHighest = Color(0xFF232A34), surfaceContainerLow = Color(0xFF101318),
-    outline = Color(0xFF232A34), outlineVariant = Color(0xFF3A4350), error = Color(0xFFE5736A),
-)
-
-val CoresSol = lightColorScheme(
-    primary = Color(0xFF087F75), onPrimary = Color.White,
-    primaryContainer = Color(0xFFD7EEE8), onPrimaryContainer = Color(0xFF134D45),
-    secondary = Color(0xFF1F7A4D), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE6F2EF), onSecondaryContainer = Color(0xFF202B2A),
-    tertiaryContainer = Color(0xFFE6F2EF), onTertiaryContainer = Color(0xFF202B2A),
-    background = Color(0xFFF3F5F5), onBackground = Color(0xFF202B2A),
-    surface = Color.White, onSurface = Color(0xFF202B2A),
-    surfaceVariant = Color(0xFFEDF1F0), onSurfaceVariant = Color(0xFF526562),
-    surfaceContainerLow = Color(0xFFF8FAF9), surfaceContainer = Color(0xFFF3F5F5),
-    surfaceContainerHigh = Color(0xFFE6F2EF), surfaceContainerHighest = Color(0xFFDFE6E3),
-    outline = Color(0xFF718780), outlineVariant = Color(0xFFDFE6E3), error = Color(0xFFB42318),
-)
-
-val FormasWaspFiber = androidx.compose.material3.Shapes(
-    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-    small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-)
 /** Liga/desliga o Modo Sol; fica guardado pro proximo uso. */
 object Tema {
     var sol by mutableStateOf(false)
@@ -225,7 +183,7 @@ class MainActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = Tema.sol
                     }
             }
-            MaterialTheme(colorScheme = esquema,
+            MaterialTheme(colorScheme = esquema, typography = TipografiaWaspFiber,
                           shapes = FormasWaspFiber) { App() }
         }
     }
