@@ -1126,9 +1126,9 @@ checar(_atu19.falha_da_ultima_troca(_pasta_falha) and _atu19.falha_da_ultima_tro
        "a marca da troca que falhou vira aviso uma vez so")
 checar("--noupx" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_windows.bat"),
                           encoding="utf-8").read(), "exe sem UPX (antivirus)")
-checar(VERSAO == "B1.11", "versao B1.11")
-checar(_atu19.e_mais_nova(VERSAO, "B1.10") and not _atu19.e_mais_nova("B1.10", VERSAO),
-       "o atualizador reconhece B1.11 como mais nova que B1.10")
+checar(VERSAO == "B1.12", "versao B1.12")
+checar(_atu19.e_mais_nova(VERSAO, "B1.11") and not _atu19.e_mais_nova("B1.11", VERSAO),
+       "o atualizador reconhece B1.12 como mais nova que B1.11")
 
 print()
 if FALHAS:

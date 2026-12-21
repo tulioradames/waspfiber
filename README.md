@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/portfolio-banner.svg" alt="WaspFiber — Documentação de redes ópticas" width="100%"></p>
 
-[![Windows B1.11](https://img.shields.io/badge/Windows-B1.11-0f766e)](https://github.com/tulioradames/waspfiber/releases)
+[![Windows B1.12](https://img.shields.io/badge/Windows-B1.12-0f766e)](https://github.com/tulioradames/waspfiber/releases)
 [![Android M1.10](https://img.shields.io/badge/Android-M1.10-0f766e)](https://github.com/tulioradames/waspfiber/releases)
 ![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
@@ -119,7 +119,7 @@ systemctl --user restart waspfiber
 | `waspfiber.ico` | ícone do executável |
 | `LEIA-ME.txt` | manual de uso e histórico de versões |
 
-Versões atuais do WaspFiber — **B1.11** (Windows), **M1.10** (Android) e **B1.10** (servidor).
+Versões atuais do WaspFiber — **B1.12** (Windows), **M1.10** (Android) e **B1.10** (servidor).
 
 ---
 
