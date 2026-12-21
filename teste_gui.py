@@ -77,6 +77,14 @@ lados = app.arvore.get_children()
 checar(len(lados) == 2 and all(len(app.arvore.get_children(l)) == 24 for l in lados),
        "lista lateral mostra traseira e frente do DIO, 24 portas cada")
 
+# B1.12: o cabecalho (nome, versao, contagens) volta a aparecer no diagrama da tela;
+# so a legenda de sinal/polimento fica no painel fixo
+_txts = [it["s"] for it in app.cena.itens if it["t"] == "texto"]
+checar(any("DIAGRAMA DE FUSÕES" in x for x in _txts) and any("PORTAS" in x for x in _txts),
+       "B1.12: cabecalho do diagrama aparece na tela", _txts[:4])
+checar(not any(it["t"] == "fluxo" for it in app.cena.itens),
+       "B1.12: a legenda continua so no painel (nao duplica no desenho)")
+
 print("== fusao por clique ==")
 livres = [k for k in app.cena.portas if not app.rede.fusoes_na_porta(*k)]
 a, b = livres[0], livres[-1]

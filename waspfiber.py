@@ -34,7 +34,7 @@ import waspfiber_atualizar as atualizar   # versao nova pelo servidor (B0.84)
 import waspfiber_kml as kml     # importar / exportar KML e KMZ (B0.89)
 
 APP_NOME = "WaspFiber"
-VERSAO = "B1.11"
+VERSAO = "B1.12"
 EXTENSAO = ".wasp.json"
 EXTENSAO_NIX = ".nix.json"      # redes salvas quando o programa se chamava Nix
 
@@ -9870,7 +9870,7 @@ class App(tk.Tk):
         pot = self._potencias()
         self.cena = montar_cena(self.rede, self.porta_selecionada,
                                 destaque=self.destaque, selecao_lote=self.selecao_lote,
-                                potencias=pot, com_legenda=False)
+                                potencias=pot, legenda_no_desenho=False)   # B1.12: cabecalho de volta
         self._desenhar_canvas()
         self._atualizar_legenda(pot)
         if centralizar:
@@ -11743,7 +11743,7 @@ class App(tk.Tk):
             return
         self.cena = montar_cena(self.rede, self.porta_selecionada, destaque=self.destaque,
                                 selecao_lote=self.selecao_lote, potencias=self._potencias(),
-                                com_legenda=False)
+                                legenda_no_desenho=False)
         # durante o arraste a origem fica parada: senao a vista pularia
         # quando o equipamento passasse da borda do diagrama
         self.cena.minx, self.cena.miny = self._origem_arraste
