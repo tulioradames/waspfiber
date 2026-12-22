@@ -5,7 +5,7 @@
 import { loadPyodide } from "../vendor/pyodide-314.0.8/pyodide.mjs";
 
 const ARQUIVOS = ["waspfiber_local.py", "waspfiber_nucleo.py", "waspfiber_kml.py", "ponte.py",
-  "ponte_mapa.py"];
+  "ponte_mapa.py", "ponte_editor.py"];
 let ponte = null;
 
 async function iniciar() {

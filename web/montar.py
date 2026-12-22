@@ -45,7 +45,8 @@ maximize-2 menu message-square-text move network panel-top pencil plus redo-2 ro
 route router save scan search server settings-2 spline split trash-2 triangle-alert
 undo-2 upload x zoom-in zoom-out log-out users user-x user-check arrow-left lock mail
 chevron-left refresh-cw printer file-spreadsheet unlink link zap list eye keyboard
-cloud-off loader-circle grip-vertical flip-horizontal-2 crosshair satellite""".split()
+cloud-off loader-circle grip-vertical flip-horizontal-2 crosshair satellite
+building circle-dashed utility-pole""".split()
 # nome -> (url do pacote, sha512 do npm, {arquivo no pacote: destino em vendor/})
 BIBLIOTECAS = {
     "pyodide": (

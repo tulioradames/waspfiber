@@ -8,8 +8,10 @@ navegador. Sai com 1 se alguma checagem falhar.
 
     python teste_web.py               (monta e testa)
     python teste_web.py --sem-montar  (usa o build/web que ja existe)
-    python teste_web.py --print "#/cidade/<cid>" tela.png [1400x900]
-                                      (entra com o usuario de teste e tira um print)
+    python teste_web.py --print "#/cidade/<cid>" tela.png [1400x900] [--js "codigo"]
+                                      (entra com o usuario de teste, espera a tela
+                                      carregar, roda o JS e tira um print; no Git
+                                      Bash use MSYS_NO_PATHCONV=1 por causa da rota)
     python teste_web.py --servir      (deixa o servidor de teste no ar; Ctrl+C sai)
 
 Usuario de teste: gestor@testeweb.com.br / senha-forte-123 (gestor da empresa).
@@ -149,16 +151,10 @@ def rodar_no_navegador(url, tempo_max=TEMPO_MAX):
     return linhas, falhas
 
 
-def tirar_print(url, arquivo, tamanho="1400x900", espera_ms=20000):
-    perfil = tempfile.mkdtemp(prefix="waspfiber_chrome_")
-    largura, altura = tamanho.lower().split("x")
-    cmd = [navegador(), "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars",
-           "--no-default-browser-check", "--user-data-dir=" + perfil,
-           "--window-size=%s,%s" % (largura, altura), "--virtual-time-budget=%d" % espera_ms,
-           "--screenshot=" + os.path.abspath(arquivo), url]
-    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
-    shutil.rmtree(perfil, ignore_errors=True)
-    return os.path.isfile(arquivo)
+def tirar_print(url, arquivo, tamanho="1400x900", antes=None):
+    """Print depois que a tela termina de carregar (pelo DevTools: teste_web_cdp.py)."""
+    import teste_web_cdp
+    return teste_web_cdp.tirar_print(navegador(), url, os.path.abspath(arquivo), tamanho, antes=antes)
 
 
 def main():
@@ -174,7 +170,10 @@ def main():
         for k, v in [("<cid>", semente["cidade"]), ("<bb>", semente["backbone"]),
                      ("<pop>", semente["diagramas"]["POP Centro"])]:
             rota = rota.replace(k, v)
-        ok = tirar_print(url + "/app/teste.html#ir=" + rota.lstrip("#"), arquivo, tamanho)
+        antes = None
+        if "--js" in sys.argv:  # JS que roda antes do print (abrir um dialogo, clicar numa porta...)
+            antes = sys.argv[sys.argv.index("--js") + 1]
+        ok = tirar_print(url + "/app/teste.html#ir=" + rota.lstrip("#"), arquivo, tamanho, antes)
         print("print salvo em %s" % arquivo if ok else "o navegador nao gerou o print")
         return
     if "--servir" in sys.argv:

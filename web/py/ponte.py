@@ -81,3 +81,5 @@ def importar_rede(texto):
 
 # acoes do mapa da cidade (KML/KMZ, importar arquivo): ficam em ponte_mapa.py
 import ponte_mapa  # noqa: E402,F401
+# acoes do editor de diagrama: ponte_editor.py
+import ponte_editor  # noqa: E402,F401

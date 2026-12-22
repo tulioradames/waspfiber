@@ -42,7 +42,8 @@ a { color: var(--acento); }
 #app { height: 100%; display: flex; flex-direction: column; }
 
 /* ---------- icones ---------- */
-.ic { width: 18px; height: 18px; flex: none; display: inline-block; vertical-align: middle; }
+.ic { width: 18px; height: 18px; flex: none; display: inline-block; vertical-align: middle;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ic-14 { width: 14px; height: 14px; }
 .ic-16 { width: 16px; height: 16px; }
 .ic-20 { width: 20px; height: 20px; }
