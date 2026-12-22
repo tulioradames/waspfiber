@@ -7,7 +7,7 @@
 // locais) e guarda uma copia de recuperacao no navegador (IndexedDB).
 
 import { el, limpar, icone, botaoIcone, botao, avisar, dialogo, mensagem, confirmar, perguntar,
-  menu, menuDe, fecharMenu, dialogoAberto, baixar, base64ParaBytes, quantos, quando, semAcento } from "../ui.mjs";
+  menu, menuDe, fecharMenu, dialogoAberto, baixar, base64ParaBytes, quantos, quando, semAcento, creditos } from "../ui.mjs";
 import { Desenho } from "./editor/desenho.mjs";
 import * as D from "./editor/dialogos.mjs";
 import { tracarRota } from "./editor/mapa-editor.mjs";
@@ -76,7 +76,7 @@ export async function montar(raiz, ctx, rota) {
 
   const lblStatus = el("span", { class: "msg" }, "Carregando o diagrama…");
   const status = el("footer", { class: "status" }, lblStatus,
-    el("span", {}, el("kbd", {}, "Ctrl+K"), " Comandos   ", el("kbd", {}, "F1"), " Ajuda"));
+    el("span", {}, el("kbd", {}, "Ctrl+K"), " Comandos   ", el("kbd", {}, "F1"), " Ajuda"), creditos(ctx.VERSAO_WEB));
 
   raiz.append(el("div", { class: "editor" }, topo, el("div", { class: "ed-corpo" }, lateral, area), status));
 

@@ -1,7 +1,7 @@
 // W1.0: tela inicial - as cidades e os backbones da empresa (abas), criar,
 // editar, excluir e (gestor) os tecnicos de cada cidade e os pedidos de acesso.
 import { el, icone, botao, botaoIcone, menu, menuDe, dialogo, confirmar, perguntar, avisar,
-  limpar, quantos, semAcento } from "../../ui.mjs";
+  limpar, quantos, semAcento, creditos } from "../../ui.mjs";
 import { ABAS, categoriaDe, nomeGrupo, textoErro } from "./comum.mjs";
 import { botaoUsuario, contarPedidos, dialogoEquipe } from "./equipe.mjs";
 
@@ -46,7 +46,7 @@ export function montarInicio(area, ctx) {
   const avisoPedidos = el("div", { class: "faixa-aviso", hidden: true });
   const lista = el("div", { class: "lista-grupos", role: "list" });
   const rodape = el("footer", { class: "status" }, el("span", { class: "msg" }, ""),
-    el("span", {}, "WaspFiber web " + (ctx.VERSAO_WEB || "")));
+    creditos(ctx.VERSAO_WEB));
   const conteudo = el("main", { class: "inicio-corpo" },
     el("div", { class: "inicio-conteudo" },
       el("div", { class: "inicio-cab" }, barraAbas, el("div", { class: "espaco" }),

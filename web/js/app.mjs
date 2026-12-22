@@ -10,7 +10,7 @@
 
 import { Api, ErroServidor } from "./api.mjs";
 import { nucleo } from "./nucleo.mjs";
-import { el, limpar, icone, avisar, dialogo, mensagem, botao } from "./ui.mjs";
+import { el, limpar, icone, avisar, dialogo, mensagem, botao, creditos } from "./ui.mjs";
 
 export const VERSAO_WEB = "W1.0";
 const api = new Api();
@@ -216,6 +216,7 @@ function mostrarAcesso(modo = "entrar", emailInicial = "") {
       el("div", { class: "troca" }, "Já tem conta? ",
         el("button", { type: "button", onclick: () => mostrarAcesso("entrar") }, "Entrar")));
   }
+  caixa.append(el("div", { class: "creditos-acesso" }, creditos(VERSAO_WEB)));
   limpar(raiz).append(el("div", { class: "acesso" }, caixa, lado));
 }
 

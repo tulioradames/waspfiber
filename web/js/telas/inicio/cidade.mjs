@@ -2,7 +2,7 @@
 // no mapa e na lista, a ficha do escolhido e tudo o que da pra fazer com eles
 // (o que a TelaInicio do programa de Windows faz com a cidade escolhida).
 import { el, icone, botao, botaoIcone, menu, menuDe, confirmar, perguntar, avisar, mensagem,
-  limpar, quantos, semAcento, baixar, escolherArquivos, base64ParaBytes, bytesParaBase64 } from "../../ui.mjs";
+  limpar, quantos, semAcento, baixar, escolherArquivos, base64ParaBytes, bytesParaBase64, creditos } from "../../ui.mjs";
 import { criarMapa, limitesDaArea, iconePino, rotuloPino, dialogoLocal, buscarEndereco, rotuloTipo,
   semDiagrama, TIPOS_NO_POSTE, TIPOS_SEM_DIAGRAMA, COR_LOCAL, COR_TRACADO, COR_CABO, comprimento,
   distanciaTexto, formatarCoordenada, linkGoogleMaps } from "../../mapa.mjs";
@@ -99,7 +99,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
     lista, ficha);
   const msgStatus = el("span", { class: "msg" }, "Carregando…");
   const rodape = el("footer", { class: "status" }, msgStatus,
-    el("span", {}, "Duplo clique abre  ·  botão direito: ações  ·  ", el("kbd", {}, "/"), " procura"));
+    el("span", {}, "Duplo clique abre  ·  botão direito: ações  ·  ", el("kbd", {}, "/"), " procura"), creditos(ctx.VERSAO_WEB));
   area.append(topo, el("div", { class: "cidade-corpo" }, colunaMapa, painel), rodape);
 
   const { L, mapa, canto } = await criarMapa(noMapa);

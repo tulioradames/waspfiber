@@ -358,6 +358,12 @@ export function quando(segundos) {
   return mesmoDia ? "hoje às " + hora : d.toLocaleDateString("pt-BR") + " " + hora;
 }
 
+/** credito no rodape de todas as telas, como no Atlas */
+export function creditos(versao = "") {
+  return el("span", { class: "creditos" },
+    "WaspFiber · Diagramas de fusão FTTH · Criado por Túlio Radamés" + (versao ? " · " + versao : ""));
+}
+
 export function semAcento(s) {
   return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
