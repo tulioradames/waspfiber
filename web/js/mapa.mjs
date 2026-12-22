@@ -15,7 +15,7 @@ export const TIPOS_NO_POSTE = ["CEO", "CTO", "RESERVA"];
 // as cores identificam o tipo no mapa e nas etiquetas (iguais as do programa)
 export const COR_LOCAL = { POP: "#406695", CEO: "#925a23", CTO: "#236e62",
   RESERVA: "#6a4c9c", FALHA: "#b3362f", POSTE: "#5b6470" };
-export const ICONE_LOCAL = { POP: "server", CEO: "box", CTO: "router", RESERVA: "circle-dashed",
+export const ICONE_LOCAL = { POP: "server", CEO: "caixa-emenda", CTO: "router", RESERVA: "circle-dashed",
   FALHA: "zap", POSTE: "utility-pole" };
 export const COR_TRACADO = "#e2702a";
 export const COR_CABO = "#00776b";

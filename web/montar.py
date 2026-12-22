@@ -47,6 +47,14 @@ undo-2 upload x zoom-in zoom-out log-out users user-x user-check arrow-left lock
 chevron-left refresh-cw printer file-spreadsheet unlink link zap list eye keyboard
 cloud-off loader-circle grip-vertical flip-horizontal-2 crosshair satellite
 building circle-dashed utility-pole""".split()
+# icones desenhados aqui (que o Lucide nao tem), no mesmo estilo: 24x24, traco 2
+ICONES_PROPRIOS = {
+    # CEO: caixa de emenda optica horizontal - corpo em capsula, duas abracadeiras
+    # e o cabo entrando por cada ponta
+    "caixa-emenda": '<path d="M1 12h3" /><path d="M20 12h3" />'
+                    '<rect x="4" y="6.5" width="16" height="11" rx="5.5" />'
+                    '<path d="M9 7v10" /><path d="M15 7v10" />',
+}
 # nome -> (url do pacote, sha512 do npm, {arquivo no pacote: destino em vendor/})
 BIBLIOTECAS = {
     "pyodide": (
@@ -112,6 +120,8 @@ def sprite_de_icones(tar, destino):
             svg = f.read().decode("utf-8")
         m = re.search(r"<svg\b[^>]*>(.*)</svg>", svg, re.S)
         corpo = re.sub(r"\s+", " ", re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S)).strip()
+        simbolos.append('<symbol id="%s" viewBox="0 0 24 24">%s</symbol>' % (nome, corpo))
+    for nome, corpo in ICONES_PROPRIOS.items():
         simbolos.append('<symbol id="%s" viewBox="0 0 24 24">%s</symbol>' % (nome, corpo))
     caminho = os.path.join(destino, "vendor", "lucide-%s" % LUCIDE, "icones.svg")
     with open(caminho, "w", encoding="utf-8") as f:
