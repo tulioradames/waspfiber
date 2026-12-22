@@ -100,6 +100,20 @@ def subir_servidor():
     return srv, arm, semente
 
 
+def encerrar(proc):
+    """Fecha o navegador e os processos filhos dele (no Windows o kill() so
+    fecha o primeiro e os outros seguram o perfil e o pipe)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        proc.kill()
+    try:
+        proc.wait(30)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def rodar_no_navegador(url, tempo_max=TEMPO_MAX):
     """Abre url sem janela e devolve (linhas WASPTESTE, falhas ou None se nao terminou)."""
     perfil = tempfile.mkdtemp(prefix="waspfiber_chrome_")
@@ -130,8 +144,7 @@ def rodar_no_navegador(url, tempo_max=TEMPO_MAX):
                 linhas.append(texto[len("WASPTESTE "):])
                 print("  " + linhas[-1])
     finally:
-        proc.kill()
-        proc.wait(10)
+        encerrar(proc)
         shutil.rmtree(perfil, ignore_errors=True)
     return linhas, falhas
 

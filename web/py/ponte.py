@@ -44,5 +44,40 @@ def saude():
     return {"versao": N.VERSAO, "python": sys.version.split()[0], "itens": len(cena.itens)}
 
 
+
+# ---------------------------------------------------------------- locais (tela da cidade)
+@acao
+def rede_nova(local):
+    """Conteudo de um diagrama novo (vazio) ja com o local (tipo, nome, cidade, lat/lon, poste)."""
+    r = N.Rede()
+    r.definir_local(local or {})
+    return r.to_dict()
+
+
+@acao
+def definir_local(conteudo, local):
+    """Troca o local de um conteudo de diagrama (mescla com o que ja tinha e
+    normaliza como o programa de Windows). Devolve o conteudo novo."""
+    if not isinstance(conteudo, dict):
+        raise ErroPonte("Conteúdo do diagrama inválido.")
+    novo = dict(conteudo)
+    atual = N.mapa.normalizar_local(conteudo.get("local"))
+    atual.update(local or {})
+    novo["local"] = N.mapa.normalizar_local(atual)
+    return novo
+
+
+@acao
+def importar_rede(texto):
+    """Le um arquivo .wasp.json (ou das versoes Nix/FTTX) e devolve o conteudo
+    atualizado (formato de hoje). Erro claro se nao for um diagrama."""
+    try:
+        dados = json.loads(texto)
+        if not isinstance(dados, dict):
+            raise ValueError
+        return N.Rede.from_dict(dados).to_dict()
+    except Exception:
+        raise ErroPonte("Este arquivo não é um diagrama do WaspFiber.")
+
 # acoes do mapa da cidade (KML/KMZ, importar arquivo): ficam em ponte_mapa.py
 import ponte_mapa  # noqa: E402,F401
