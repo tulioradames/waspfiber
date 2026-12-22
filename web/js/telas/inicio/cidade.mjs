@@ -59,7 +59,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
   const topo = el("header", { class: "topo" },
     botaoIcone("arrow-left", "Voltar para as cidades", () => ctx.ir("#/")),
     el("a", { class: "marca-topo so-icone", href: "#/", title: "Início" },
-      el("img", { src: "/site/icone.png", width: 28, height: 28, alt: "" })),
+      el("img", { src: "/site/icone.png?v=2", width: 28, height: 28, alt: "" })),
     el("nav", { class: "migalhas", "aria-label": "Caminho" },
       el("a", { href: "#/" }, backbone ? "Backbone" : "Cidades"), icone("chevron-right", "ic-14"),
       tituloCidade),

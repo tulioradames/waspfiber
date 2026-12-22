@@ -23,7 +23,7 @@ export function montarInicio(area, ctx) {
   icone("users", "ic-16"), "Equipe", el("span", { class: "contador", hidden: true }));
   const topo = el("header", { class: "topo" },
     el("a", { class: "marca-topo", href: "#/", title: "WaspFiber " + (ctx.VERSAO_WEB || "") },
-      el("img", { src: "/site/icone.png", width: 30, height: 30, alt: "" }),
+      el("img", { src: "/site/icone.png?v=2", width: 30, height: 30, alt: "" }),
       el("span", { class: "marca-nome" }, el("span", {}, "Wasp"), el("span", { class: "acento" }, "Fiber"))),
     el("span", { class: "separador-topo" }),
     el("div", { class: "sub" }, icone("building", "ic-16"), ctx.eu.empresa_nome || ctx.eu.empresa || ""),

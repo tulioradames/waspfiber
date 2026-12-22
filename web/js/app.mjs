@@ -111,7 +111,7 @@ window.addEventListener("beforeunload", (ev) => {
 // ---------------------------------------------------------------- acesso
 function marca(tamanho = 40) {
   return el("div", { class: "marca" },
-    el("img", { src: "/site/icone.png", width: tamanho, height: tamanho, alt: "" }),
+    el("img", { src: "/site/icone.png?v=2", width: tamanho, height: tamanho, alt: "" }),
     el("div", {}, el("div", { class: "nome" }, "WaspFiber"),
       el("div", { class: "sub" }, "Diagramas de fusão FTTH")));
 }
@@ -200,7 +200,7 @@ function mostrarAcesso(modo = "entrar", emailInicial = "") {
   rotaAtual = null;
   document.title = "WaspFiber";
   const lado = el("div", { class: "acesso-lado" },
-    el("img", { class: "vespa", src: "/site/logo.png", alt: "" }),
+    el("img", { class: "vespa", src: "/site/logo.png?v=2", alt: "" }),
     el("div", {}, el("h2", {}, "A rede de fibra da sua empresa, documentada e no mesmo lugar."),
       el("p", {}, "Cidades, mapas, CEOs, CTOs e diagramas de fusão, os mesmos do aplicativo de campo.")));
   const caixa = el("div", { class: "acesso-form" }, marca(44));

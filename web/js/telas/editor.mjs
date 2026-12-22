@@ -44,7 +44,7 @@ export async function montar(raiz, ctx, rota) {
   const btMenu = botaoIcone("ellipsis", "Menu", () => menuDe(btMenu, itensMenu()));
   const topo = el("header", { class: "topo" },
     botaoIcone("arrow-left", "Voltar para a cidade", () => ctx.ir("#/cidade/" + encodeURIComponent(cid))),
-    el("img", { src: "/site/icone.png", width: 30, height: 30, alt: "", title: "WaspFiber " + ctx.VERSAO_WEB }),
+    el("img", { src: "/site/icone.png?v=2", width: 30, height: 30, alt: "", title: "WaspFiber " + ctx.VERSAO_WEB }),
     lblCaminho, lblAlterado, btLocal, el("div", { class: "espaco" }), campoComando, el("div", { class: "espaco" }),
     btDesfazer, btRefazer, btSalvar, btMenu);
 
@@ -68,7 +68,7 @@ export async function montar(raiz, ctx, rota) {
     botaoIcone("layout-grid", "Organizar layout", () => acao("ed_organizar", {}, { enquadrar: true })));
   const legenda = el("div", { class: "ed-legenda", hidden: true });
   const vazio = el("div", { class: "ed-vazio", hidden: true },
-    el("img", { src: "/site/icone.png", width: 64, height: 64, alt: "" }),
+    el("img", { src: "/site/icone.png?v=2", width: 64, height: 64, alt: "" }),
     el("h2", {}, "Adicione o primeiro equipamento"),
     el("p", {}, "Selecione + na barra lateral para começar."),
     botao("Novo equipamento", () => acaoNovoEquipamento(), "primario", "plus"));
