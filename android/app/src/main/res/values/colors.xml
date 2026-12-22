@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fundo">#FF0E1115</color>
-    <color name="moldura">#FF161A1F</color>
+    <!-- W1.0: o app abre claro como a versao web (antes piscava escuro ao abrir) -->
+    <color name="fundo">#FFF2F6F5</color>
+    <color name="moldura">#FFFFFFFF</color>
+    <!-- fundo do icone do app: o verde-petroleo da web (acento) -->
+    <color name="icone_fundo">#FF00776B</color>
 </resources>

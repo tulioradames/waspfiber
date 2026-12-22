@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.OutlinedCard
 import android.Manifest
 import android.content.pm.PackageManager
 import android.location.Location
@@ -19,10 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -215,14 +212,14 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
-                title = { Text(if (item == null) "Novo local" else item.titulo, style = MaterialTheme.typography.titleLarge) },
+            BarraTopoWeb(
+                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(IconesWasp.arrowLeft, "Voltar") } },
+                title = { Text(if (item == null) "Novo local" else item.titulo, ) },
                 actions = {
                     if (item != null) {
                         if (excluindo) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                         else IconButton(onClick = { perguntarExcluir = true }, enabled = !salvando) {
-                            Icon(Icons.Outlined.Delete, "Excluir")
+                            Icon(IconesWasp.trash2, "Excluir")
                         }
                     }
                 },
@@ -274,7 +271,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                                   minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
 
             posteEscolhido?.let { p ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
+                OutlinedCard(colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface,
                                                       contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Localização", style = MaterialTheme.typography.titleMedium)
@@ -286,7 +283,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                     }
                 }
             }
-            if (posteEscolhido == null) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
+            if (posteEscolhido == null) OutlinedCard(colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface,
                                                   contentColor = MaterialTheme.colorScheme.onSurface)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Localização", style = MaterialTheme.typography.titleMedium)
@@ -313,18 +310,18 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { usarLeitura() }, enabled = ultimaLeitura != null,
+                            Button(shape = MaterialTheme.shapes.extraSmall, onClick = { usarLeitura() }, enabled = ultimaLeitura != null,
                                    modifier = Modifier.weight(1f)) { Text("Usar esta posição") }
-                            OutlinedButton(onClick = { gpsLigado = false; automatico = false }) { Text("Cancelar") }
+                            OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = { gpsLigado = false; automatico = false }) { Text("Cancelar") }
                         }
                     } else {
-                        OutlinedButton(onClick = {
+                        OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = {
                             ultimaLeitura = null
                             if (permitido) gpsLigado = true
                             else pedirPermissao.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
                                                                Manifest.permission.ACCESS_COARSE_LOCATION))
                         }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.GpsFixed, null, Modifier.size(18.dp))
+                            Icon(IconesWasp.crosshair, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Usar minha posição (GPS)")
                         }
@@ -336,12 +333,12 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
                 Text("${quantos(d.optJSONArray("equipamentos")?.length() ?: 0, "equipamento")} e " +
                      "${quantos(d.optJSONArray("fusoes")?.length() ?: 0, "fusão", "fusões")} neste diagrama",
                      color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                OutlinedButton(onClick = { aoFusoes(item) }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = { aoFusoes(item) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Abrir diagrama de fusão")
                 }
             }
             if (mensagem.isNotEmpty()) Text(mensagem, color = MaterialTheme.colorScheme.error)
-            Button(onClick = { salvar() }, enabled = !salvando,
+            Button(shape = MaterialTheme.shapes.extraSmall, onClick = { salvar() }, enabled = !salvando,
                    modifier = Modifier.fillMaxWidth().height(50.dp)) {
                 if (salvando) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp,
                                                         color = MaterialTheme.colorScheme.onPrimary)
@@ -356,7 +353,7 @@ fun TelaEquipamento(cidade: Cidade, item: ItemDiagrama?, ponto: GeoPoint?, aoVol
             title = { Text("Outra pessoa salvou") },
             text = { Text("$conflito salvou este equipamento depois que você abriu. Salvar o seu por cima? " +
                           "(a versão anterior fica no histórico do servidor)") },
-            confirmButton = { TextButton(onClick = { conflito = ""; salvar(forcar = true) }) { Text("Salvar por cima") } },
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { conflito = ""; salvar(forcar = true) }) { Text("Salvar por cima") } },
             dismissButton = { TextButton(onClick = { conflito = "" }) { Text("Cancelar") } },
         )
     }
@@ -408,7 +405,7 @@ fun PerguntaExcluir(item: ItemDiagrama, aoConfirmar: () -> Unit, aoCancelar: () 
                      "no servidor quando a internet voltar." else ""))
         },
         confirmButton = {
-            TextButton(onClick = aoConfirmar) { Text("Excluir", color = MaterialTheme.colorScheme.error) }
+            Button(shape = MaterialTheme.shapes.extraSmall, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = aoConfirmar) { Text("Excluir") }
         },
         dismissButton = { TextButton(onClick = aoCancelar) { Text("Cancelar") } },
     )

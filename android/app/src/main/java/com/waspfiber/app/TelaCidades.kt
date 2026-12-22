@@ -1,5 +1,11 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -16,13 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.LocationCity
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,7 +41,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,121 +75,130 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
         try { cidades = Repo.cidades() } catch (e: ErroServidor) { erro = tratar(e) }
     }
 
+    // W1.0: a mesma tela de inicio da web (web/js/telas/inicio/cidades.mjs): topo branco com a
+    // marca e a empresa, abas em pilula, busca, a lista num cartao so e o credito no rodape
+    var busca by remember { mutableStateOf("") }
+    val c = MaterialTheme.colorScheme
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = c.background,
         topBar = { Column {
-            TopAppBar(
-                title = { MarcaWaspFiber() },
-                actions = {
-                    IconButton(onClick = aoMapas) {
-                        Icon(Icons.Outlined.Map, "Mapa sem internet")
-                    }
-                    IconButton(onClick = { cidades = null; recarregar++ }) {
-                        Icon(Icons.Outlined.Refresh, "Atualizar")
-                    }
-                    IconButton(onClick = { confirmarSair = true }) {
-                        Icon(Icons.AutoMirrored.Outlined.Logout, "Sair")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-            )
+            TopoWeb(titulo = { MarcaWaspFiber() }, acoes = {
+                BotaoIconeWeb(IconesWasp.map, "Mapa sem internet", aoMapas)
+                BotaoIconeWeb(IconesWasp.refreshCw, "Atualizar", { cidades = null; recarregar++ })
+                BotaoIconeWeb(IconesWasp.logOut, "Sair", { confirmarSair = true })
+            })
             val conta = listOfNotNull(sessao?.empresaNome, sessao?.nome).filter { it.isNotBlank() }
-            if (conta.isNotEmpty()) Text(conta.joinToString("  ·  "), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                    .padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
-            val abas = listOf(CATEGORIA_CIDADE to "Cidades", CATEGORIA_BACKBONE to "Backbone")
-            TabRow(selectedTabIndex = abas.indexOfFirst { it.first == aba },
-                   containerColor = MaterialTheme.colorScheme.surface) {
-                for ((chave, nome) in abas) {
-                    val n = cidades?.count { it.categoria == chave }
-                    Tab(selected = aba == chave,
-                        onClick = { aba = chave; prefs.edit().putString("ultima_aba", chave).apply() },
-                        selectedContentColor = MaterialTheme.colorScheme.primary,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        text = { Text(if (n == null) nome else "$nome   $n") })
-                }
+            if (conta.isNotEmpty()) Row(Modifier.fillMaxWidth().background(c.surface)
+                    .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(IconesWasp.building, null, Modifier.size(15.dp), tint = c.onSurfaceVariant)
+                Spacer(Modifier.width(7.dp))
+                Text(conta.joinToString("  ·  "), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                     fontSize = 13.sp, color = c.onSurfaceVariant)
             }
+            if (conta.isNotEmpty()) HorizontalDivider(color = c.outlineVariant)
             FaixaOffline()
         } },
+        bottomBar = { RodapeWeb() },
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { novaCidade = true },
-                                         containerColor = MaterialTheme.colorScheme.primary,
-                                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                                         shape = MaterialTheme.shapes.medium,
-                                         icon = { Icon(Icons.Outlined.Add, null) },
-                                         text = { Text(if (eBackbone) "Novo backbone" else "Nova cidade") })
+                                         containerColor = c.primary, contentColor = c.onPrimary,
+                                         shape = MaterialTheme.shapes.small,
+                                         icon = { Icon(IconesWasp.plus, null, Modifier.size(18.dp)) },
+                                         text = { Text(if (eBackbone) "Novo backbone" else "Nova cidade",
+                                                       fontWeight = FontWeight.SemiBold) })
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            val abas = listOf(CATEGORIA_CIDADE to "Cidades", CATEGORIA_BACKBONE to "Backbone")
+            AbasWeb(abas.map { (chave, nome) ->
+                        Triple(nome, if (chave == CATEGORIA_BACKBONE) IconesWasp.network else IconesWasp.building2,
+                               cidades?.count { it.categoria == chave }?.takeIf { it > 0 }) },
+                    abas.indexOfFirst { it.first == aba },
+                    { i -> aba = abas[i].first; prefs.edit().putString("ultima_aba", aba).apply() },
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
+            BuscaWeb(busca, { busca = it }, "Procurar…",
+                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        Box(Modifier.fillMaxSize()) {
             when {
                 erro.isNotEmpty() -> Column(Modifier.align(Alignment.Center).padding(24.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(erro, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { recarregar++ }) { Text("Tentar de novo") }
+                    Icon(IconesWasp.cloudOff, null, Modifier.size(28.dp), tint = c.onSurfaceVariant)
+                    Spacer(Modifier.size(10.dp))
+                    Text(erro, color = c.error)
+                    Spacer(Modifier.size(12.dp))
+                    BotaoSecundario("Tentar de novo", { recarregar++ }, icone = IconesWasp.refreshCw)
                 }
-                cidades == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                cidades == null -> Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Carregando…", color = c.onSurfaceVariant)
+                }
                 cidades!!.none { it.categoria == aba } -> Column(Modifier.align(Alignment.Center).padding(32.dp),
                                               horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (eBackbone) Icons.Outlined.Hub else Icons.Outlined.LocationCity, null,
-                         Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.size(12.dp))
-                    Text(if (eBackbone) "Nenhum backbone ainda" else "Nenhuma cidade ainda",
-                         style = MaterialTheme.typography.titleLarge)
-                    Text(if (eBackbone) "Toque em Novo backbone pra começar." else "Toque em Nova cidade pra começar.",
-                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BlocoIcone(if (eBackbone) IconesWasp.network else IconesWasp.building2, tamanho = 52)
+                    Spacer(Modifier.size(14.dp))
+                    Text(if (eBackbone) "Nenhum backbone ainda" else "Comece cadastrando uma cidade",
+                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    Spacer(Modifier.size(4.dp))
+                    Text(if (eBackbone) "O backbone guarda os diagramas da rede que liga as cidades."
+                         else "Cada cidade guarda os diagramas dos POPs, caixas e equipamentos.",
+                         color = c.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
                 else -> {
-                    val lista = cidades.orEmpty().filter { it.categoria == aba }
+                    val termo = busca.trim().lowercase()
+                    val lista = cidades.orEmpty().filter { it.categoria == aba &&
+                        (termo.isEmpty() || termo in it.titulo.lowercase()) }
                     LazyColumn(Modifier.fillMaxSize(), contentPadding =
-                        androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 96.dp)) {
+                        androidx.compose.foundation.layout.PaddingValues(16.dp, 12.dp, 16.dp, 96.dp)) {
                         if (MapaOffline.instalados.isEmpty()) item {
-                            Card(onClick = aoMapas, modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-                                Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                            CartaoWeb(Modifier.padding(bottom = 12.dp), aoTocar = aoMapas, selecionado = true) {
+                                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.Map, null, Modifier.size(21.dp))
-                                    Spacer(Modifier.width(14.dp))
+                                    Icon(IconesWasp.map, null, Modifier.size(19.dp), tint = c.primary)
+                                    Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text("Baixar mapa offline", style = MaterialTheme.typography.titleSmall)
-                                        Text("Para consultar as ruas sem internet.", style = MaterialTheme.typography.bodySmall)
+                                        Text("Baixar mapa offline", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp,
+                                             color = c.onPrimaryContainer)
+                                        Text("Para consultar as ruas sem internet.", fontSize = 13.sp,
+                                             color = c.onSurfaceVariant)
                                     }
-                                    Icon(Icons.Outlined.ChevronRight, null)
+                                    Icon(IconesWasp.chevronRight, null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
                                 }
                             }
                         }
+                        if (lista.isEmpty()) item {
+                            Text("Nada encontrado com \"${busca.trim()}\".", color = c.onSurfaceVariant,
+                                 modifier = Modifier.padding(vertical = 24.dp).fillMaxWidth(), textAlign = TextAlign.Center)
+                        }
                         itemsIndexed(lista, key = { _, cidade -> cidade.id }) { i, cidade ->
-                            val topo = if (i == 0) 16.dp else 0.dp
-                            val base = if (i == lista.lastIndex) 16.dp else 0.dp
-                            Card(onClick = { aoAbrir(cidade) }, modifier = Modifier.fillMaxWidth(),
-                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                 shape = RoundedCornerShape(topo, topo, base, base)) {
-                                Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                            // um cartao so com linhas separadas (.lista-grupos da web)
+                            val topo = if (i == 0) 8.dp else 0.dp
+                            val base = if (i == lista.lastIndex) 8.dp else 0.dp
+                            val forma = RoundedCornerShape(topo, topo, base, base)
+                            Column(Modifier.fillMaxWidth().offset(y = (-i).dp).clip(forma).background(c.surface, forma)
+                                    .border(1.dp, c.outlineVariant, forma).clickable { aoAbrir(cidade) }) {
+                                Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant,
-                                        MaterialTheme.shapes.small), contentAlignment = Alignment.Center) {
-                                        Icon(if (cidade.backbone) Icons.Outlined.Hub else Icons.Outlined.LocationCity,
-                                             null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                                    }
+                                    BlocoIcone(if (cidade.backbone) IconesWasp.network else IconesWasp.building2)
                                     Spacer(Modifier.width(14.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(cidade.titulo, style = MaterialTheme.typography.titleMedium)
-                                        Text(quantos(cidade.diagramas, "local", "locais"),
-                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                             style = MaterialTheme.typography.bodySmall)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(cidade.titulo, fontWeight = FontWeight.SemiBold,
+                                             fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(quantos(cidade.diagramas, "item no mapa", "itens no mapa"),
+                                             color = c.onSurfaceVariant, fontSize = 13.sp)
                                     }
-                                    Icon(Icons.Outlined.ChevronRight, null,
-                                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (cidade.uf.isNotBlank() && !cidade.titulo.endsWith(cidade.uf)) Text(cidade.uf, fontSize = 12.5.sp, color = c.onSurfaceVariant,
+                                        modifier = Modifier.background(c.background, RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 9.dp, vertical = 3.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(IconesWasp.chevronRight, null, Modifier.size(16.dp), tint = c.onSurfaceVariant)
                                 }
-                                if (i < lista.lastIndex) HorizontalDivider(Modifier.padding(start = 70.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -220,7 +227,7 @@ fun TelaCidades(sessao: Sessao?, aoAbrir: (Cidade) -> Unit, aoMapas: () -> Unit,
             title = { Text("Sair") },
             text = { Text("Sair da conta ${sessao?.email ?: ""}?") },
             confirmButton = {
-                TextButton(onClick = {
+                Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
                     confirmarSair = false
                     escopo.launch { Api.sair(); aoSair() }
                 }) { Text("Sair") }
@@ -262,7 +269,7 @@ fun DialogoNovoBackbone(aoCancelar: () -> Unit, aoCriar: suspend (nome: String) 
             }
         },
         confirmButton = {
-            TextButton(enabled = nome.isNotBlank() && !criando, onClick = {
+            Button(shape = MaterialTheme.shapes.extraSmall, enabled = nome.isNotBlank() && !criando, onClick = {
                 criando = true
                 escopo.launch { erro = aoCriar(nome.trim()); criando = false }
             }) { Text(if (criando) "Criando..." else "Criar") }

@@ -1,8 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- GERADO por android/gerar_icones.py (icone "circle-dashed", o mesmo da web) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
     <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
         android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M3,11 A8,8 0 1,0 19,11 A8,8 0 1,0 3,11 Z M7,11 A4,4 0 1,0 15,11 A4,4 0 1,0 7,11 Z M19,11 V20.5 H22" />
+        android:pathData="M10.1 2.182a10 10 0 0 1 3.8 0" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M13.9 21.818a10 10 0 0 1-3.8 0" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M17.609 3.721a10 10 0 0 1 2.69 2.7" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M2.182 13.9a10 10 0 0 1 0-3.8" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M20.279 17.609a10 10 0 0 1-2.7 2.69" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M21.818 10.1a10 10 0 0 1 0 3.8" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M3.721 6.391a10 10 0 0 1 2.7-2.69" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M6.391 20.279a10 10 0 0 1-2.69-2.7" />
 </vector>

@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -41,9 +42,10 @@ val Cores = darkColorScheme(
     outline = Color(0xFF718B8C), outlineVariant = Color(0xFF334649), error = Color(0xFFFF9186),
 )
 
+// W1.0: os mesmos valores das variaveis de web/css/app.css (--acento, --selecao, --texto...)
 val CoresSol = lightColorScheme(
     primary = Color(0xFF00776B), onPrimary = Color.White,
-    primaryContainer = Color(0xFFDFF3EE), onPrimaryContainer = Color(0xFF075D55),
+    primaryContainer = Color(0xFFDFF3EE), onPrimaryContainer = Color(0xFF005E55),
     secondary = Color(0xFF147653), onSecondary = Color.White,
     secondaryContainer = Color(0xFFDFF3EE), onSecondaryContainer = Color(0xFF075D55),
     tertiary = Color(0xFF935610), onTertiary = Color.White,
@@ -54,15 +56,16 @@ val CoresSol = lightColorScheme(
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7FAF9),
     surfaceContainer = Color(0xFFF2F6F5), surfaceContainerHigh = Color.White,
     surfaceContainerHighest = Color(0xFFE5EDEB), surfaceTint = Color(0xFF00776B),
-    outline = Color(0xFF78918E), outlineVariant = Color(0xFFDEE7E6), error = Color(0xFFB42318),
+    outline = Color(0xFFC3D3D1), outlineVariant = Color(0xFFDEE7E6), error = Color(0xFFB42318),
 )
 
+// W1.0: cantos da web (botao 6px, cartao 8px, dialogo 12px)
 val FormasWaspFiber = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(22.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(14.dp),
 )
 
 private fun titulo(tamanho: Int, altura: Int) = TextStyle(
@@ -72,7 +75,7 @@ private fun titulo(tamanho: Int, altura: Int) = TextStyle(
 
 val TipografiaWaspFiber = Typography(
     headlineMedium = titulo(26, 33),
-    headlineSmall = titulo(22, 29),
+    headlineSmall = titulo(19, 25),     // W1.0: titulo dos dialogos (a web usa 17px)
     titleLarge = titulo(19, 25),
     titleMedium = titulo(16, 22),
     titleSmall = titulo(14, 20),
@@ -84,15 +87,24 @@ val TipografiaWaspFiber = Typography(
 
 @Composable
 fun MarcaWaspFiber(grande: Boolean = false) {
-    val tinta = MaterialTheme.colorScheme.primary
-    Row(horizontalArrangement = Arrangement.spacedBy(if (grande) 12.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.vespa), null,
-              if (grande) Modifier.size(76.dp, 46.dp) else Modifier.size(50.dp, 30.dp))
-        Text(buildAnnotatedString {
-            append("Wasp")
-            withStyle(androidx.compose.ui.text.SpanStyle(color = tinta)) { append("Fiber") }
-        }, style = if (grande) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-           maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+    // W1.0: a marca da web (web/js/app.mjs marca()): icone verde com a vespa nova,
+    // "WaspFiber" e embaixo "Diagramas de fusao FTTH"
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.marca), null, Modifier.size(if (grande) 44.dp else 32.dp))
+        Column {
+            Text("WaspFiber", style = MaterialTheme.typography.titleMedium.copy(
+                     fontSize = if (grande) 19.sp else 17.sp, fontWeight = FontWeight.SemiBold),
+                 maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+            Text("Diagramas de fusão FTTH", fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+}
+
+/** W1.0: o credito do rodape da versao web (como no Atlas) */
+@Composable
+fun Creditos(modifier: Modifier = Modifier) {
+    Text("WaspFiber · Diagramas de fusão FTTH · Criado por Túlio Radamés · " + BuildConfig.VERSION_NAME,
+         modifier = modifier, style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
 }

@@ -9,10 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,13 +42,13 @@ fun FaixaOffline() {
     Column(Modifier.fillMaxWidth().background(if (sol) SOL_FUNDO else Color(0xFF2A2416)).padding(horizontal = 14.dp, vertical = 6.dp),
            verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (sem) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.CloudOff, null, tint = destaque, modifier = Modifier.size(16.dp))
+            Icon(IconesWasp.cloudOff, null, tint = destaque, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text("Sem internet" + Repo.textoBaixado().let { if (it.isEmpty()) "" else " — mostrando o que foi baixado ($it)" },
                  color = destaque, fontSize = 12.sp)
         }
         if (aguardando > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.CloudUpload, null, tint = destaque, modifier = Modifier.size(16.dp))
+            Icon(IconesWasp.cloudUpload, null, tint = destaque, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text("${quantos(aguardando, "alteração salva", "alterações salvas")} no celular, aguardando envio",
                  color = texto, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -62,7 +58,7 @@ fun FaixaOffline() {
         val corBotao = if (sol) SOL_TEXTO else Color.Unspecified
         for (p in conflitos) Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Warning, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
+                Icon(IconesWasp.triangleAlert, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(when {
                          // M1.6: exclusao recusada porque o local mudou no servidor depois
@@ -95,7 +91,7 @@ fun FaixaOffline() {
         // M1.6: foto recusada pelo servidor (ex.: grande demais) fica no celular ate a pessoa decidir
         if (recusadas.isNotEmpty()) Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Warning, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
+                Icon(IconesWasp.triangleAlert, null, tint = if (sol) Color(0xFFB42318) else Color(0xFFE5736A), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(recusadas, color = texto, fontSize = 12.sp)
             }

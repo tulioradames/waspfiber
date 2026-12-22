@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.OutlinedCard
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -174,8 +175,8 @@ fun TelaRota(origem: Pair<Double, Double>?, tipoOrigem: String, nomeOrigem: Stri
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .statusBarsPadding().navigationBarsPadding()) {
-        Card(Modifier.padding(10.dp).fillMaxWidth(),
-             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        OutlinedCard(Modifier.padding(10.dp).fillMaxWidth(),
+             colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(12.dp)) {
                 Text(titulo.ifEmpty { "$nomeOrigem  →  $nomeDestino" }, fontSize = 15.sp)
                 val dica: String = if (editando || !fixo)
@@ -188,8 +189,8 @@ fun TelaRota(origem: Pair<Double, Double>?, tipoOrigem: String, nomeOrigem: Stri
         MostrarMapa(mapa, fonte, Modifier.fillMaxWidth().weight(1f)) { p ->
             if (escolhido >= 0) escolhido = -1 else tocar(p)
         }
-        Card(Modifier.padding(10.dp).fillMaxWidth(),
-             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        OutlinedCard(Modifier.padding(10.dp).fillMaxWidth(),
+             colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(14.dp)) {
                 val qtd: Int = if (fixo) meio.size else agora.size
                 Text(formatarMetros(metros) + "  ·  ${quantos(qtd, "ponto")}", style = MaterialTheme.typography.titleLarge)
@@ -205,10 +206,10 @@ fun TelaRota(origem: Pair<Double, Double>?, tipoOrigem: String, nomeOrigem: Stri
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { desfazer() }, enabled = r0 >= 0 && historico.isNotEmpty(),
+                    OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = { desfazer() }, enabled = r0 >= 0 && historico.isNotEmpty(),
                                    modifier = Modifier.weight(1f)) { Text("Desfazer") }
-                    OutlinedButton(onClick = aoCancelar, modifier = Modifier.weight(1f)) { Text("Cancelar") }
-                    Button(onClick = { val t = todos(); aoConcluir(t, Enlaces.distancia(t)) },
+                    OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = aoCancelar, modifier = Modifier.weight(1f)) { Text("Cancelar") }
+                    Button(shape = MaterialTheme.shapes.extraSmall, onClick = { val t = todos(); aoConcluir(t, Enlaces.distancia(t)) },
                            enabled = agora.size >= 2, modifier = Modifier.weight(1f)) { Text("Concluir") }
                 }
             }

@@ -26,6 +26,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -123,27 +124,40 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
         }
     }
 
+    // W1.0: o mesmo formulario da tela de acesso da web (.acesso-form): marca, titulo,
+    // frase curta, campos com o rotulo em cima, botao verde inteiro e o credito no pe
+    val limpar = { if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = "" }
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().systemBarsPadding().imePadding().wrapContentWidth()
-                .widthIn(max = 468.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                .widthIn(max = 468.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 26.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.Start,
         ) {
-            Spacer(Modifier.height(if (criar) 8.dp else 30.dp))
+            Spacer(Modifier.height(if (criar) 4.dp else 28.dp))
             MarcaWaspFiber(grande = true)
-            Spacer(Modifier.height(if (criar) 24.dp else 42.dp))
-            Text(if (criar) "Criar conta" else "Entrar no WaspFiber", style = MaterialTheme.typography.headlineMedium)
-            Text(if (criar) "Cadastre seu e-mail corporativo." else "Use seu e-mail corporativo para acessar a rede.",
+            Spacer(Modifier.height(28.dp))
+            Text(if (criar) "Criar conta" else "Entrar", style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+            Text(if (criar) "Depois de criar, confirme pelo link que chega no seu e-mail."
+                 else "Use o e-mail e a senha da sua conta WaspFiber.",
                  modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium,
                  color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))
 
+            Text("Empresa", style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp,
+                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(bottom = 6.dp))
             ExposedDropdownMenuBox(expanded = abertoEmpresa,
                                    onExpandedChange = { abertoEmpresa = it && empresas != null }) {
                 OutlinedTextField(
                     value = empresa?.nome ?: if (empresas == null) "Carregando as empresas..." else "Escolha a sua empresa",
-                    onValueChange = {}, readOnly = true, label = { Text("Empresa") },
+                    onValueChange = {}, readOnly = true, singleLine = true,
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = abertoEmpresa) },
+                    shape = MaterialTheme.shapes.extraSmall,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable, true),
                 )
                 ExposedDropdownMenu(expanded = abertoEmpresa, onDismissRequest = { abertoEmpresa = false }) {
@@ -157,13 +171,11 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                 }
             }
             if (criar) {
-                OutlinedTextField(value = nome, onValueChange = { nome = it }, singleLine = true,
-                                  label = { Text("Seu nome") },
-                                  modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                CampoWeb(nome, { nome = it }, "Seu nome", Modifier.padding(top = 14.dp))
             }
-            OutlinedTextField(
-                value = local, onValueChange = { novo ->
-                    if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = ""
+            CampoWeb(
+                local, { novo ->
+                    limpar()
                     // colou o e-mail inteiro? escolhe a empresa pelo dominio
                     if ("@" in novo && empresas != null) {
                         val dom = novo.substringAfter("@").trim().lowercase()
@@ -173,14 +185,14 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                         local = novo.substringBefore("@")
                     } else local = novo
                 },
-                singleLine = true, label = { Text(if (criar) "E-mail da empresa" else "E-mail") },
-                suffix = {
+                if (criar) "E-mail da empresa" else "E-mail", Modifier.padding(top = 14.dp),
+                dica = "voce",
+                sufixo = {
                     Text(if (dominio.isNotEmpty()) "@$dominio" else "@ ...",
                          color = MaterialTheme.colorScheme.primary,
                          modifier = Modifier.padding(start = 2.dp))
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                teclado = KeyboardOptions(keyboardType = KeyboardType.Email),
             )
             if ((empresa?.dominios?.size ?: 0) > 1) {
                 // mais de um dominio: troca tocando
@@ -189,38 +201,32 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                     dominio = d[(d.indexOf(dominio) + 1) % d.size]
                 }) { Text("Trocar o final do e-mail (@$dominio)") }
             }
-            OutlinedTextField(value = senha, onValueChange = { senha = it; if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = "" }, singleLine = true,
-                              label = { Text(if (criar) "Senha (pelo menos 8 caracteres)" else "Senha") },
-                              visualTransformation = PasswordVisualTransformation(),
-                              // M0.17: o "Entrar" do teclado entra (na criacao, vai pra repetir a senha)
-                              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
-                                  imeAction = if (criar) androidx.compose.ui.text.input.ImeAction.Next
-                                              else androidx.compose.ui.text.input.ImeAction.Go),
-                              keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                                  onGo = { if (!ocupado) enviar() }),
-                              modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            CampoWeb(senha, { senha = it; limpar() }, "Senha", Modifier.padding(top = 14.dp),
+                     ajuda = if (criar) "Pelo menos 8 caracteres." else "",
+                     visual = PasswordVisualTransformation(),
+                     // M0.17: o "Entrar" do teclado entra (na criacao, vai pra repetir a senha)
+                     teclado = KeyboardOptions(keyboardType = KeyboardType.Password,
+                         imeAction = if (criar) androidx.compose.ui.text.input.ImeAction.Next
+                                     else androidx.compose.ui.text.input.ImeAction.Go),
+                     acoes = androidx.compose.foundation.text.KeyboardActions(onGo = { if (!ocupado) enviar() }))
             if (criar) {
-                OutlinedTextField(value = senha2, onValueChange = { senha2 = it; if (!mensagemOk && !mensagem.startsWith("Sem conexão")) mensagem = "" }, singleLine = true,
-                                  label = { Text("Repita a senha") },
-                                  visualTransformation = PasswordVisualTransformation(),
-                                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password,
-                                      imeAction = androidx.compose.ui.text.input.ImeAction.Go),
-                                  keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                                      onGo = { if (!ocupado) enviar() }),
-                                  modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                CampoWeb(senha2, { senha2 = it; limpar() }, "Repita a senha", Modifier.padding(top = 14.dp),
+                         visual = PasswordVisualTransformation(),
+                         teclado = KeyboardOptions(keyboardType = KeyboardType.Password,
+                             imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                         acoes = androidx.compose.foundation.text.KeyboardActions(onGo = { if (!ocupado) enviar() }))
             }
             if (mensagem.isNotEmpty()) {
                 Text(mensagem, fontSize = 13.sp,
                      color = if (mensagemOk) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
             }
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = { enviar() }, enabled = !ocupado,
-                   shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                if (ocupado) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp,
-                                                       color = MaterialTheme.colorScheme.onPrimary)
-                else Text(if (criar) "Criar conta" else "Entrar", fontSize = 16.sp)
-            }
+            Spacer(Modifier.height(18.dp))
+            BotaoPrimario(if (criar) "Criar conta" else "Entrar", { enviar() }, Modifier.fillMaxWidth().height(46.dp),
+                          habilitado = !ocupado, conteudo = if (ocupado) ({
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp,
+                                          color = MaterialTheme.colorScheme.onPrimary)
+            }) else null)
             if (empresas == null && mensagem.startsWith("Sem conexão")) {
                 TextButton(onClick = { tentativa++ }) { Text("Tentar de novo") }
             }
@@ -232,7 +238,9 @@ fun TelaLogin(avisoInicial: String, aoEntrar: (Sessao) -> Unit) {
                     Text(if (criar) "Entrar" else "Criar conta")
                 }
             }
-            Box(Modifier.height(24.dp)) {}
+            Spacer(Modifier.height(32.dp))
+            Creditos()
+            Box(Modifier.height(12.dp)) {}
         }
     }
 }

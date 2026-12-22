@@ -1,9 +1,9 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -67,9 +65,9 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
-                title = { Text("Mapa sem internet", style = MaterialTheme.typography.titleLarge) },
+            BarraTopoWeb(
+                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(IconesWasp.arrowLeft, "Voltar") } },
+                title = { Text("Mapa sem internet") },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
@@ -89,7 +87,7 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
                 val remoto = lista?.firstOrNull { it.id == id }
                 val local = MapaOffline.instalados[id]
                 val baixandoEste = MapaOffline.baixando == id
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
+                OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface,
                                                       contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(remoto?.titulo ?: id.replaceFirstChar { it.uppercase() }, fontSize = 18.sp)
@@ -114,13 +112,13 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (remoto != null && !baixandoEste && (local == null || remoto.versao != local)) {
                                 val parte = MapaOffline.bytesParte(ctx, id)
-                                Button(onClick = {
+                                Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
                                     if (MapaOffline.noWifi(ctx)) MapaOffline.baixar(ctx, remoto) else confirmar4g = remoto
                                 }, enabled = MapaOffline.baixando == null) {
                                     Text(when { parte > 0 -> "Continuar"; local == null -> "Baixar"; else -> "Atualizar" })
                                 }
                             }
-                            if (local != null && !baixandoEste) OutlinedButton(onClick = { apagar = id }) { Text("Apagar") }
+                            if (local != null && !baixandoEste) OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = { apagar = id }) { Text("Apagar") }
                         }
                     }
                 }
@@ -135,15 +133,15 @@ fun TelaMapasOffline(aoVoltar: () -> Unit, tratar: (ErroServidor) -> String) {
         AlertDialog(onDismissRequest = { confirmar4g = null },
             title = { Text("Você não está no Wi-Fi") },
             text = { Text("O mapa ${m.titulo} tem ${formatarBytes(m.bytes)}. Baixar pelos dados móveis assim mesmo?") },
-            confirmButton = { TextButton(onClick = { confirmar4g = null; MapaOffline.baixar(ctx, m) }) { Text("Baixar") } },
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { confirmar4g = null; MapaOffline.baixar(ctx, m) }) { Text("Baixar") } },
             dismissButton = { TextButton(onClick = { confirmar4g = null }) { Text("Esperar o Wi-Fi") } })
     }
     apagar?.let { id ->
         AlertDialog(onDismissRequest = { apagar = null },
             title = { Text("Apagar o mapa do celular?") },
             text = { Text("Libera ${formatarBytes(MapaOffline.bytesNoCelular(ctx, id))}. Sem ele, o mapa de ruas só aparece com internet.") },
-            confirmButton = { TextButton(onClick = { apagar = null; MapaOffline.apagar(ctx, id) }) {
-                Text("Apagar", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = { apagar = null; MapaOffline.apagar(ctx, id) }) {
+                Text("Apagar") } },
             dismissButton = { TextButton(onClick = { apagar = null }) { Text("Cancelar") } })
     }
 }
@@ -168,7 +166,7 @@ fun TelaBaixarMapa(m: MapaRemoto) {
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(28.dp),
            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Outlined.Map, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
+        Icon(IconesWasp.map, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(16.dp))
         Text("Baixar o mapa de ruas", fontSize = 24.sp, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(8.dp))
@@ -199,7 +197,7 @@ fun TelaBaixarMapa(m: MapaRemoto) {
                      color = MaterialTheme.colorScheme.tertiary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Spacer(Modifier.height(12.dp))
             }
-            Button(onClick = { MapaOffline.baixar(ctx, m) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Button(shape = MaterialTheme.shapes.extraSmall, onClick = { MapaOffline.baixar(ctx, m) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Text(if (parte > 0) "Continuar o download" else "Baixar o mapa", fontSize = 16.sp)
             }
         }
