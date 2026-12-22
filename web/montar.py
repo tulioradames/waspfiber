@@ -123,7 +123,9 @@ def sprite_de_icones(tar, destino):
         simbolos.append('<symbol id="%s" viewBox="0 0 24 24">%s</symbol>' % (nome, corpo))
     for nome, corpo in ICONES_PROPRIOS.items():
         simbolos.append('<symbol id="%s" viewBox="0 0 24 24">%s</symbol>' % (nome, corpo))
-    caminho = os.path.join(destino, "vendor", "lucide-%s" % LUCIDE, "icones.svg")
+    # fora de vendor/: o servidor da cache de 1 ano (immutable) pra vendor/, e este
+    # arquivo muda quando um icone entra ou e redesenhado (ex.: caixa-emenda da CEO)
+    caminho = os.path.join(destino, "icones.svg")
     with open(caminho, "w", encoding="utf-8") as f:
         f.write('<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" '
                 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'

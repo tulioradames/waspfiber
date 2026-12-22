@@ -2,7 +2,8 @@
 // Nada de innerHTML com texto de fora: tudo e montado com el(), que usa
 // textContent - nome de cidade ou equipamento nunca vira HTML.
 
-export const URL_ICONES = new URL("../vendor/lucide-1.94.0/icones.svg", import.meta.url).href;
+// fora de vendor/ (que o servidor guarda por 1 ano): muda quando um icone muda
+export const URL_ICONES = new URL("../icones.svg", import.meta.url).href;
 const SVG = "http://www.w3.org/2000/svg";
 
 /** el("div", {class: "x", onclick: f}, "texto", outroNo, [lista]) */
