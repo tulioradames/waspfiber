@@ -2737,37 +2737,60 @@ def montar_cena(rede, selecionado=None, com_legenda=True, destaque=None, tema=No
 
     if com_legenda:
         # cabecalho discreto no lugar da legenda cheia de itens
-        topo = cena.miny - ALT_CABECALHO
-        cena.texto(cena.minx + 40, topo + 20, espacado(APP_NOME.upper()), 14.0,
-                   t["cabecalho_cor"], "w", True)
-        cena.texto(cena.minx + 40, topo + 40,
-                   "DIAGRAMA DE FUSÕES   ·   " + VERSAO, 6.8, t["tipo_cor"], "w")
+        titulo = espacado(APP_NOME.upper())
+        subtitulo = "DIAGRAMA DE FUSÕES   ·   " + VERSAO
         local = getattr(rede, "local", None)
+        linha_local = ""
         if mapa.local_preenchido(local):
             linha_local = mapa.resumo_local(local)
             if local.get("endereco"):
                 linha_local += "   ·   " + local["endereco"]
-            cena.texto(cena.minx + 40, topo + 55, linha_local.upper(), 6.8,
-                       t["cabecalho_cor"], "w")
+            linha_local = linha_local.upper()
         conta = lambda cond: len([e for e in rede.equipamentos.values() if cond(e)])
         usadas = sum(rede.ocupacao(e)[0] for e in rede.equipamentos.values() if not e.is_cabo())
         total = sum(rede.ocupacao(e)[1] for e in rede.equipamentos.values() if not e.is_cabo())
-        cena.texto(cena.maxx - 40, topo + 30,
-                   "%d CABO   ·   %d DIO   ·   %d ACOMODADOR   ·   %d ATIVO   ·   %d FUSÕES"
-                   "   ·   %d/%d PORTAS"
-                   % (conta(lambda e: e.is_cabo()), conta(lambda e: e.is_dio()),
-                      conta(lambda e: e.tipo == TIPO_ACOMODADOR),
-                      conta(lambda e: e.tipo in TIPOS_ATIVOS), len(rede.fusoes), usadas, total),
-                   6.8, t["tipo_cor"], "e")
+        resumo = ("%d CABO   ·   %d DIO   ·   %d ACOMODADOR   ·   %d ATIVO   ·   %d FUSÕES"
+                  "   ·   %d/%d PORTAS"
+                  % (conta(lambda e: e.is_cabo()), conta(lambda e: e.is_dio()),
+                     conta(lambda e: e.tipo == TIPO_ACOMODADOR),
+                     conta(lambda e: e.tipo in TIPOS_ATIVOS), len(rede.fusoes), usadas, total))
         # legenda (sinal e polimento) numa linha so, medida na hora de desenhar
         partes = []
         if potencias and potencias["fontes"]:
             partes += [("SINAL (dBm)", None), ("OK", t["uso"]),
                        ("< -25 ALERTA", t["ui_aviso"]), ("< -28 CRÍTICO", t["ui_erro"]), ("|", None)]
         partes += [("POLIMENTO", None), ("APC", t["apc"]), ("UPC", t["upc"])]
-        if legenda_no_desenho:      # B0.56: na tela a legenda e um painel fixo
-            cena.fluxo(cena.maxx - 40, topo + 47, partes, 6.4, t["tipo_cor"])
+        com_fluxo = legenda_no_desenho        # B0.56: na tela a legenda e um painel fixo
+        # W1.0: em diagrama estreito (CTO/CEO com poucos equipamentos) o resumo
+        # e a legenda, presos a direita, caiam em cima do titulo: se nao couberem
+        # lado a lado, descem para linhas proprias embaixo do titulo
+        larg = lambda txt, tam, neg=False: largura_texto(txt, tam, neg) * FOLGA_TELA
+        esquerda = max(larg(titulo, 14.0, True), larg(subtitulo, 6.8), larg(linha_local, 6.8))
+        larg_fluxo = largura_fluxo(partes, 6.4) * FOLGA_TELA
+        direita = max(larg(resumo, 6.8), larg_fluxo if com_fluxo else 0)
+        empilhar = esquerda + 40 + direita > (cena.maxx - cena.minx) - 80
+        extra = (16 + (15 if com_fluxo else 0)) if empilhar else 0
+        topo = cena.miny - ALT_CABECALHO - extra
+        x0 = cena.minx + 40
+        cena.texto(x0, topo + 20, titulo, 14.0, t["cabecalho_cor"], "w", True)
+        cena.texto(x0, topo + 40, subtitulo, 6.8, t["tipo_cor"], "w")
+        if linha_local:
+            cena.texto(x0, topo + 55, linha_local, 6.8, t["cabecalho_cor"], "w")
+        if empilhar:
+            y = topo + (71 if linha_local else 56)
+            cena.texto(x0, y, resumo, 6.8, t["tipo_cor"], "w")
+            if com_fluxo:
+                # a legenda e alinhada a direita: a ancora fica na largura dela (medida do PDF/SVG)
+                cena.fluxo(x0 + largura_fluxo(partes, 6.4), y + 15, partes, 6.4, t["tipo_cor"])
+            precisa = x0 + max(esquerda, direita) + 40
+        else:
+            cena.texto(cena.maxx - 40, topo + 30, resumo, 6.8, t["tipo_cor"], "e")
+            if com_fluxo:
+                cena.fluxo(cena.maxx - 40, topo + 47, partes, 6.4, t["tipo_cor"])
+            precisa = x0 + esquerda + 40
         cena.calcular_limites()
+        # o texto conta so pelo ponto de ancora: o fundo alarga pra caber a linha mais comprida
+        cena.maxx = max(cena.maxx, precisa)
     cena.pintar_fundo()
     if t.get("grade"):
         cena.pintar_grade()
@@ -2923,6 +2946,19 @@ def caber_texto(texto, largura, tamanho, negrito=False):
 
 def _medida_padrao(s, tam, negrito):
     return largura_texto(s, tam, negrito), tam * 1.2
+
+
+def largura_fluxo(partes, tam, medir=_medida_padrao):
+    """Largura de uma legenda em linha ('fluxo'), do mesmo jeito que expandir_itens a monta."""
+    _, alt = medir("Hg", tam, False)
+    q = alt * 0.62
+    total = 0.0
+    for texto, quadrado in partes:
+        if texto == "|":
+            total += alt * 1.4
+            continue
+        total += medir(texto, tam, False)[0] + (q * 1.6 if quadrado else 0.0) + alt * 1.1
+    return max(0.0, total - alt * 1.1)
 
 
 def expandir_itens(itens, medir=_medida_padrao):
