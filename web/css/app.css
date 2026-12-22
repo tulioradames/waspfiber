@@ -205,7 +205,7 @@ select.campo { padding-right: 6px; }
 .acesso-lado { background: linear-gradient(160deg, #0b5f57 0%, #00776b 55%, #2a9d8f 100%); color: #e9f7f4; display: flex; align-items: flex-end; padding: 48px; position: relative; overflow: hidden; }
 .acesso-lado h2 { font: 600 30px/1.2 var(--fonte-titulo); margin: 0 0 12px; max-width: 520px; }
 .acesso-lado p { margin: 0; max-width: 520px; opacity: .9; }
-.acesso-lado .vespa { position: absolute; right: -40px; top: 40px; width: 420px; opacity: .14; }
+.acesso-lado .vespa { position: absolute; right: -60px; top: 40px; width: 460px; opacity: .12; filter: brightness(0) invert(1); }
 .troca { margin-top: 18px; color: var(--fraco); font-size: 13.5px; }
 .troca button { border: 0; background: none; color: var(--acento); cursor: pointer; padding: 0; font-weight: 600; }
 
