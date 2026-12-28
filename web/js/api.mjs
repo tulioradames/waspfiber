@@ -124,6 +124,8 @@ export class Api {
     return this.pedir("POST", "/pedidos/" + (aprovar ? "aprovar" : "recusar"), { email, papel });
   }
   async usuarios() { return (await this.pedir("GET", "/usuarios")).usuarios; }
+  /** papel: "gestor" | "tecnico" */
+  definirPapelUsuario(login, papel) { return this.pedir("POST", "/usuarios/papel", { login, papel }); }
   definirStatusUsuario(login, ativar) {
     return this.pedir("POST", "/usuarios/" + (ativar ? "ativar" : "desativar"), { login });
   }

@@ -2,6 +2,7 @@
 // servidor de teste semeado pelo teste_web.py).
 import { resolverPostes, nomeLocalSugerido, noLugarDoPoste } from "../telas/inicio/comum.mjs";
 import { tipoDaImagem } from "../telas/inicio/dialogos.mjs";
+import { dialogoEquipe } from "../telas/inicio/equipe.mjs";
 import { comprimento, dialogoLocal } from "../mapa.mjs";
 
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -361,6 +362,29 @@ export async function rodar({ checar, nucleo, api, dados }) {
       && JSON.stringify((await enlDe(idA, "rotaA")).rota) === JSON.stringify(eA.rota),
     "alterar rota do cabo: se um local recusa, os dois ficam como estavam", erros);
     erros.length = 0;
+
+    // ---------------------------------------------- equipe: nivel (gestor / tecnico)
+    const TEC = "tecnico@testeweb.com.br";
+    const papelDe = async (l) => (await api.usuarios()).find((u) => u.login === l).papel;
+    const eq = dialogoEquipe(Object.assign({}, ctx, { api, eu: api.info }));
+    const cartaoDe = (l) => [...document.querySelectorAll(".equipe .cartao-pessoa")].find((c) => c.textContent.includes(l));
+    const escolher = async (papel, sim) => {
+      const s = await ate(() => cartaoDe(TEC).querySelector("select.nivel"));
+      const de = s.value;
+      s.value = papel;
+      s.dispatchEvent(new Event("change"));
+      const jan = await ate(() => [...document.querySelectorAll(".veu .dialogo")].find((d) => d.textContent.includes("passa a ser")));
+      if (!sim) { jan.querySelector(".dialogo-cab .bi").click(); await ate(() => s.value === de); return s.value; }
+      jan.querySelector(".dialogo-pe [data-primario]").click();
+      await ate(() => !s.isConnected && cartaoDe(TEC).querySelector("select.nivel"));
+      return cartaoDe(TEC).querySelector("select.nivel").value;
+    };
+    checar(await ate(() => cartaoDe(TEC)) && !cartaoDe(api.info.usuario).querySelector("select"), "equipe: ninguém muda o próprio nível");
+    checar(await escolher("gestor", false) === "tecnico" && await papelDe(TEC) === "tecnico", "equipe: cancelar não muda o nível");
+    checar(await escolher("gestor", true) === "gestor" && await papelDe(TEC) === "gestor", "equipe: técnico vira gestor");
+    checar(await escolher("tecnico", true) === "tecnico" && await papelDe(TEC) === "tecnico", "equipe: gestor volta a técnico");
+    document.querySelector(".veu .dialogo-pe [data-primario]").click();
+    checar((await eq) === true, "equipe: avisa a tela que mudou");
 
     // ---------------------------------------------- observacao: outra pessoa salvou antes
     const idObs = dados.diagramas["CTO-02"];

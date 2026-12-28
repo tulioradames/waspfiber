@@ -162,6 +162,7 @@ select.campo { padding-right: 6px; }
 .topo .sub { color: var(--fraco); font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topo .espaco { flex: 1; }
 .pilula { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12.5px; background: var(--profundo); color: var(--fraco); white-space: nowrap; }
+select.campo.nivel { width: auto; flex: none; }
 .pilula.aviso-p { background: #fbf1df; color: var(--aviso); }
 .pilula.erro-p { background: #fbe7e4; color: var(--erro); }
 .pilula.ok-p { background: var(--selecao); color: var(--ok); }
