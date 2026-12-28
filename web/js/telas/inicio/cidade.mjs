@@ -983,7 +983,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
   }
 
   /** os locais da cidade, pra servir de referencia ao mexer numa linha */
-  function referencias(menos = []) {
+  function locaisDeReferencia(menos = []) {
     return itens.filter((i) => !menos.includes(i.id) && !i.poste && !i.junto_de && i.tem_coordenada && i.lat !== null && i.lat !== undefined)
       .map((i) => ({ lat: i.lat, lon: i.lon, tipo: i.tipo, titulo: i.titulo }));
   }
@@ -991,7 +991,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
   async function alterarTracado(tr) {
     try {
       const r = await tracarRota(null, null, tr.pontos, undefined, { titulo: "Alterar traçado: " + (tr.nome || "Traçado"),
-        cor: tr.cor || COR_TRACADO, outros: referencias() });
+        cor: tr.cor || COR_TRACADO, outros: locaisDeReferencia() });
       if (!r || JSON.stringify(r.pontos) === JSON.stringify(tr.pontos.map((p) => [p[0], p[1]]))) return false;
       tracados = await api.alterarTracado(cid, tr.id, { pontos: r.pontos });
       if (!vivo) return true;
@@ -1047,7 +1047,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
       if (rotaA.length >= 2 && comprimento([rotaA[0], aqui]) > comprimento([rotaA[rotaA.length - 1], aqui])) rotaA.reverse();
       const r = await tracarRota(origem, destino, rotaA, undefined, {
         titulo: TITULO + ": " + (c.nome || "cabo") + " (" + origem.titulo + " → " + destino.titulo + ")",
-        outros: referencias([i.id, idB]) });
+        outros: locaisDeReferencia([i.id, idB]) });
       if (!r || JSON.stringify(r.pontos) === JSON.stringify(rotaA)) return false;
       const okB = await gravar(idB, docB, c.enlace.cabo, i.id, c.id, [...r.pontos].reverse(), r.metros);
       gravou = okB;
