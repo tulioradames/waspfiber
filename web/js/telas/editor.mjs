@@ -12,6 +12,7 @@ import { Desenho } from "./editor/desenho.mjs";
 import * as D from "./editor/dialogos.mjs";
 import { tracarRota } from "./editor/mapa-editor.mjs";
 import * as recuperacao from "./editor/recuperacao.mjs";
+import * as fila from "../fila.mjs";
 
 const PALETA_INICIAL = ["Novo equipamento", "Rastrear caminho da fibra", "Pendências e capacidade",
   "Exportar diagrama", "Salvar"];
@@ -583,7 +584,14 @@ export async function montar(raiz, ctx, rota) {
   async function precisaServidor(titulo) {
     if (est.alterado) {
       if (!(await confirmar(titulo, "Para ligar cabos entre locais o diagrama é salvo no servidor. Salvar agora?", { sim: "Salvar" }))) return false;
-      return salvar();
+      if (!(await salvar())) return false;
+    }
+    if (await fila.pendente(api, cid, did)) {
+      await fila.enviar(api);
+      if (await fila.pendente(api, cid, did)) {
+        mensagem(titulo, "Este diagrama ainda está aguardando envio: sem conexão não dá para mexer no cabo dos dois locais.", "aviso");
+        return false;
+      }
     }
     return true;
   }
@@ -698,8 +706,10 @@ export async function montar(raiz, ctx, rota) {
     btSalvar.disabled = true;
     const conteudo = await nucleo.chamar("ed_conteudo");
     try {
-      const r = await api.salvar(cid, did, conteudo, versao, forcar);
-      versao = r.versao;
+      await fila.comTrava(async () => {
+        versao = (await api.salvar(cid, did, conteudo, versao, forcar)).versao;
+        await fila.tirar(api, cid, did);
+      });
       aplicar(Object.assign(est, await nucleo.chamar("ed_marcar_salvo", { conteudo })));
       if (!est.alterado) await recuperacao.apagar(chaveRecuperacao());
       statusMsg(`Salvo no servidor: ${cidade ? cidade.titulo : cid} / ${nomeDocumento()}`);
@@ -719,10 +729,20 @@ export async function montar(raiz, ctx, rota) {
         return false;
       }
       if (e.semConexao) {
-        await guardarRecuperacao();
-        mensagem("Salvar", "O servidor não respondeu. As alterações ficaram guardadas neste navegador: "
-          + "quando a conexão voltar, abra este diagrama e salve de novo.", "aviso");
-        return false;
+        try {
+          await fila.comTrava(() => fila.guardar(api, { cid, did, conteudo, versaoBase: versao, forcar,
+            titulo: nomeDocumento(), cidade: cidade ? cidade.titulo : cid }));
+        } catch {
+          await guardarRecuperacao();
+          mensagem("Salvar", "O servidor não respondeu e este navegador não deixou guardar o diagrama. "
+            + "Deixe esta tela aberta e salve de novo quando a conexão voltar.", "aviso");
+          return false;
+        }
+        aplicar(Object.assign(est, await nucleo.chamar("ed_marcar_salvo", { conteudo })));
+        if (!est.alterado) await recuperacao.apagar(chaveRecuperacao());
+        statusMsg("Sem conexão com o servidor: guardado neste navegador e enviado assim que o servidor voltar.");
+        avisar("Sem conexão: guardado neste navegador. Envio sozinho quando o servidor voltar.", "info", 6000);
+        return true;
       }
       ctx.erro(e, "Salvar");
       return false;
@@ -742,6 +762,7 @@ export async function montar(raiz, ctx, rota) {
     let criado;
     try { criado = await api.criarDiagrama(cid, nome.trim(), conteudo); } catch (e) { ctx.erro(e, "Salvar como cópia"); return false; }
     await recuperacao.apagar(chaveRecuperacao());
+    await fila.comTrava(() => fila.tirar(api, cid, did));      // a copia ja leva o que estava guardado
     did = criado.id;
     versao = criado.versao;
     aplicar(await nucleo.chamar("ed_abrir", { conteudo, did }));
@@ -956,12 +977,36 @@ export async function montar(raiz, ctx, rota) {
   }
   document.addEventListener("keydown", teclas);
 
+  // ------------------------------------------------------------ fila de envio
+  /** o que estava guardado subiu: o proximo salvar parte da versao nova */
+  function aoEnviar(ev) {
+    const d = ev.detail || {};
+    if (desmontado || d.cid !== cid || d.did !== did) return;
+    if (d.copia) { statusMsg("Alguém salvou este diagrama antes: o seu virou a cópia \"" + d.copia + "\"."); return; }
+    if (!d.versao || d.versaoBase !== versao) return;
+    versao = d.versao;
+    statusMsg("Enviado ao servidor.");
+    guardarRecuperacaoDepois();
+  }
+  fila.eventos.addEventListener("enviado", aoEnviar);
+
+  /** o que ficou guardado aqui sem chegar no servidor vale mais: abre ele */
+  async function abrirDados() {
+    if (await fila.pendente(api, cid, did)) {
+      await Promise.race([fila.enviar(api), new Promise((ok) => setTimeout(ok, 5000))]);
+      const p = await fila.pendente(api, cid, did);
+      if (p) return { conteudo: p.conteudo, versao: p.versaoBase, naFila: true };
+    }
+    return api.abrir(cid, did);
+  }
+
   // ------------------------------------------------------------ abrir
   try {
-    const [c, dados, k] = await Promise.all([ctx.cidade(cid), api.abrir(cid, did), nucleo.chamar("ed_constantes")]);
+    const dados = await abrirDados();
+    versao = dados.versao;
+    const [c, k] = await Promise.all([dados.naFila ? ctx.cidade(cid).catch(() => null) : ctx.cidade(cid), nucleo.chamar("ed_constantes")]);
     cidade = c || { id: cid, titulo: cid };
     K = k;
-    versao = dados.versao;
     let conteudo = dados.conteudo;
     let alterado = false;
     let guardado = null;
@@ -985,10 +1030,12 @@ export async function montar(raiz, ctx, rota) {
     }
     if (desmontado) return {};
     aplicar(await nucleo.chamar("ed_abrir", { conteudo, did, alterado }), { enquadrar: true });
+    if (dados.naFila) statusMsg("Este diagrama tem alterações guardadas neste navegador, aguardando envio ao servidor.");
     if (alterado) statusMsg("Alterações recuperadas deste navegador: salve para enviar ao servidor.");
     carregarLigados().catch(() => {});
   } catch (e) {
     document.removeEventListener("keydown", teclas);
+    fila.eventos.removeEventListener("enviado", aoEnviar);
     throw e;
   }
 
@@ -1008,6 +1055,7 @@ export async function montar(raiz, ctx, rota) {
       desmontado = true;
       clearTimeout(relogioRecuperacao);
       document.removeEventListener("keydown", teclas);
+      fila.eventos.removeEventListener("enviado", aoEnviar);
       if (paleta) paleta.fechar();
       desenho.destruir();
     },

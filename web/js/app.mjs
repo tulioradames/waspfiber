@@ -10,9 +10,10 @@
 
 import { Api, ErroServidor } from "./api.mjs";
 import { nucleo } from "./nucleo.mjs";
-import { el, limpar, icone, avisar, dialogo, mensagem, botao, creditos } from "./ui.mjs";
+import { el, limpar, icone, avisar, dialogo, mensagem, botao, creditos, quantos, confirmar, baixar } from "./ui.mjs";
+import * as fila from "./fila.mjs";
 
-export const VERSAO_WEB = "W1.0";
+export const VERSAO_WEB = "W1.1";
 const api = new Api();
 const raiz = document.getElementById("app");
 
@@ -30,6 +31,7 @@ const ctx = {
     telaAtual = null;
     rotaAtual = null;
     mostrarAcesso();
+    atualizarFila();
   },
   erro(e, titulo = "Algo deu errado") {
     if (e instanceof ErroServidor || (e && e.message)) return mensagem(titulo, e.message, "erro");
@@ -143,6 +145,8 @@ function formEntrar(aoEntrar, { emailInicial = "", compacto = false } = {}) {
     try {
       await api.entrar(email.value.trim(), senha.value, manter.checked);
       await aoEntrar();
+      atualizarFila();
+      sincronizar();
     } catch (e) {
       erro.textContent = e.message;
       senha.select();
@@ -239,6 +243,59 @@ api.reautenticar = () => {
   return reentrando;
 };
 
+// ---------------------------------------------------------------- fila de envio
+const lblFila = el("span", {});
+const faixaFila = el("div", { class: "fila-envio", hidden: true, role: "status" }, icone("cloud-off", "ic-16"), lblFila,
+  el("button", { type: "button", class: "bt pequeno", onclick: () => verFila() }, "Ver"),
+  el("button", { type: "button", class: "bt pequeno primario", onclick: () => sincronizar(true) }, "Enviar"));
+document.body.append(faixaFila);
+
+async function atualizarFila() {
+  const n = api.logado ? (await fila.itens(api)).length : 0;
+  faixaFila.hidden = !n;
+  lblFila.textContent = quantos(n, "diagrama") + " aguardando envio";
+}
+
+/** manda o que ficou guardado sem conexao (sozinho a cada minuto e quando a internet volta) */
+async function sincronizar(pedido = false) {
+  if (!api.logado || !(await fila.itens(api)).length) return;
+  const r = await fila.enviar(api);
+  if (r.enviados.length) avisar("Enviado ao servidor: " + r.enviados.join(", ") + ".", "ok");
+  if (r.copias.length) {
+    mensagem("Enviado como cópia", "Alguém salvou o mesmo diagrama (ou ele foi excluído) enquanto você estava sem conexão. "
+      + "Nada se perdeu: o que você salvou virou uma cópia na mesma cidade:\n\n" + r.copias.join("\n"), "aviso");
+  }
+  if (pedido && r.erros.length) mensagem("Fila de envio", "O servidor recusou:\n\n" + r.erros.join("\n"), "erro");
+  else if (pedido && r.semServidor) avisar("O servidor ainda não respondeu. Tento de novo sozinho a cada minuto.");
+}
+
+async function verFila() {
+  const lista = el("div", {});
+  async function encher() {
+    const itens = await fila.itens(api);
+    limpar(lista).append(...itens.map((i) => el("div", { class: "fila-item" },
+      el("div", {}, el("b", {}, i.titulo || i.did), el("div", { class: "ajuda" },
+        [i.cidade, "salvo em " + new Date(i.quando).toLocaleString("pt-BR")].filter(Boolean).join("  ·  ")),
+      i.erro ? el("div", { class: "erro-form" }, i.erro) : null),
+      el("button", { type: "button", class: "bt pequeno", title: "Guardar um arquivo .wasp.json neste computador",
+        onclick: () => baixar((i.titulo || i.did).replace(/[\\/:*?"<>|]+/g, "-") + ".wasp.json",
+          new TextEncoder().encode(JSON.stringify(i.conteudo, null, 1)), "application/json") }, "Baixar"),
+      el("button", { type: "button", class: "bt pequeno perigo", onclick: async () => {
+        if (await confirmar("Descartar", `Descartar o que você salvou em "${i.titulo || i.did}" e ainda não chegou no servidor?\n\nNão dá para desfazer.`,
+          { sim: "Descartar", perigo: true })) { await fila.comTrava(() => fila.tirar(api, i.cid, i.did)); await encher(); }
+      } }, "Descartar"))));
+    if (!itens.length) lista.append(el("p", { class: "ajuda" }, "Nada aguardando envio."));
+  }
+  await encher();
+  if (await dialogo({ titulo: "Aguardando envio", corpo: el("div", {}, el("p", { class: "ajuda" },
+    "Salvos sem conexão e guardados neste navegador. Sobem sozinhos quando o servidor responder."), lista),
+  botoes: [{ texto: "Fechar", valor: null }, { texto: "Enviar agora", valor: "enviar", primario: true }] }) === "enviar") sincronizar(true);
+}
+
+fila.eventos.addEventListener("mudou", atualizarFila);
+window.addEventListener("online", () => sincronizar());
+setInterval(() => sincronizar(), 60000);
+
 // ---------------------------------------------------------------- inicio
 async function iniciar() {
   nucleo.pronto.catch(() => { /* o editor mostra o erro se precisar */ });
@@ -251,6 +308,8 @@ async function iniciar() {
     }
   }
   rotear();
+  atualizarFila();
+  sincronizar();
 }
 
 iniciar();

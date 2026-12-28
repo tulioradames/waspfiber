@@ -45,7 +45,7 @@ maximize-2 menu message-square-text move network panel-top pencil plus redo-2 ro
 route router save scan search server settings-2 spline split trash-2 triangle-alert
 undo-2 upload x zoom-in zoom-out log-out users user-x user-check arrow-left lock mail
 chevron-left refresh-cw printer file-spreadsheet unlink link zap list eye keyboard
-cloud-off loader-circle grip-vertical flip-horizontal-2 crosshair satellite
+cloud-off loader-circle grip-vertical flip-horizontal-2 crosshair satellite moon
 building circle-dashed utility-pole""".split()
 # icones desenhados aqui (que o Lucide nao tem), no mesmo estilo: 24x24, traco 2
 ICONES_PROPRIOS = {

@@ -12,6 +12,7 @@ import { botaoUsuario } from "./equipe.mjs";
 import { dialogoCidade } from "./cidades.mjs";
 import { dialogoNovoItem, dialogoObservacao, dialogoPoste, dialogoFotos, anexarFotos, verFoto,
   dialogoImportarKml, dialogoTracados, escolherCor, escolherDaLista, progresso } from "./dialogos.mjs";
+import * as fila from "../../fila.mjs";
 import { tracarRota } from "../editor/mapa-editor.mjs";
 
 const ORDEM_TIPOS = ["POP", "CEO", "CTO", "RESERVA", "FALHA", "POSTE"];
@@ -37,6 +38,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
 
   let itens = [];
   let tracados = [];
+  let naFila = new Set();       // ids salvos sem conexao, aguardando envio
   let selId = null;
   let filtroTipo = "";
   let marcando = null;          // {item}: o proximo clique no mapa marca a localizacao
@@ -135,9 +137,10 @@ export async function montarCidade(area, ctx, rota, anterior) {
     ocupado++;
     status("Carregando…");
     try {
-      const [lista_, trs] = await Promise.all([api.diagramas(cid),
-        api.tracados(cid).catch(() => [])]);
+      const [lista_, trs, guardados] = await Promise.all([api.diagramas(cid),
+        api.tracados(cid).catch(() => []), fila.itens(api)]);
       if (!vivo) return;
+      naFila = new Set(guardados.filter((g) => g.cid === cid).map((g) => g.did));
       itens = resolverPostes(lista_);
       tracados = trs || [];
       cidade.diagramas = itens.length;
@@ -298,6 +301,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
     const partes = [];
     if (i.poste && !i.erro) partes.push("no poste " + ((item(i.poste) || {}).titulo || "?"));
     else if (i.junto_de && !i.erro) partes.push("no mesmo lugar do poste " + ((item(i.junto_de) || {}).titulo || "?"));
+    if (naFila.has(i.id)) partes.push("aguardando envio");
     if (i.erro) partes.push(i.erro);
     else if (i.tipo === "POSTE") {
       const no = noLugarDoPoste(i);
@@ -634,6 +638,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
         }
         await api.excluirDiagrama(cid, i.id, null);
       }
+      await fila.comTrava(() => fila.tirar(api, cid, i.id));
       if (selId === i.id) selId = null;
       avisar(rotuloTipo(i.tipo) + " " + i.titulo + " foi pra lixeira.", "ok");
     } catch (e) {
@@ -1176,6 +1181,8 @@ export async function montarCidade(area, ctx, rota, anterior) {
     else if (ev.key === "Escape" && emCampo && ev.target === busca && busca.value) { busca.value = ""; listar(); }
   }
   document.addEventListener("keydown", teclas);
+  const aoEnviar = (ev) => { if (vivo && !importando && ev.detail && ev.detail.cid === cid) recarregar(); };
+  fila.eventos.addEventListener("enviado", aoEnviar);
 
   noMapa.tabIndex = 0;
   await recarregar();
@@ -1184,6 +1191,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
     desmontar() {
       vivo = false;
       document.removeEventListener("keydown", teclas);
+      fila.eventos.removeEventListener("enviado", aoEnviar);
       try { mapa.remove(); } catch { /* ja foi */ }
     },
     podeSair() {

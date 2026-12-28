@@ -240,7 +240,11 @@ export async function rodar({ checar, nucleo, api, dados }) {
     raiz.querySelector(".painel-locais .busca").dispatchEvent(new Event("input"));
     const camadas = raiz.querySelectorAll(".mapa-camada");
     camadas[1].click();
-    checar(camadas[1].classList.contains("ativa"), "mapa da cidade: troca para satélite");
+    const ruas = raiz.querySelector(".leaflet-tile-pane .ruas-escuras");
+    checar(camadas[1].classList.contains("ativa") && ruas && getComputedStyle(ruas).filter.includes("invert"),
+      "mapa da cidade: camada escura");
+    camadas[2].click();
+    checar(camadas[2].classList.contains("ativa") && !raiz.querySelector(".ruas-escuras"), "mapa da cidade: troca para satélite");
     camadas[0].click();
 
     const vista = tela.vista;

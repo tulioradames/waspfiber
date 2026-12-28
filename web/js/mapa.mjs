@@ -42,6 +42,11 @@ export const CAMADAS = {
     url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     opcoes: { maxZoom: 19, maxNativeZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' } },
+  // as mesmas ruas do OSM com as cores trocadas aqui no navegador (CSS): sem outro servico
+  escuro: { rotulo: "Escuro", icone: "moon",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    opcoes: { maxZoom: 19, maxNativeZoom: 19, className: "ruas-escuras",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' } },
   satelite: { rotulo: "Satélite", icone: "satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     opcoes: { maxZoom: 20, maxNativeZoom: 18,
@@ -81,6 +86,7 @@ export async function criarMapa(no, { centro = [-14.2, -51.9], zoom = 4, camada 
     atual = nome;
     for (const [k, b] of Object.entries(botoes)) b.classList.toggle("ativa", k === nome);
     no.classList.toggle("satelite", nome === "satelite");
+    no.classList.toggle("escuro", nome === "escuro");
     if (guardar) localStorage.setItem(CHAVE_CAMADA, nome);
   }
   trocar(camada || camadaPreferida());

@@ -3,6 +3,7 @@
 // Leaflet vem do proprio servidor (vendor/), sem CDN.
 
 import { el, dialogo, quantos, icone, avisar } from "../../ui.mjs";
+import { camadaPreferida } from "../../mapa.mjs";
 
 const BASE = new URL("../../../vendor/leaflet-1.9.4/", import.meta.url).href;
 let leaflet = null;
@@ -21,6 +22,8 @@ export async function carregarLeaflet() {
 const CAMADAS = {
   mapa: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     { maxZoom: 19, attribution: "© colaboradores do OpenStreetMap" }],
+  escuro: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { maxZoom: 19, className: "ruas-escuras", attribution: "© colaboradores do OpenStreetMap" }],
   satelite: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     { maxZoom: 19, maxNativeZoom: 18, attribution: "Imagens © Esri" }],
 };
@@ -31,8 +34,10 @@ const COR_LOCAL = { POP: "#7c3aed", CEO: "#0b7285", CTO: "#2b8a3e", RESERVA: "#b
 async function novoMapa(caixa, centro, zoom) {
   const L = await carregarLeaflet();
   const mapa = L.map(caixa, { zoomControl: true, attributionControl: true }).setView(centro, zoom);
-  const camadas = { "Mapa": L.tileLayer(...CAMADAS.mapa), "Satélite": L.tileLayer(...CAMADAS.satelite) };
-  camadas["Mapa"].addTo(mapa);
+  const camadas = { "Mapa": L.tileLayer(...CAMADAS.mapa), "Mapa escuro": L.tileLayer(...CAMADAS.escuro),
+    "Satélite": L.tileLayer(...CAMADAS.satelite) };
+  // abre na mesma camada escolhida no mapa da cidade
+  camadas[{ escuro: "Mapa escuro", satelite: "Satélite" }[camadaPreferida()] || "Mapa"].addTo(mapa);
   const controle = L.control.layers(camadas, null, { position: "topright" }).addTo(mapa);
   // o icone do Leaflet e um PNG que nao vem no vendor/: usa o da casa
   const botao = controle.getContainer().querySelector(".leaflet-control-layers-toggle");

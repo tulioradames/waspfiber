@@ -213,3 +213,13 @@ select.campo { padding-right: 6px; }
   .acesso { grid-template-columns: 1fr; }
   .acesso-lado { display: none; }
 }
+
+/* ---------- fila de envio (salvo sem conexao) ---------- */
+.fila-envio {
+  position: fixed; left: 14px; bottom: 40px; z-index: 900; display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 12px; background: var(--painel); color: var(--texto); border: 1px solid var(--contorno);
+  border-left: 4px solid var(--destaque); border-radius: var(--raio); box-shadow: var(--sombra); font-size: 13px;
+}
+.fila-item { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
+.fila-item > div { flex: 1; min-width: 0; }
+.fila-item .erro-form { min-height: 0; margin: 2px 0 0; }
