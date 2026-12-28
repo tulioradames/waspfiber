@@ -90,6 +90,7 @@ import sys
 import tarfile
 import threading
 import time
+import traceback
 import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -2709,7 +2710,11 @@ class Manipulador(BaseHTTPRequestHandler):
         """Manda o arquivo em pedacos; com "Range: bytes=N-" continua de onde parou.
         B0.91: tambem "bytes=N-M" (o celular baixa o mapa em varias faixas ao
         mesmo tempo - o Funnel limita a velocidade de cada conexao)."""
-        st = os.stat(caminho)
+        # B1.14: abre ANTES dos cabecalhos: se nao der, ainda da pra responder o erro
+        with open(caminho, "rb") as arq:
+            self._enviar_aberto(arq, os.stat(caminho), versao, tipo, nome)
+
+    def _enviar_aberto(self, arq, st, versao, tipo, nome):
         total = st.st_size
         # ETag forte: muda se o arquivo for trocado (mesmo com o mesmo nome/versao)
         etag = '"%s-%x-%x"' % (re.sub(r"[^A-Za-z0-9._-]", "", str(versao)), total, st.st_mtime_ns)
@@ -2746,16 +2751,15 @@ class Manipulador(BaseHTTPRequestHandler):
         if self.command == "HEAD":
             return
         falta = fim - inicio + 1
-        with open(caminho, "rb") as arq:
-            arq.seek(inicio)
-            while falta > 0:
-                # B1.9: 64 KiB - o timeout do socket vale pro sendall inteiro: bloco
-                # pequeno nao derruba celular lento (4 faixas de ~30 KB/s cada)
-                bloco = arq.read(min(1 << 16, falta))
-                if not bloco:
-                    break
-                self.wfile.write(bloco)
-                falta -= len(bloco)
+        arq.seek(inicio)
+        while falta > 0:
+            # B1.9: 64 KiB - o timeout do socket vale pro sendall inteiro: bloco
+            # pequeno nao derruba celular lento (4 faixas de ~30 KB/s cada)
+            bloco = arq.read(min(1 << 16, falta))
+            if not bloco:
+                break
+            self.wfile.write(bloco)
+            falta -= len(bloco)
         if falta > 0:                  # o arquivo encolheu: quem baixa ve a conexao cair
             self.close_connection = True
 
@@ -3015,7 +3019,8 @@ class Manipulador(BaseHTTPRequestHandler):
             # sinal): nao ha a quem responder - nao tenta mandar 500 nem suja o log
             self.close_connection = True
         except Exception as erro:   # nunca derruba o servidor
-            self.log_message("ERRO %r", erro)
+            onde = traceback.extract_tb(erro.__traceback__)[-1:]
+            self.log_message("ERRO %r em %s", erro, ", ".join("%s:%s" % (q.name, q.lineno) for q in onde))
             if self._cabecalho_enviado:
                 # B1.12: a resposta ja comecou: um JSON de erro aqui entraria no meio do
                 # arquivo baixado. Fecha, e quem baixa sabe que veio incompleto
