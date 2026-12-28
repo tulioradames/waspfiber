@@ -175,6 +175,7 @@ IMAGENS_POR_HORA = 600
 DIAS_GUARDAR_LIXEIRA = 180
 # B1.12: nome na lixeira (o final aleatorio so existe desde a B1.9)
 RE_LIXO = re.compile(r"([a-z0-9][a-z0-9-]{0,79})-(\d{8})-(\d{6})(?:-[0-9a-f]{6})?")
+MAX_CORPO_SEM_LOGIN = 16 * 1024      # B1.12: entrar / criar conta (qualquer um chega aqui)
 RE_ID_CLIENTE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 RE_LOGIN = re.compile(r"[a-z0-9._%+@-]{2,80}")
 MSG_USUARIOS_DEFEITO = ("O arquivo de usuários da empresa está com defeito no servidor: nada foi "
@@ -391,6 +392,28 @@ def _ler_obj(caminho):
     """B1.9: JSON que precisa ser um objeto: com defeito (ou lista) vira {}."""
     dados = _ler_json(caminho, None)
     return dados if isinstance(dados, dict) else {}
+
+
+def _ler_pra_gravar(caminho):
+    """B1.12: pra quem le, muda e grava por cima: so "nao existe" vira {}. Arquivo
+    com defeito (ou erro de leitura) para tudo - gravar apagaria o que da pra salvar."""
+    try:
+        with open(caminho, encoding="utf-8") as fp:
+            dados = json.load(fp)
+        if not isinstance(dados, dict):
+            raise ValueError("nao e objeto")
+        return dados
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as erro:
+        print("arquivo com defeito, nada foi gravado: %s (%r)" % (caminho, erro), flush=True)
+        raise ErroApi(500, "Um arquivo desta cidade está com defeito no servidor e nada foi alterado. "
+                           "Avise o administrador.")
+
+
+def _marca_da_senha(conta):
+    """B1.12: muda quando a senha muda (mesmo trocada por outro processo)."""
+    return hashlib.sha256(str((conta or {}).get("hash") or "").encode("utf-8")).hexdigest()[:16]
 
 
 def _fsync_pasta(pasta):
@@ -1269,7 +1292,8 @@ class Armazem:
         h = hashlib.sha256(dispositivo.encode("utf-8")).hexdigest()
         d = self.dispositivos.get(h)
         if d and d.get("empresa") == empresa_id and d.get("login") == login \
-                and time.time() - d.get("usado", 0) < DIAS_DISPOSITIVO * 86400:
+                and time.time() - d.get("usado", 0) < DIAS_DISPOSITIVO * 86400 \
+                and d.get("marca") in (None, _marca_da_senha(self._usuarios_rapido(empresa_id).get(login))):
             return h
         return None
 
@@ -1281,7 +1305,8 @@ class Armazem:
         if h_antigo is None:
             token = secrets.token_urlsafe(32)
             h_antigo = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        self.dispositivos[h_antigo] = {"empresa": empresa_id, "login": login, "usado": agora}
+        self.dispositivos[h_antigo] = {"empresa": empresa_id, "login": login, "usado": agora,
+                                       "marca": _marca_da_senha(self._usuarios_rapido(empresa_id).get(login))}
         da_conta = sorted((d["usado"], h) for h, d in self.dispositivos.items()
                           if d.get("empresa") == empresa_id and d.get("login") == login)
         for _, h in da_conta[:-MAX_DISPOSITIVOS_CONTA]:
@@ -1342,7 +1367,7 @@ class Armazem:
             self._limpar_sessoes()
             # B1.9: no disco (e no backup) so o hash do token
             self.sessoes[_hash_token(token)] = {"empresa": empresa_id, "usuario": login, "papel": papel,
-                                                "nome": conta["nome"],
+                                                "nome": conta["nome"], "marca": _marca_da_senha(conta),
                                                 "expira": time.time() + DIAS_SESSAO * 86400}
             _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
         return {"token": token, "usuario": login, "nome": conta["nome"], "papel": papel,
@@ -1372,6 +1397,13 @@ class Armazem:
                 if self.sessoes.pop(h, None) is not None:
                     _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
             raise ErroApi(401, "Seu acesso foi encerrado. Entre de novo ou fale com o gestor da empresa.")
+        # B1.12: a senha trocada pela linha de comando (outro processo) tambem derruba
+        marca = _marca_da_senha(conta)
+        if s.setdefault("marca", marca) != marca:      # sessao de antes da B1.12: marca agora
+            with self.trava:
+                if self.sessoes.pop(h, None) is not None:
+                    _gravar_json(os.path.join(self.pasta, "sessoes.json"), self.sessoes)
+            raise ErroApi(401, "A senha desta conta mudou. Entre de novo.")
         return dict(s, papel=conta.get("papel", "usuario"), nome=conta.get("nome") or s.get("nome", ""))
 
     # ---------------- cidades ----------------
@@ -1567,6 +1599,11 @@ class Armazem:
         dados = _ler_json(self._p_tracados(empresa_id, cidade_id), {}) or {}
         return [t for t in dados.get("tracados") or [] if isinstance(t, dict)]
 
+    @staticmethod
+    def _tracados_pra_gravar(caminho):
+        lista = _ler_pra_gravar(caminho).get("tracados")
+        return [t for t in lista if isinstance(t, dict)] if isinstance(lista, list) else []
+
     def adicionar_tracados(self, empresa_id, cidade_id, lista, por):
         if not isinstance(lista, list) or not lista:
             raise ErroApi(400, "Nenhum traçado.")
@@ -1576,7 +1613,7 @@ class Armazem:
         caminho = self._p_tracados(empresa_id, cidade_id)
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
-            atuais = self.tracados(empresa_id, cidade_id)
+            atuais = self._tracados_pra_gravar(caminho)
             if len(atuais) + len(novos) > MAX_TRACADOS:
                 raise ErroApi(413, "Traçados demais nesta cidade (máximo %d)." % MAX_TRACADOS)
             todos = atuais + novos
@@ -1590,7 +1627,7 @@ class Armazem:
             _texto(dados.get(campo), campo)
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
-            todos = self.tracados(empresa_id, cidade_id)
+            todos = self._tracados_pra_gravar(caminho)
             t = next((t for t in todos if t.get("id") == tracado_id), None)
             if t is None:
                 raise ErroApi(404, "Traçado não encontrado.")
@@ -1617,12 +1654,12 @@ class Armazem:
         lixo = os.path.join(os.path.dirname(caminho), "tracados-lixeira.json")
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)    # na trava: pode ter sido excluida
-            todos = self.tracados(empresa_id, cidade_id)
+            todos = self._tracados_pra_gravar(caminho)
             sai = [dict(t, removido_por=por, removido_em=time.strftime("%Y-%m-%d %H:%M"))
                    for t in todos if t.get("id") in ids]
             if not sai:
                 raise ErroApi(404, "Traçado não encontrado.")
-            velhos = (_ler_json(lixo, {}) or {}).get("tracados") or []
+            velhos = self._tracados_pra_gravar(lixo)
             _gravar_json(lixo, {"tracados": (velhos + sai)[-MAX_TRACADOS:]})
             todos = [t for t in todos if t.get("id") not in ids]
             _gravar_json(caminho, {"tracados": todos})
@@ -1835,7 +1872,7 @@ class Armazem:
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
-            dados = self._ler_extra_local(caminho)
+            dados = _ler_pra_gravar(self._p_imagens_local(caminho))
             atual = self._versao_extra(caminho)
             if versao_base is not None and versao_base != atual:
                 velha = dados.get("observacao") if isinstance(dados.get("observacao"), dict) else {}
@@ -1857,6 +1894,7 @@ class Armazem:
             self._p_cidade(empresa_id, cidade_id)
             if not os.path.isfile(caminho):
                 raise ErroApi(404, "Diagrama nao encontrado.")
+            _ler_pra_gravar(self._p_imagens_local(caminho))    # com defeito: para aqui
             imagens = self._ler_imagens_local(caminho)
             if adicionar is not None:
                 if not isinstance(adicionar, dict):
@@ -2132,9 +2170,8 @@ class Armazem:
         lixo = os.path.join(os.path.dirname(caminho), "tracados-lixeira.json")
         with self.trava_empresa(empresa_id):
             self._p_cidade(empresa_id, cidade_id)
-            guardados = _ler_obj(lixo).get("tracados")
-            guardados = [t for t in guardados if isinstance(t, dict)] if isinstance(guardados, list) else []
-            atuais = self.tracados(empresa_id, cidade_id)
+            guardados = self._tracados_pra_gravar(lixo)
+            atuais = self._tracados_pra_gravar(caminho)
             tem = {t.get("id") for t in atuais}
             voltam = [t for t in guardados if t.get("id") in ids and t.get("id") not in tem]
             if not voltam:
@@ -2406,9 +2443,9 @@ class Manipulador(BaseHTTPRequestHandler):
         except OSError:
             pass
 
-    def _corpo(self):
+    def _corpo(self, maximo=None):
         tamanho = self._tamanho_cl
-        if tamanho > MAX_CORPO:
+        if tamanho > (maximo or MAX_CORPO):
             self.close_connection = True
             raise ErroApi(413, "Arquivo grande demais.")
         if not tamanho:
@@ -2613,13 +2650,20 @@ class Manipulador(BaseHTTPRequestHandler):
                     break
                 self.wfile.write(bloco)
                 falta -= len(bloco)
+        if falta > 0:                  # o arquivo encolheu: quem baixa ve a conexao cair
+            self.close_connection = True
 
     def _sessao(self):
         cab = self.headers.get("Authorization") or ""
         token = cab[7:] if cab.startswith("Bearer ") else ""
         return token, self.armazem.sessao(token)
 
+    def end_headers(self):
+        super().end_headers()
+        self._cabecalho_enviado = True
+
     def _tratar(self, metodo):
+        self._cabecalho_enviado = False
         try:
             self._conferir_cabecalhos()
             partes = [p for p in self.path.split("?")[0].split("/") if p]
@@ -2645,7 +2689,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 # B0.84: publico - o programa e o app conferem se ha versao nova
                 return self._responder(200, self.versoes.para_api())
             if rota == ["entrar"] and metodo == "POST":
-                d = self._corpo()
+                d = self._corpo(MAX_CORPO_SEM_LOGIN)
                 disp = d.get("dispositivo") if isinstance(d.get("dispositivo"), str) else None
                 senha = _texto(d.get("senha"), "senha")
                 if d.get("email"):
@@ -2668,7 +2712,7 @@ class Manipulador(BaseHTTPRequestHandler):
                     raise ErroApi(404, "Dominio nao cadastrado.")
                 return self._responder(200, {"empresa_nome": dados["nome"]})
             if rota == ["contas"] and metodo == "POST":
-                d = self._corpo()
+                d = self._corpo(MAX_CORPO_SEM_LOGIN)
                 time.sleep(0.5)          # freia cadastro em massa
                 return self._responder(201, a.criar_conta(_texto(d.get("nome"), "nome"),
                                                           _texto(d.get("email"), "email"),
@@ -2849,13 +2893,21 @@ class Manipulador(BaseHTTPRequestHandler):
                         bool(d.get("forcar")), bool(d.get("com_imagens")), quem=s["usuario"]))
             raise ErroApi(404, "Nada aqui.")
         except ErroApi as erro:
-            self._responder(erro.status, dict(erro.extra, erro=erro.mensagem))
+            if self._cabecalho_enviado:
+                self.close_connection = True
+            else:
+                self._responder(erro.status, dict(erro.extra, erro=erro.mensagem))
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError, TimeoutError):
             # B1.10: o cliente fechou a conexao no meio (download cancelado, celular sem
             # sinal): nao ha a quem responder - nao tenta mandar 500 nem suja o log
             self.close_connection = True
         except Exception as erro:   # nunca derruba o servidor
             self.log_message("ERRO %r", erro)
+            if self._cabecalho_enviado:
+                # B1.12: a resposta ja comecou: um JSON de erro aqui entraria no meio do
+                # arquivo baixado. Fecha, e quem baixa sabe que veio incompleto
+                self.close_connection = True
+                return
             try:
                 self._responder(500, {"erro": "Erro interno do servidor."})
             except OSError:

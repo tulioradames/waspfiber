@@ -67,12 +67,11 @@ export async function pendente(api, cid, did) {
 }
 
 /** guarda (dentro de comTrava). Levanta erro se o navegador nao deixar gravar. */
-export async function guardar(api, { cid, did, conteudo, versaoBase, titulo, cidade, forcar = false }) {
+export async function guardar(api, { cid, did, conteudo, versaoBase, titulo, cidade }) {
   const chave = chaveDe(api, cid, did);
-  const antes = await transacao("readonly", (s) => s.get(chave));
   const [empresa, usuario] = dono(api);
+  if (!empresa || !usuario) throw new Error("Sem usuário: ninguém enviaria este item depois.");
   await transacao("readwrite", (s) => s.put({ chave, empresa, usuario, cid, did, conteudo, versaoBase, titulo, cidade,
-    forcar: forcar || !!(antes && antes.forcar && antes.versaoBase === versaoBase),
     idCopia: crypto.randomUUID(), quando: Date.now(), erro: "" }, chave));
   anunciar("mudou");
 }
@@ -97,7 +96,7 @@ function canonico(v) {
 async function enviarItem(api, item) {
   const { cid, did, conteudo } = item;
   try {
-    return { versao: (await api.salvar(cid, did, conteudo, item.versaoBase, item.forcar)).versao };
+    return { versao: (await api.salvar(cid, did, conteudo, item.versaoBase)).versao };
   } catch (e) {
     if (e.status !== 409 && e.status !== 404) throw e;
     if (e.status === 409) {

@@ -249,6 +249,26 @@ _e = erro_de(lambda: _lx("POST", "/lixeira/restaurar", {"lixo": _lc[0]["lixo"]})
 checar(_e and _e.status == 409 and "Renomeie" in str(_e), "ja existe cidade com esse nome: 409 claro", str(_e))
 c.excluir_cidade(_mesma["id"])
 
+print("== correcoes da revisao (B1.12) ==")
+_ct = c.criar_cidade("Defeito", "PB")
+_pt12 = os.path.join(dados, "empresas", "junior-telecom", "cidades", _ct["id"], "tracados.json")
+open(_pt12, "w").write('{"tracados": [{"id": "t-1", "no')
+_e = erro_de(lambda: c.adicionar_tracados(_ct["id"], [{"nome": "N", "pontos": [[-7, -35], [-7.1, -35]]}]))
+checar(_e and _e.status == 500 and open(_pt12).read().startswith('{"tracados": [{"id": "t-1"'),
+       "tracados.json com defeito: 500 e nada e gravado por cima", str(_e))
+c.excluir_cidade(_ct["id"])
+# senha trocada por OUTRO processo (linha de comando): a sessao de antes cai
+nuvem.Conexao.criar_conta("Troca", "troca@juniortelecom.com.br", "senha-troca-1", url)
+adm.decidir_pedido("troca@juniortelecom.com.br", True)
+_tr = nuvem.Conexao.entrar_email("troca@juniortelecom.com.br", "senha-troca-1", url)
+checar(_tr.cidades() is not None, "sessao vale antes da troca")
+ws.Armazem(dados).definir_usuario("junior-telecom", "troca@juniortelecom.com.br", "Troca", "senha-troca-2")
+_e = erro_de(lambda: _tr.cidades())
+checar(_e and _e.status == 401, "senha trocada pela linha de comando derruba a sessao", str(_e))
+checar(nuvem.Conexao.entrar_email("troca@juniortelecom.com.br", "senha-troca-2", url).cidades() is not None, "entra com a nova")
+_e = erro_de(lambda: comum.pedir("POST", "/api/entrar", {"email": "x@x.com", "senha": "a" * 20000}))
+checar(_e and _e.status == 413, "corpo grande sem login: 413", str(_e))
+
 print("== bloqueio e backup (B0.40) ==")
 checar(ws.TRAVA_LOGIN is True and ws.MAX_ERROS_LOGIN == 10 and ws.BLOQUEIO_S == 60,
        "B1.9: a trava vem ligada: 10 senhas erradas -> espera 1 minuto")
@@ -1107,6 +1127,37 @@ _con.request("GET", "/baixar/WaspFiber-B0.93.exe", headers={"Range": "bytes=10-1
 _rs3 = _con.getresponse()
 _rs3.read()
 _con.close()
+# B1.12: erro no meio do arquivo nao pode virar JSON dentro do download
+import io as _io
+_rand = os.urandom(200000)
+_open_real = open
+class _Quebra(_io.BytesIO):
+    def read(self, n=-1):
+        if self.tell() >= 65536:
+            raise OSError(22, "Invalid argument")
+        return super().read(n)
+_arq_q = os.path.join(tempfile.mkdtemp(), "WaspFiber-B0.93.exe")
+_open_real(_arq_q, "wb").write(_rand)
+_cam_real = ws.Versoes.caminho if hasattr(ws, "Versoes") else None
+_h = srv4.RequestHandlerClass
+_vs_antes = _h.versoes
+class _VersoesQ:
+    def caminho(self, nome):
+        return _arq_q
+_h.versoes = _VersoesQ()
+ws.open = lambda p, *a, **k: _Quebra(_rand) if p == _arq_q else _open_real(p, *a, **k)
+try:
+    _cq = _hc.HTTPConnection("127.0.0.1", srv4.server_address[1], timeout=10)
+    _cq.request("GET", "/baixar/WaspFiber-B0.93.exe")
+    _rq = _cq.getresponse()
+    try:
+        _veio = _rq.read()
+    except _hc.IncompleteRead as _inc:
+        _veio = _inc.partial
+    checar(_veio == _rand[:65536], "erro no meio do download: corta a conexao, sem JSON no arquivo", len(_veio))
+finally:
+    del ws.open
+    _h.versoes = _vs_antes
 checar(_rs.status == 206 and _rs2.status == 206 and _rs3.status == 200,
        "If-Range: mesmo arquivo continua (206); arquivo trocado vem inteiro (200)",
        (_rs.status, _rs2.status, _rs3.status))

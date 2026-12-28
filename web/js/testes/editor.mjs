@@ -53,6 +53,22 @@ export async function rodar({ checar, nucleo, api, dados }) {
   const coord = await nucleo.chamar("ed_ler_coordenada", { texto: "-7.2307, -35.8811" });
   checar(coord && Math.abs(coord.lat + 7.2307) < 1e-6, "editor: lê coordenada", coord);
 
+  // achados da revisao de 28/12
+  let trocado = null;
+  try { await nucleo.chamar("ed_conteudo", { did: "outro" }); } catch (x) { trocado = x; }
+  checar(trocado, "editor: o núcleo não entrega o conteúdo se a tela é de outro diagrama");
+  e = await nucleo.chamar("ed_desfazer");
+  const eq0 = e.eqs[0];
+  await nucleo.chamar("ed_editar_equipamento", { eq_id: eq0.id, nome: eq0.nome });
+  e = await nucleo.chamar("ed_estado");
+  checar(e.refazer, "editor: ação sem efeito não apaga o refazer");
+  let idRuim = null;
+  try { await nucleo.chamar("ed_editar_equipamento", { eq_id: eq0.id, novo_id: "a|b" }); } catch (x) { idRuim = x; }
+  checar(idRuim && idRuim.message.includes("ID"), "editor: ID com | é recusado", idRuim && idRuim.message);
+  let naoDiagrama = null;
+  try { await nucleo.chamar("importar_rede", { texto: '{"foo":1}' }); } catch (x) { naoDiagrama = x; }
+  checar(naoDiagrama, "importar: JSON que não é diagrama é recusado");
+
   // ------------------------------------------------ a tela de verdade
   const caixa = document.createElement("div");
   caixa.style.cssText = "position:fixed;left:0;top:0;width:1300px;height:800px;display:flex;flex-direction:column;z-index:-1";
@@ -61,7 +77,7 @@ export async function rodar({ checar, nucleo, api, dados }) {
   const ctx = { api, nucleo, VERSAO_WEB: "W1.0", ir: (h) => idas.push(h), eu: api.info, ehGestor: () => true,
     sair() {}, erro: (x, t) => { throw new Error(t + ": " + x.message); },
     cidade: async () => ({ id: cid, titulo: "Campina Grande - PB" }) };
-  const chave = [api.info.empresa || "", cid, pop].join("|");
+  const chave = [api.info.empresa || "", api.info.usuario || "", cid, pop].join("|");
   await recuperacao.apagar(chave);
   let tela = await montar(caixa, ctx, { tela: "editor", cid, did: pop });
   const T = tela._teste;
@@ -112,8 +128,26 @@ export async function rodar({ checar, nucleo, api, dados }) {
     veus: [...document.querySelectorAll(".veu h2")].map((h) => h.textContent + ": " + h.closest(".dialogo").textContent.slice(0, 200)) });
   checar(JSON.stringify((await api.abrir(cid, pop)).conteudo).includes("Conflito"), "tela: servidor tem a versão forçada");
 
+  // saiu enquanto carregava: a tela velha nao troca o diagrama do nucleo nem deixa atalho
+  const cx2 = document.createElement("div");
+  document.body.append(cx2);
+  const velha = await montar(cx2, Object.assign({}, ctx, { rotaAtiva: () => false }), { tela: "editor", cid, did: dados.diagramas["CEO-01"] });
+  checar(!velha._teste && (await nucleo.chamar("ed_conteudo", { did: pop })), "tela: montagem abandonada não troca o diagrama aberto");
+  cx2.remove();
+  // Salvar antes de carregar nao faz nada
+  const cx3 = document.createElement("div");
+  document.body.append(cx3);
+  const abrindo = montar(cx3, ctx, { tela: "editor", cid, did: pop });
+  checar(cx3.querySelector(".topo .bt.primario").disabled, "tela: Salvar só liga depois de carregar");
+  (await abrindo).desmontar();
+  cx3.remove();
+  // o nucleo so tem um diagrama aberto: remonta a tela dos testes
+  tela.desmontar();
+  caixa.replaceChildren();
+  tela = await montar(caixa, ctx, { tela: "editor", cid, did: pop });
+
   // sair com alteracao pede confirmacao
-  await T.acao("ed_novo_equipamento", { nome: "Rascunho", tipo: K.tipo_acomodador, qtd: 0 });
+  await tela._teste.acao("ed_novo_equipamento", { nome: "Rascunho", tipo: K.tipo_acomodador, qtd: 0 });
   checar(tela.alterado(), "tela: alterado() = true com mudança");
   const sair = tela.podeSair();
   await responder("Cancelar");

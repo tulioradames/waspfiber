@@ -93,6 +93,7 @@ def kml_plano(dados, escolha, itens, tracados_atuais, cidade):
     grupos_escolhidos = (escolha or {}).get("grupos") or {}
     pular = bool((escolha or {}).get("pular"))
     usados = {str(i.get("titulo") or "").strip().lower() for i in itens or []}
+    ja_na_cidade = frozenset(usados)      # nome repetido DENTRO do arquivo nao e "ja existia"
     fila, pulados = [], 0
     for pasta, pontos, _sug in kml.grupos(dados.get("pontos") or []):
         tipo_g = grupos_escolhidos.get(pasta)
@@ -103,7 +104,7 @@ def kml_plano(dados, escolha, itens, tracados_atuais, cidade):
             if tipo not in kml.TIPOS:
                 tipo = "CTO"
             nome = str(p.get("nome") or "").strip()[:80]
-            if nome and pular and nome.lower() in usados:
+            if nome and pular and nome.lower() in ja_na_cidade:
                 pulados += 1
                 continue
             if not nome:

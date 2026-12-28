@@ -26,7 +26,7 @@ export async function rodar({ checar, nucleo, api, dados }) {
   cair();
   checar(await tela._teste.salvar(), "fila: salvar sem conexão guarda no navegador");
   checar(!tela.alterado() && (await fila.itens(api)).length === 1, "fila: o diagrama conta como salvo e fica aguardando envio");
-  checar(!(await recuperacao.ler([api.info.empresa || "", cid, did].join("|"))), "fila: não fica cópia de recuperação sobrando");
+  checar(!(await recuperacao.ler([api.info.empresa || "", api.info.usuario || "", cid, did].join("|"))), "fila: não fica cópia de recuperação sobrando");
   checar((await fila.enviar(api)).semServidor && (await fila.itens(api)).length === 1, "fila: sem servidor, continua guardado");
   tela.desmontar();
   caixa.replaceChildren();

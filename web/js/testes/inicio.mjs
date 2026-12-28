@@ -72,6 +72,11 @@ export async function rodar({ checar, nucleo, api, dados }) {
   try { await nucleo.chamar("kml_ler", { dados_b64: btoa("isto nao e kml"), nome: "x.kml" }); } catch (e) { erroKml = e.message; }
   checar(erroKml.length > 0 && !erroKml.includes("interno"), "ponte_mapa: arquivo que não é KML dá erro claro", erroKml);
 
+  const repetidos = { pontos: [1, 2, 3].map((n) => ({ nome: "CTO", lat: -7 - n / 100, lon: -35, pasta: "P", tipo: "CTO", endereco: "", desc: "", poste: "", no_poste: [] })), linhas: [] };
+  const planoRep = await nucleo.chamar("kml_plano", { dados: repetidos, escolha: { grupos: { P: "CTO" }, pular: true }, itens: [],
+    tracados_atuais: [], cidade: "" });
+  checar(planoRep.fila.length === 3 && planoRep.pulados === 0, "ponte_mapa: nome repetido dentro do arquivo não é pulado", planoRep.pulados);
+
   // plano de importacao: postes primeiro, CTO presa no poste novo, pular repetidos
   const escolha = { grupos: Object.fromEntries(lido.grupos.map((g) => [g[0], "AUTO"])), tracados: true, pular: true };
   const plano = await nucleo.chamar("kml_plano", { dados: lido, escolha, itens: [{ id: "x", tipo: "CEO", titulo: "CEO K1" }],
@@ -337,6 +342,24 @@ export async function rodar({ checar, nucleo, api, dados }) {
       && eA.metros === eB.metros && Math.abs(eA.metros - comprimento(eA.rota)) < 0.5,
     "alterar rota do cabo: grava nos dois locais, mesmo se alguém salvou no meio", { a: eA.rota, metros: eA.metros });
     checar(!erros.length, "mapa da cidade: nenhum erro mostrado", erros);
+
+    // ---------------------------------------------- observacao: outra pessoa salvou antes
+    const idObs = dados.diagramas["CTO-02"];
+    await api.observacaoLocal(cid, idObs, "texto do tecnico");      // a tela ainda nao sabe
+    const linhaObs = [...raiz.querySelectorAll(".item-local")].find((l) => l.textContent.includes("CTO-02"));
+    linhaObs.click();
+    const pObs = vista._editarObservacao(vista._estado().itens.find((x) => x.id === idObs));
+    const salvarObs = async (t) => {
+      const cx = await ate(() => document.querySelector(".veu .dialogo textarea:not([readonly])"));
+      cx.value = t;
+      document.querySelector(".veu .dialogo-pe [data-primario]").click();
+    };
+    await salvarObs("texto do escritorio");
+    const dela = await ate(() => document.querySelector(".veu .dialogo textarea[readonly]"));
+    checar(dela && dela.value === "texto do tecnico", "observação: mostra o texto de quem salvou antes, sem apagar", dela && dela.value);
+    await salvarObs("os dois");
+    await pObs;
+    checar((await api.diagramas(cid)).find((x) => x.id === idObs).observacao === "os dois", "observação: salva depois de juntar");
 
     // ---------------------------------------------- lixeira
     const naLixeira = (t) => [...document.querySelectorAll(".dialogo .lista-lixeira .fila-item")].find((x) => x.textContent.includes(t));

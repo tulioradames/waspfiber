@@ -73,7 +73,7 @@ def importar_rede(texto):
     atualizado (formato de hoje). Erro claro se nao for um diagrama."""
     try:
         dados = json.loads(texto)
-        if not isinstance(dados, dict):
+        if not isinstance(dados, dict) or not isinstance(dados.get("equipamentos"), list):
             raise ValueError
         return N.Rede.from_dict(dados).to_dict()
     except Exception:

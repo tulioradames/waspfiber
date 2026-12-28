@@ -29,6 +29,7 @@ export async function montar(raiz, ctx, rota) {
   let selArvore = null;       // {tipo: "modulo"|"porta", eq, mod, k}
   let desmontado = false;
   let ocupado = false;        // salvando
+  let carregado = false;      // antes disso o nucleo ainda tem outro diagrama (ou nenhum)
   let relogioRecuperacao = null;
 
   // ------------------------------------------------------------ layout
@@ -41,6 +42,7 @@ export async function montar(raiz, ctx, rota) {
   const btDesfazer = botaoIcone("undo-2", "Desfazer (Ctrl+Z)", () => desfazer());
   const btRefazer = botaoIcone("redo-2", "Refazer (Ctrl+Y)", () => refazer());
   const btSalvar = botao("Salvar", () => salvar(), "primario", "save");
+  btSalvar.disabled = true;
   btSalvar.title = "Salvar (Ctrl+S)";
   const btMenu = botaoIcone("ellipsis", "Menu", () => menuDe(btMenu, itensMenu()));
   const topo = el("header", { class: "topo" },
@@ -295,6 +297,7 @@ export async function montar(raiz, ctx, rota) {
   // ------------------------------------------------------------ acoes no nucleo
   /** aplica uma acao no nucleo e redesenha. Erro de regra vira mensagem. */
   async function acao(nome, args = {}, opcoes = {}) {
+    if (!carregado || desmontado) return null;
     try {
       const r = await nucleo.chamar(nome, args);
       aplicar(r, opcoes);
@@ -593,6 +596,13 @@ export async function montar(raiz, ctx, rota) {
         return false;
       }
     }
+    // o outro local e gravado primeiro: confere antes que este tambem vai poder gravar
+    try {
+      if ((await api.abrir(cid, did)).versao !== versao) {
+        mensagem(titulo, "Outra pessoa salvou este diagrama depois que você abriu. Volte para a cidade, abra de novo e refaça a ligação.", "aviso");
+        return false;
+      }
+    } catch (e) { ctx.erro(e, titulo); return false; }
     return true;
   }
 
@@ -701,16 +711,18 @@ export async function montar(raiz, ctx, rota) {
 
   // ------------------------------------------------------------ salvar
   async function salvar({ forcar = false } = {}) {
-    if (ocupado) return false;
+    if (ocupado || !carregado || desmontado) return false;
     ocupado = true;
     btSalvar.disabled = true;
-    const conteudo = await nucleo.chamar("ed_conteudo");
+    let conteudo;
     try {
+      conteudo = await nucleo.chamar("ed_conteudo", { did });
       await fila.comTrava(async () => {
         versao = (await api.salvar(cid, did, conteudo, versao, forcar)).versao;
         await fila.tirar(api, cid, did);
       });
-      aplicar(Object.assign(est, await nucleo.chamar("ed_marcar_salvo", { conteudo })));
+      if (desmontado) { await recuperacao.apagar(chaveRecuperacao()); return true; }
+      aplicar(Object.assign(est, await nucleo.chamar("ed_marcar_salvo", { conteudo, did })));
       if (!est.alterado) await recuperacao.apagar(chaveRecuperacao());
       statusMsg(`Salvo no servidor: ${cidade ? cidade.titulo : cid} / ${nomeDocumento()}`);
       avisar("Salvo no servidor.", "ok", 2500);
@@ -724,13 +736,19 @@ export async function montar(raiz, ctx, rota) {
           corpo: el("p", {}, `${quem} salvou este diagrama no servidor${em}, depois que você abriu.`),
           botoes: [{ texto: "Cancelar", valor: null, esquerda: true }, { texto: "Salvar como cópia", valor: "copia" },
             { texto: "Salvar a minha por cima", valor: "forcar", primario: true }] });
-        if (r === "forcar") return salvar({ forcar: true });
+        if (r === "forcar") {
+          // por cima da versao que a pessoa viu no aviso: se mudar de novo, pergunta de novo
+          const vista = e.extra && e.extra.versao_atual;
+          if (!vista) return salvar({ forcar: true });
+          versao = vista;
+          return salvar();
+        }
         if (r === "copia") return salvarComoCopia();
         return false;
       }
       if (e.semConexao) {
         try {
-          await fila.comTrava(() => fila.guardar(api, { cid, did, conteudo, versaoBase: versao, forcar,
+          await fila.comTrava(() => fila.guardar(api, { cid, did, conteudo, versaoBase: versao,
             titulo: nomeDocumento(), cidade: cidade ? cidade.titulo : cid }));
         } catch {
           await guardarRecuperacao();
@@ -738,7 +756,7 @@ export async function montar(raiz, ctx, rota) {
             + "Deixe esta tela aberta e salve de novo quando a conexão voltar.", "aviso");
           return false;
         }
-        aplicar(Object.assign(est, await nucleo.chamar("ed_marcar_salvo", { conteudo })));
+        aplicar(Object.assign(est, await nucleo.chamar("ed_marcar_salvo", { conteudo, did })));
         if (!est.alterado) await recuperacao.apagar(chaveRecuperacao());
         statusMsg("Sem conexão com o servidor: guardado neste navegador e enviado assim que o servidor voltar.");
         avisar("Sem conexão: guardado neste navegador. Envio sozinho quando o servidor voltar.", "info", 6000);
@@ -757,13 +775,14 @@ export async function montar(raiz, ctx, rota) {
     const nome = await perguntar("Salvar como cópia", `Nome da cópia (fica em ${cidade ? cidade.titulo : "esta cidade"}, no servidor)`,
       atual + " (cópia)", { obrigatorio: true });
     if (!nome || !nome.trim()) return false;
-    const conteudo = await nucleo.chamar("ed_conteudo");
+    const conteudo = await nucleo.chamar("ed_conteudo", { did });
     conteudo.local = Object.assign({}, conteudo.local, { nome: nome.trim() });
     let criado;
     try { criado = await api.criarDiagrama(cid, nome.trim(), conteudo); } catch (e) { ctx.erro(e, "Salvar como cópia"); return false; }
     await recuperacao.apagar(chaveRecuperacao());
     await fila.comTrava(() => fila.tirar(api, cid, did));      // a copia ja leva o que estava guardado
     did = criado.id;
+    rota.did = did;
     versao = criado.versao;
     aplicar(await nucleo.chamar("ed_abrir", { conteudo, did }));
     history.replaceState(null, "", `#/cidade/${encodeURIComponent(cid)}/d/${encodeURIComponent(did)}`);
@@ -772,7 +791,8 @@ export async function montar(raiz, ctx, rota) {
   }
 
   // ------------------------------------------------------------ recuperacao (navegador)
-  const chaveRecuperacao = () => [api.info.empresa || "", cid, did].join("|");
+  const chaveRecuperacao = () => [api.info.empresa || "", api.info.usuario || "", cid, did].join("|");
+  const chaveAntiga = () => [api.info.empresa || "", cid, did].join("|");      // ate a W1.1
   function guardarRecuperacaoDepois() {
     clearTimeout(relogioRecuperacao);
     if (!est || !est.alterado) return;
@@ -781,7 +801,7 @@ export async function montar(raiz, ctx, rota) {
   async function guardarRecuperacao() {
     if (!est || !est.alterado || desmontado) return;
     try {
-      const conteudo = await nucleo.chamar("ed_conteudo");
+      const conteudo = await nucleo.chamar("ed_conteudo", { did });
       await recuperacao.guardar(chaveRecuperacao(), { conteudo, versao, quando: Date.now() / 1000, nome: nomeDocumento() });
     } catch { /* sem IndexedDB (navegacao privada): segue sem a copia */ }
   }
@@ -950,7 +970,7 @@ export async function montar(raiz, ctx, rota) {
 
   // ------------------------------------------------------------ teclado
   function teclas(ev) {
-    if (desmontado || dialogoAberto() || paleta) return;
+    if (desmontado || !carregado || dialogoAberto() || paleta) return;
     const emCampo = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName) || ev.target.isContentEditable;
     const ctrl = ev.ctrlKey || ev.metaKey;
     const tecla = ev.key.toLowerCase();
@@ -1000,6 +1020,16 @@ export async function montar(raiz, ctx, rota) {
     return api.abrir(cid, did);
   }
 
+  function desmontar() {
+    if (desmontado) return;
+    desmontado = true;
+    clearTimeout(relogioRecuperacao);
+    document.removeEventListener("keydown", teclas);
+    fila.eventos.removeEventListener("enviado", aoEnviar);
+    if (paleta) paleta.fechar();
+    desenho.destruir();
+  }
+
   // ------------------------------------------------------------ abrir
   try {
     const dados = await abrirDados();
@@ -1010,7 +1040,13 @@ export async function montar(raiz, ctx, rota) {
     let conteudo = dados.conteudo;
     let alterado = false;
     let guardado = null;
-    try { guardado = await recuperacao.ler(chaveRecuperacao()); } catch { guardado = null; }
+    try {
+      guardado = await recuperacao.ler(chaveRecuperacao());
+      if (!guardado && (guardado = await recuperacao.ler(chaveAntiga()))) {
+        await recuperacao.guardar(chaveRecuperacao(), guardado);
+        await recuperacao.apagar(chaveAntiga());
+      }
+    } catch { guardado = null; }
     if (guardado && JSON.stringify(guardado.conteudo) !== JSON.stringify(conteudo)) {
       const outroSalvou = guardado.versao !== dados.versao;
       const r = await dialogo({ titulo: "Alterações não salvas",
@@ -1028,14 +1064,18 @@ export async function montar(raiz, ctx, rota) {
     } else if (guardado) {
       await recuperacao.apagar(chaveRecuperacao());
     }
-    if (desmontado) return {};
+    if (ctx.rotaAtiva && !ctx.rotaAtiva(rota)) {     // foi pra outra tela: nao troca o que esta no nucleo
+      desmontar();
+      return {};
+    }
     aplicar(await nucleo.chamar("ed_abrir", { conteudo, did, alterado }), { enquadrar: true });
+    carregado = true;
+    btSalvar.disabled = false;
     if (dados.naFila) statusMsg("Este diagrama tem alterações guardadas neste navegador, aguardando envio ao servidor.");
     if (alterado) statusMsg("Alterações recuperadas deste navegador: salve para enviar ao servidor.");
     carregarLigados().catch(() => {});
   } catch (e) {
-    document.removeEventListener("keydown", teclas);
-    fila.eventos.removeEventListener("enviado", aoEnviar);
+    desmontar();
     throw e;
   }
 
@@ -1051,14 +1091,7 @@ export async function montar(raiz, ctx, rota) {
       if (r === "descartar") { await recuperacao.apagar(chaveRecuperacao()); return true; }
       return false;
     },
-    desmontar() {
-      desmontado = true;
-      clearTimeout(relogioRecuperacao);
-      document.removeEventListener("keydown", teclas);
-      fila.eventos.removeEventListener("enviado", aoEnviar);
-      if (paleta) paleta.fechar();
-      desenho.destruir();
-    },
+    desmontar,
     // para os testes
     _teste: { acao, salvar, get est() { return est; }, desenho, cliquePorta, irPara },
   };
