@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.Button
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -251,7 +252,7 @@ fun AvisoAtualizacao() {
             }
         },
         confirmButton = {
-            TextButton(enabled = !baixando,
+            Button(shape = MaterialTheme.shapes.extraSmall, enabled = !baixando,
                        onClick = { escopo.launch { Atualizacao.atualizar(ctx) } }) { Text("Atualizar") }
         },
         dismissButton = {

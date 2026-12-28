@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.OutlinedCard
 import android.location.Location
 import android.Manifest
 import android.content.pm.PackageManager
@@ -24,24 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.MyLocation
-import androidx.compose.material.icons.outlined.Directions
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Satellite
-import androidx.compose.material.icons.outlined.WrongLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -208,7 +191,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             text = { Text("O WaspFiber usa o GPS para mostrar onde você está no mapa e para " +
                           "cadastrar o local na posição exata da caixa. Sem GPS dá para marcar " +
                           "o ponto tocando no mapa.") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
                 explicarGps = false; PerguntaGps.feita = true
                 pedirPermissao.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
                                                       Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -356,44 +339,45 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { Column {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") } },
+            BarraTopoWeb(
+                navigationIcon = { IconButton(onClick = aoVoltar) { Icon(IconesWasp.arrowLeft, "Voltar") } },
                 title = {
                     Column {
-                        Text(cidade.titulo, style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                        Text(cidade.titulo, maxLines = 1,
                              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         val n = itens?.size ?: 0
-                        Text(quantos(n, "local", "locais"), fontSize = 12.sp,
+                        Text(quantos(n, "local", "locais"), fontSize = 12.sp, lineHeight = 15.sp,
+                             fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
                              color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 actions = {
                     IconButton(onClick = { buscando = !buscando; termo = "" }) {
-                        Icon(Icons.Outlined.Search, "Buscar local")
+                        Icon(IconesWasp.search, "Buscar local")
                     }
                     IconButton(onClick = { trocarFonte() }) {
-                        Icon(if (fonte == "mapa") Icons.Outlined.Satellite else Icons.Outlined.Map,
+                        Icon(if (fonte == "mapa") IconesWasp.satellite else IconesWasp.map,
                              if (fonte == "mapa") "Satélite" else "Mapa")
                     }
                     Box {
-                        IconButton(onClick = { menuAberto = true }) { Icon(Icons.Outlined.MoreVert, "Mais") }
+                        IconButton(onClick = { menuAberto = true }) { Icon(IconesWasp.ellipsisVertical, "Mais") }
                         DropdownMenu(expanded = menuAberto, onDismissRequest = { menuAberto = false }) {
                             DropdownMenuItem(
                                 text = { Text(if (Tema.sol) "Tema escuro" else "Tema Prancheta (claro)") },
-                                leadingIcon = { Icon(if (Tema.sol) Icons.Outlined.DarkMode else Icons.Outlined.LightMode, null) },
+                                leadingIcon = { Icon(if (Tema.sol) IconesWasp.moon else IconesWasp.sun, null) },
                                 onClick = { menuAberto = false; Tema.alternar(ctx) })
                             DropdownMenuItem(text = { Text("Atualizar") },
-                                             leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                                             leadingIcon = { Icon(IconesWasp.refreshCw, null) },
                                              onClick = {
                                                  menuAberto = false
                                                  enquadrado = false
                                                  recarregar++
                                              })
                             DropdownMenuItem(text = { Text("Importar KML/KMZ") },
-                                             leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
+                                             leadingIcon = { Icon(IconesWasp.download, null) },
                                              onClick = { menuAberto = false; escolherKml.launch(arrayOf("*/*")) })
                             DropdownMenuItem(text = { Text("Exportar KMZ") },
-                                             leadingIcon = { Icon(Icons.Outlined.Share, null) },
+                                             leadingIcon = { Icon(IconesWasp.share2, null) },
                                              onClick = {
                                                  menuAberto = false
                                                  try {
@@ -412,7 +396,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 LaunchedEffect(Unit) { foco.requestFocus() }
                 androidx.compose.material3.OutlinedTextField(termo, { termo = it }, singleLine = true,
                     placeholder = { Text("Nome ou endereço do local") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    leadingIcon = { Icon(IconesWasp.search, null) },
                     modifier = Modifier.fillMaxWidth().focusRequester(foco))
                 val achados = buscarLocais(itens.orEmpty(), termo)
                 if (termo.isNotBlank() && achados.isEmpty())
@@ -452,7 +436,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     if (p != null) mapa.localizar(p)
                     else if (!permitido) explicarGps = true
                     else aviso = "Procurando o GPS... (ligue a localização do celular)"
-                }) { Icon(Icons.Outlined.MyLocation, "Minha posição") }
+                }) { Icon(IconesWasp.locateFixed, "Minha posição") }
                 ExtendedFloatingActionButton(
                     // M1.5: com GPS permitido, o cadastro abre lendo o GPS na hora (com ou sem internet);
                     // sem permissao continua sendo o centro do mapa
@@ -464,7 +448,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    icon = { Icon(Icons.Outlined.Add, null) },
+                    icon = { Icon(IconesWasp.plus, null) },
                     text = { Text("Local aqui") })
             }
         },
@@ -484,17 +468,17 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                colors = AssistChipDefaults.assistChipColors(
                                    containerColor = MaterialTheme.colorScheme.surface,
                                    labelColor = MaterialTheme.colorScheme.onSurface),
-                               leadingIcon = { Icon(Icons.Outlined.WrongLocation, null,
+                               leadingIcon = { Icon(IconesWasp.mapPinOff, null,
                                                     tint = MaterialTheme.colorScheme.tertiary) })
                 }
-                if (erro.isNotEmpty()) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                if (erro.isNotEmpty()) OutlinedCard(colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(erro, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
                              modifier = Modifier.weight(1f, fill = false))
                         TextButton(onClick = { recarregar++ }) { Text("Tentar de novo") }
                     }
                 }
-                if (aviso.isNotEmpty()) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                if (aviso.isNotEmpty()) OutlinedCard(colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Text(aviso, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
                 }
             }
@@ -504,8 +488,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             val ficha = Modifier.align(Alignment.BottomCenter)
                 .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = margem)
             if (escolhido == null && grupo.isNotEmpty()) {
-                Card(ficha.fillMaxWidth(),
-                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                OutlinedCard(ficha.fillMaxWidth(),
+                     colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(vertical = 10.dp)) {
                         Text("${grupo.size} equipamentos neste local", fontSize = 15.sp,
                              modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -526,8 +510,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
             }
             caboEscolhido?.let { (origemItem, cabo) ->
                 val outroItem = itens.orEmpty().firstOrNull { it.id == cabo.destino }
-                Card(ficha.fillMaxWidth(),
-                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                OutlinedCard(ficha.fillMaxWidth(),
+                     colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(cabo.nome, fontSize = 17.sp)
                         Text("${cabo.fibras} fibras  •  ${formatarMetros(cabo.metros)}", fontSize = 13.sp,
@@ -535,13 +519,13 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                         Text("${origemItem.titulo}  ↔  ${outroItem?.titulo ?: cabo.enlace.optString("titulo")}",
                              fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = { caboEscolhido = null; aoAlterarCabo(origemItem, cabo) },
+                        Button(shape = MaterialTheme.shapes.extraSmall, onClick = { caboEscolhido = null; aoAlterarCabo(origemItem, cabo) },
                                modifier = Modifier.fillMaxWidth()) { Text("Alterar traçado") }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { caboEscolhido = null; aoFusoes(origemItem) },
+                            OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = { caboEscolhido = null; aoFusoes(origemItem) },
                                            modifier = Modifier.weight(1f)) { Text(origemItem.titulo, maxLines = 1) }
-                            OutlinedButton(onClick = {
+                            OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = {
                                 caboEscolhido = null
                                 aoFusoes(outroItem ?: itemMinimo(cabo.destino, cabo.enlace.optString("titulo")))
                             }, modifier = Modifier.weight(1f)) {
@@ -552,8 +536,8 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                 }
             }
             tracadoEscolhido?.takeIf { escolhido == null && caboEscolhido == null && pontoNovo == null }?.let { tr ->
-                Card(ficha.fillMaxWidth(),
-                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                OutlinedCard(ficha.fillMaxWidth(),
+                     colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp)) {
                         Text(tr.nome, fontSize = 17.sp)
                         val info: String = "Traçado  •  " + formatarMetros(Enlaces.distancia(tr.pontos)) +
@@ -563,28 +547,28 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                                                       color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { tracadoEscolhido = null }, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = { tracadoEscolhido = null }, modifier = Modifier.weight(1f)) {
                                 Text("Fechar")
                             }
-                            Button(onClick = { tracadoEscolhido = null; aoAlterarTracado(tr) },
+                            Button(shape = MaterialTheme.shapes.extraSmall, onClick = { tracadoEscolhido = null; aoAlterarTracado(tr) },
                                    modifier = Modifier.weight(1f)) { Text("Alterar traçado") }
                         }
                     }
                 }
             }
             pontoNovo?.let { p ->
-                Card(ficha.fillMaxWidth(),
-                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                OutlinedCard(ficha.fillMaxWidth(),
+                     colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Novo local neste ponto?", fontSize = 17.sp)
                         Text("%.6f, %.6f".format(p.latitude, p.longitude), fontSize = 13.sp,
                              color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { pontoNovo = null }, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = { pontoNovo = null }, modifier = Modifier.weight(1f)) {
                                 Text("Cancelar")
                             }
-                            Button(onClick = { pontoNovo = null; aoEquipamento(null, p) },
+                            Button(shape = MaterialTheme.shapes.extraSmall, onClick = { pontoNovo = null; aoEquipamento(null, p) },
                                    modifier = Modifier.weight(1f)) { Text("Cadastrar aqui") }
                         }
                     }
@@ -644,7 +628,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
     if (resultadoImport.isNotEmpty()) AlertDialog(
         onDismissRequest = { resultadoImport = "" },
         title = { Text("Importado") }, text = { Text(resultadoImport) },
-        confirmButton = { TextButton(onClick = { resultadoImport = "" }) { Text("OK") } })
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { resultadoImport = "" }) { Text("OK") } })
 
     editarObs?.let { item ->
         var campo by remember(item.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(item.observacao, androidx.compose.ui.text.TextRange(item.observacao.length))) }
@@ -664,7 +648,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                              modifier = Modifier.padding(top = 6.dp))
                 }
             },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
                 editarObs = null
                 if (texto.trim() != item.observacao.trim()) escopo.launch { gravarObs(item.id, texto.trim()) }
             }) { Text("Salvar") } },
@@ -695,7 +679,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { semLocalAberto = false }) { Text("Fechar") } },
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { semLocalAberto = false }) { Text("Fechar") } },
         )
     }
     excluir?.let { item ->
@@ -733,7 +717,7 @@ fun TelaMapa(cidade: Cidade, aoVoltar: () -> Unit,
                          (precisao?.let { "\nPrecisao do GPS: ±%.0f m".format(it) } ?: ""))
             },
             confirmButton = {
-                TextButton(enabled = p != null && item.poste.isEmpty(), onClick = {
+                Button(shape = MaterialTheme.shapes.extraSmall, enabled = p != null && item.poste.isEmpty(), onClick = {
                     corrigir = null
                     escopo.launch {
                         try {
@@ -759,7 +743,7 @@ fun IconeTipo(tipo: String, tamanho: Int = 22) {
     val id = Tipos.icones[tipo]
     val cor = Color(Tipos.corDoTipo(tipo, Tema.sol))
     if (id != null) Icon(painterResource(id), tipo, tint = cor, modifier = Modifier.size(tamanho.dp))
-    else Icon(Icons.Outlined.Edit, null, tint = cor, modifier = Modifier.size(tamanho.dp))
+    else Icon(IconesWasp.pencil, null, tint = cor, modifier = Modifier.size(tamanho.dp))
 }
 
 @Composable
@@ -783,9 +767,9 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
     // Um poste pode reunir muitos locais. Mantém o fim da ficha acessível
     // inclusive em paisagem e com o tamanho de fonte ampliado.
     val rolagem = androidx.compose.runtime.key(item.id) { rememberScrollState() }
-    Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+    OutlinedCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
          elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.verticalScroll(rolagem).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).background(Color(Tipos.corDoTipo(item.tipo, Tema.sol)).copy(alpha = 0.12f),
@@ -796,10 +780,10 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 Column(Modifier.weight(1f)) {
                     Text(Tipos.rotulo(item.tipo), style = MaterialTheme.typography.labelMedium,
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(item.titulo, style = MaterialTheme.typography.titleLarge)
+                    Text(item.titulo, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
                 }
                 IconButton(onClick = aoExcluir) {
-                    Icon(Icons.Outlined.Delete, "Excluir", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(IconesWasp.trash2, "Excluir", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (item.endereco.isNotEmpty()) Text(item.endereco, fontSize = 13.sp,
@@ -845,7 +829,7 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                                                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                OutlinedButton(onClick = aoNovoNoPoste, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = aoNovoNoPoste, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Adicionar equipamento no poste")
                 }
             }
@@ -861,7 +845,7 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Observação", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
                              modifier = Modifier.weight(1f))
-                        Icon(Icons.Outlined.Edit, "Editar observação", Modifier.size(16.dp),
+                        Icon(IconesWasp.pencil, "Editar observação", Modifier.size(16.dp),
                              tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(item.observacao.ifEmpty { "Toque para escrever" }, style = MaterialTheme.typography.bodyMedium, maxLines = 4,
@@ -878,7 +862,7 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                 // M0.18: "Como chegar" abre a navegação do celular até o local
                 // (corrigir a posição continua em Detalhes > Usar minha posição)
                 val ctxNav = LocalContext.current
-                OutlinedButton(onClick = {
+                OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = {
                     val lat = item.lat; val lon = item.lon
                     if (lat != null && lon != null) {
                         val uri = android.net.Uri.parse("geo:0,0?q=%f,%f(%s)".format(java.util.Locale.US, lat, lon,
@@ -890,10 +874,10 @@ private fun CartaoEquipamento(item: ItemDiagrama, modifier: Modifier,
                         }
                     } else aoCorrigir()
                 }, modifier = Modifier.weight(1f)) {
-                    Icon(if (item.lat != null) Icons.Outlined.Directions else Icons.Outlined.MyLocation, null, Modifier.size(18.dp))
+                    Icon(if (item.lat != null) IconesWasp.navigation else IconesWasp.locateFixed, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp)); Text(if (item.lat != null) "Como chegar" else "Marcar posição")
                 }
-                OutlinedButton(onClick = aoDetalhes, modifier = Modifier.weight(1f)) { Text("Detalhes") }
+                OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = aoDetalhes, modifier = Modifier.weight(1f)) { Text("Detalhes") }
             }
             if (!item.semDiagrama) {
                 Spacer(Modifier.height(4.dp))

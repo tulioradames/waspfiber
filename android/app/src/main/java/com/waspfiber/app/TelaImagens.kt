@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.Button
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -24,12 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -70,16 +65,16 @@ fun CartaoImagens(imagens: List<InfoImagem>, preparando: Int, aoCamera: () -> Un
             modifier = modifier) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = if (imagens.isEmpty() && preparando == 0) 4.dp else 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(IconesWasp.image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(if (imagens.isEmpty()) "Fotos" else "Fotos (${imagens.size})", style = MaterialTheme.typography.titleSmall,
                      color = MaterialTheme.colorScheme.onSurface,
                      modifier = Modifier.weight(1f))
                 IconButton(onClick = aoCamera) {
-                    Icon(Icons.Outlined.PhotoCamera, "Tirar foto", tint = MaterialTheme.colorScheme.primary)
+                    Icon(IconesWasp.camera, "Tirar foto", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = aoGaleria) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, "Escolher da galeria", tint = MaterialTheme.colorScheme.primary)
+                    Icon(IconesWasp.imagePlus, "Escolher da galeria", tint = MaterialTheme.colorScheme.primary)
                 }
             }
             if (imagens.isNotEmpty() || preparando > 0) {
@@ -108,7 +103,7 @@ fun Miniatura(img: InfoImagem, modifier: Modifier) {
     Box(modifier.background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
         val b = bmp
         if (b != null) Image(b.asImageBitmap(), img.nome, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        else Icon(Icons.Outlined.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Icon(IconesWasp.image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -140,21 +135,21 @@ fun VerImagem(img: InfoImagem, aoFechar: () -> Unit, aoRemover: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).statusBarsPadding().padding(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = aoFechar) { Icon(Icons.Outlined.Close, "Fechar", tint = Color.White) }
+                IconButton(onClick = aoFechar) { Icon(IconesWasp.x, "Fechar", tint = Color.White) }
                 Column(Modifier.weight(1f)) {
                     Text(img.nome.ifEmpty { "Imagem" }, color = Color.White, fontSize = 15.sp, maxLines = 1,
                          overflow = TextOverflow.Ellipsis)
                     val detalhe = listOf(img.quando.take(16), img.por).filter { it.isNotEmpty() }.joinToString("  ·  ")
                     if (detalhe.isNotEmpty()) Text(detalhe, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                 }
-                IconButton(onClick = { confirmar = true }) { Icon(Icons.Outlined.Delete, "Remover imagem", tint = Color.White) }
+                IconButton(onClick = { confirmar = true }) { Icon(IconesWasp.trash2, "Remover imagem", tint = Color.White) }
             }
         }
         if (confirmar) AlertDialog(onDismissRequest = { confirmar = false },
             title = { Text("Remover a foto?") },
             text = { Text("Ela sai deste local para todos.") },
-            confirmButton = { TextButton(onClick = { confirmar = false; aoRemover() }) {
-                Text("Remover", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = { confirmar = false; aoRemover() }) {
+                Text("Remover") } },
             dismissButton = { TextButton(onClick = { confirmar = false }) { Text("Cancelar") } })
     }
 }

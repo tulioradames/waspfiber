@@ -237,17 +237,28 @@ object Tipos {
             tinta.strokeWidth = 2f * d
             c.drawCircle(centro, centro, 5f * d, tinta)
         } else {
-            val margemFundo = centro - (if (escolhido) 22f else 20f) * d
+            // W1.0: o mesmo pino da versao web - quadrado na cor do tipo, borda branca,
+            // sombra, icone branco pequeno no meio; escolhido = maior com borda dourada
+            val meio = (if (escolhido) 19f else 16.5f) * d
+            val margemFundo = centro - meio
             val limiteFundo = lado - margemFundo
-            val canto = 8f * d
+            val canto = 8.5f * d
+            val sombra = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (escolhido) 0x8CFFD166.toInt() else 0x40000000
+                maskFilter = android.graphics.BlurMaskFilter((if (escolhido) 4f else 3f) * d,
+                                                             android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+            val ds = if (escolhido) 0f else 1f * d
+            c.drawRoundRect(margemFundo, margemFundo + ds, limiteFundo, limiteFundo + ds, canto, canto, sombra)
             val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cor }
             c.drawRoundRect(margemFundo, margemFundo, limiteFundo, limiteFundo, canto, canto, tinta)
             tinta.style = Paint.Style.STROKE
-            tinta.color = CONTORNO_CLARO
-            tinta.strokeWidth = (if (escolhido) 2f else 1f) * d
-            c.drawRoundRect(margemFundo, margemFundo, limiteFundo, limiteFundo, canto, canto, tinta)
+            tinta.color = if (escolhido) 0xFFFFD166.toInt() else CONTORNO_CLARO
+            tinta.strokeWidth = 2f * d
+            val b = 1f * d
+            c.drawRoundRect(margemFundo + b, margemFundo + b, limiteFundo - b, limiteFundo - b, canto - b, canto - b, tinta)
 
-            val raio = (if (escolhido) 21f else 18f) * d
+            val raio = (if (escolhido) 10.5f else 9f) * d
             val margem = (centro - raio).toInt()
             icone.setBounds(margem, margem, lado - margem, lado - margem)
             icone.setTint(CONTORNO_CLARO)

@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.OutlinedCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,20 +31,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Cable
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Router
-import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.BottomAppBar
@@ -101,13 +88,13 @@ private fun corNivel(dbm: Double?) = when (classificarPotencia(dbm)) {
 @Composable
 private fun SeloEq(tipo: String, larguraFixa: Boolean = false) {
     val glifo = when (tipo) {
-        Modelo.CABO -> Icons.Outlined.Cable
-        Modelo.DIO -> Icons.Outlined.ViewAgenda
-        Modelo.ACOMODADOR -> Icons.Outlined.AccountTree
-        "OLT" -> Icons.Outlined.Dns
-        "SWITCH" -> Icons.Outlined.Hub
-        "RB" -> Icons.Outlined.Router
-        else -> Icons.Outlined.Dns
+        Modelo.CABO -> IconesWasp.cable
+        Modelo.DIO -> IconesWasp.panelTop
+        Modelo.ACOMODADOR -> IconesWasp.split
+        "OLT" -> IconesWasp.server
+        "SWITCH" -> IconesWasp.network
+        "RB" -> IconesWasp.router
+        else -> IconesWasp.server
     }
     val tinta = MaterialTheme.colorScheme.primary
     Row(modifier = if (larguraFixa) Modifier.width(74.dp) else Modifier,
@@ -371,7 +358,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 title = { Text("Falta a localização") },
                 text = { Text("Marque no mapa a localização de " + (if (aqui == null) item.titulo else rp.destino.titulo) +
                               " antes de traçar o cabo.") },
-                confirmButton = { TextButton(onClick = { rota = null }) { Text("OK") } })
+                confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { rota = null }) { Text("OK") } })
         } else {
             TelaRota(aqui, item.tipo.ifEmpty { m?.json?.optJSONObject("local")?.optString("tipo").orEmpty() }, item.titulo,
                      la, rp.destino.tipo.ifEmpty { rp.conteudoDestino.optJSONObject("local")?.optString("tipo").orEmpty() },
@@ -386,7 +373,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(avisos) },
         topBar = { Column {
-            TopAppBar(
+            BarraTopoWeb(
                 navigationIcon = {
                     IconButton(onClick = {
                         when {
@@ -396,7 +383,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             alterado -> perguntarSair = true
                             else -> aoVoltar()
                         }
-                    }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Voltar") }
+                    }) { Icon(IconesWasp.arrowLeft, "Voltar") }
                 },
                 title = {
                     Column {
@@ -404,8 +391,9 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                             origem != null -> "Fundir com..."
                             eqAberto != null -> eqAberto.nome
                             else -> "Fusões"
-                        }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item.titulo + if (alterado) "  •  não salvo" else "", fontSize = 12.sp,
+                             fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, lineHeight = 15.sp,
                              color = if (alterado) AMBAR else MaterialTheme.colorScheme.onSurfaceVariant,
                              maxLines = 1)
                     }
@@ -413,28 +401,28 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 actions = {
                     if (origem == null && eqAberto != null) {
                         if (eqAberto.tipo !in listOf(Modelo.DIO, Modelo.CABO))
-                            IconButton(onClick = { novoModulo = true }) { Icon(Icons.Outlined.Add, "Adicionar") }
+                            IconButton(onClick = { novoModulo = true }) { Icon(IconesWasp.plus, "Adicionar") }
                         // M0.17: renomear/excluir no menu "mais" (a lixeira longe do Salvar)
                         var menu by remember { mutableStateOf(false) }
                         Box {
                             IconButton(onClick = { menu = true }) {
-                                Icon(Icons.Outlined.MoreVert, "Mais opções")
+                                Icon(IconesWasp.ellipsisVertical, "Mais opções")
                             }
                             androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Renomear") },
-                                    leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                                    leadingIcon = { Icon(IconesWasp.pencil, null) },
                                     onClick = { menu = false; renomear = true })
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text("Excluir equipamento", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(IconesWasp.trash2, null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = { menu = false; excluir = true })
                             }
                         }
                     }
                     IconButton(onClick = { salvar() }, enabled = alterado && !salvando) {
                         if (salvando) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Outlined.Save, "Salvar",
+                        else Icon(IconesWasp.save, "Salvar",
                                   tint = if (alterado) MaterialTheme.colorScheme.primary
                                          else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -455,7 +443,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                          fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { lote.clear(); ancora = null }) { Text("Cancelar") }
-                Button(onClick = {
+                Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
                     qtdLote = lote.size; origem = lote.first(); lote.clear(); ancora = null
                 }, enabled = lote.size > 1) { Text("Fundir com...") }
             }
@@ -465,7 +453,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
                 onClick = { novoEquipamento = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Equipamento") })
+                icon = { Icon(IconesWasp.plus, null) }, text = { Text("Equipamento") })
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
@@ -554,8 +542,8 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         AlertDialog(onDismissRequest = { desligar = null },
             title = { Text("Desligar o cabo?") },
             text = { Text("A rota no mapa e a ligação com o outro local saem. As fusões de cada local continuam.") },
-            confirmButton = { TextButton(onClick = { desligar = null; desfazerEnlace(cabo) }) {
-                Text("Desligar", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = { desligar = null; desfazerEnlace(cabo) }) {
+                Text("Desligar") } },
             dismissButton = { TextButton(onClick = { desligar = null }) { Text("Cancelar") } })
     }
     portaAberta?.let { p ->
@@ -600,7 +588,7 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         AlertDialog(onDismissRequest = { renomear = false },
             title = { Text("Renomear") },
             text = { OutlinedTextField(nome, { nome = it }, singleLine = true, label = { Text("Nome") }) },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
                 try { m.renomearEquipamento(eqAberto.id, nome); mudou(); renomear = false }
                 catch (x: ErroModelo) { avisar(x.message ?: "") }
             }) { Text("OK") } },
@@ -611,23 +599,23 @@ fun TelaFusoes(cidade: Cidade, item: ItemDiagrama, aoVoltar: () -> Unit,
         AlertDialog(onDismissRequest = { excluir = false },
             title = { Text("Excluir ${eqAberto.nome}?") },
             text = { Text(if (n > 0) (if (n == 1) "A fusão dele também sai do diagrama." else "As $n fusões dele também saem do diagrama.") else "Ele não tem fusões.") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error), onClick = {
                 m.removerEquipamento(eqAberto.id); abertos.remove(eqAberto.id)
                 excluir = false; mudou()
-            }) { Text("Excluir", color = MaterialTheme.colorScheme.error) } },
+            }) { Text("Excluir") } },
             dismissButton = { TextButton(onClick = { excluir = false }) { Text("Cancelar") } })
     }
     if (perguntarSair) AlertDialog(onDismissRequest = { perguntarSair = false },
         title = { Text("Salvar as alterações?") },
         text = { Text("As fusões feitas aqui ainda não foram para o servidor.") },
-        confirmButton = { TextButton(onClick = { perguntarSair = false; salvar { aoVoltar() } }) { Text("Salvar") } },
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { perguntarSair = false; salvar { aoVoltar() } }) { Text("Salvar") } },
         dismissButton = { TextButton(onClick = { perguntarSair = false; aoVoltar() }) {
             Text("Descartar", color = MaterialTheme.colorScheme.error) } })
     if (conflito.isNotEmpty()) AlertDialog(onDismissRequest = { conflito = "" },
         title = { Text("Outra pessoa salvou") },
         text = { Text("$conflito salvou este diagrama depois que você abriu. Salvar o seu por cima " +
                       "(o dele fica no histórico do servidor) ou recarregar e perder o que fez aqui?") },
-        confirmButton = { TextButton(onClick = { conflito = ""; salvar(forcar = true) }) { Text("Salvar por cima") } },
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { conflito = ""; salvar(forcar = true) }) { Text("Salvar por cima") } },
         dismissButton = { TextButton(onClick = { conflito = ""; carregar() }) { Text("Recarregar") } })
 }
 
@@ -650,8 +638,8 @@ private fun ListaEquipamentos(m: Modelo, rev: Int, aoAbrir: (String) -> Unit) {
         }
         items(eqs, key = { it.id }) { e ->
             val (usadas, total) = m.ocupacao(e)
-            Card(onClick = { aoAbrir(e.id) }, modifier = Modifier.fillMaxWidth(),
-                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            OutlinedCard(onClick = { aoAbrir(e.id) }, modifier = Modifier.fillMaxWidth(),
+                 colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(Modifier.padding(16.dp, 16.dp, 16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(78.dp)) { SeloEq(e.tipo, larguraFixa = true) }   // coluna fixa: nomes alinhados
                     Spacer(Modifier.width(6.dp))
@@ -708,7 +696,7 @@ private fun PortasDoEquipamento(m: Modelo, e: InfoEquipamento, rev: Int, pot: Mo
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (mostrarDica) IconButton(onClick = { dicaFechada = true; Preferencias.fecharDicaPortas(ctxDica) }) {
-                        Icon(Icons.Outlined.Close, "Fechar dica",
+                        Icon(IconesWasp.x, "Fechar dica",
                              tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else Spacer(Modifier.width(14.dp))
                 }
@@ -802,7 +790,7 @@ private fun EscolherDestino(m: Modelo, origem: Ponta, rev: Int, qtdInicial: Int 
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        OutlinedCard(colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(14.dp)) {
                 val n = qtd.toIntOrNull() ?: 1
                 Text(if (n > 1) "De ($n portas em sequência)" else "De", fontSize = 12.sp,
@@ -924,7 +912,7 @@ private fun DialogoPorta(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit,
                 TextButton(onClick = aoCaminho) { Text("Caminho do sinal") }
             }
         },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
             fusoes.forEachIndexed { i, f ->
                 val r = rotulos.getOrElse(i) { f.rotulo }.trim()
                 if (r != f.rotulo) aoRotulo(f.id, r)
@@ -990,7 +978,7 @@ private fun DialogoNovoEquipamento(tipos: List<String>, aoFechar: () -> Unit,
                 if (erro.isNotEmpty()) Text(erro, color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = {
             erro = aoCriar(tipo, nome, qtd.toIntOrNull() ?: 0, fpt.toIntOrNull() ?: 12, splitter) ?: ""
         }) { Text("Criar") } },
         dismissButton = { TextButton(onClick = aoFechar) { Text("Cancelar") } })
@@ -1047,7 +1035,7 @@ private fun DialogoNovoModulo(tipoEq: String, aoFechar: () -> Unit, aoCriar: (St
                 if (erro.isNotEmpty()) Text(erro, color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = { erro = aoCriar(escolha, portas.toIntOrNull() ?: 0) ?: "" }) { Text("Adicionar") } },
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = { erro = aoCriar(escolha, portas.toIntOrNull() ?: 0) ?: "" }) { Text("Adicionar") } },
         dismissButton = { TextButton(onClick = aoFechar) { Text("Cancelar") } })
 }
 
@@ -1136,7 +1124,7 @@ private fun DialogoCaminho(m: Modelo, p: Ponta, rev: Int, aoFechar: () -> Unit) 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = aoFechar) { Text("Fechar") } })
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = aoFechar) { Text("Fechar") } })
 }
 
 /** M0.18: "Cabo 3", "DIO 2"... o proximo numero livre do tipo (igual ao PC) */

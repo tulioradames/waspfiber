@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,8 +45,8 @@ fun itemMinimo(did: String, titulo: String) =
 @Composable
 fun CartaoEnlace(enlace: JSONObject?, aoLigar: () -> Unit, aoAbrir: () -> Unit,
                  aoRota: () -> Unit, aoDesligar: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(12.dp),
-         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface,
+    OutlinedCard(Modifier.fillMaxWidth().padding(12.dp),
+         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface,
                                           contentColor = MaterialTheme.colorScheme.onSurface)) {
         Column(Modifier.padding(14.dp)) {
             if (enlace == null) {
@@ -53,7 +54,7 @@ fun CartaoEnlace(enlace: JSONObject?, aoLigar: () -> Unit, aoAbrir: () -> Unit,
                 Text("Ligue-o ao cabo do outro local para o mapa mostrar a rota e o sinal seguir.",
                      fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.padding(4.dp))
-                Button(onClick = aoLigar, modifier = Modifier.fillMaxWidth()) { Text("Ligar a outro local") }
+                Button(shape = MaterialTheme.shapes.extraSmall, onClick = aoLigar, modifier = Modifier.fillMaxWidth()) { Text("Ligar a outro local") }
             } else {
                 val metros = enlace.optDouble("metros", 0.0).let { if (it.isNaN()) 0.0 else it }
                 Text("Continua em ${enlace.optString("titulo").ifEmpty { enlace.optString("diagrama") }}", fontSize = 15.sp)
@@ -62,9 +63,9 @@ fun CartaoEnlace(enlace: JSONObject?, aoLigar: () -> Unit, aoAbrir: () -> Unit,
                      fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.padding(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = aoAbrir, modifier = Modifier.weight(1f)) { Text("Abrir lá") }
-                    OutlinedButton(onClick = aoRota, modifier = Modifier.weight(1f)) { Text("Rota") }
-                    OutlinedButton(onClick = aoDesligar, modifier = Modifier.weight(1f)) { Text("Desligar") }
+                    Button(shape = MaterialTheme.shapes.extraSmall, onClick = aoAbrir, modifier = Modifier.weight(1f)) { Text("Abrir lá") }
+                    OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = aoRota, modifier = Modifier.weight(1f)) { Text("Rota") }
+                    OutlinedButton(shape = MaterialTheme.shapes.extraSmall, onClick = aoDesligar, modifier = Modifier.weight(1f)) { Text("Desligar") }
                 }
             }
         }
@@ -94,7 +95,7 @@ fun DialogoEscolherLocal(locais: List<ItemDiagrama>?, atual: String, aoEscolher:
                 }
             }
         },
-        confirmButton = { TextButton(onClick = aoFechar) { Text("Cancelar") } })
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = aoFechar) { Text("Cancelar") } })
 }
 
 /** passo 2: qual cabo do outro local e este mesmo (ou criar la) */
@@ -115,10 +116,10 @@ fun DialogoEscolherCaboDestino(destino: ItemDiagrama, conteudo: JSONObject, fibr
                 for (c in candidatos) TextButton(onClick = { aoEscolher(c.id) }, modifier = Modifier.fillMaxWidth()) {
                     Text(c.nome, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                 }
-                Button(onClick = { aoEscolher(null) }, modifier = Modifier.fillMaxWidth()) {
+                Button(shape = MaterialTheme.shapes.extraSmall, onClick = { aoEscolher(null) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (candidatos.isEmpty()) "Criar o cabo lá" else "Não, criar o cabo lá")
                 }
             }
         },
-        confirmButton = { TextButton(onClick = aoFechar) { Text("Cancelar") } })
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = aoFechar) { Text("Cancelar") } })
 }

@@ -100,7 +100,7 @@ fun TelaAlterarRotaCabo(cidade: Cidade, item: ItemDiagrama, cabo: CaboLigado, ao
             else Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(erro, textAlign = TextAlign.Center)
-                Button(onClick = aoVoltar) { Text("Voltar") }
+                Button(shape = MaterialTheme.shapes.extraSmall, onClick = aoVoltar) { Text("Voltar") }
             }
         }
         return

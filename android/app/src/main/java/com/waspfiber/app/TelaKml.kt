@@ -1,5 +1,6 @@
 package com.waspfiber.app
 
+import androidx.compose.material3.Button
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -209,7 +210,7 @@ fun DialogoImportarKml(nomeArquivo: String, lido: Kml.Lido, usados: Set<String>,
             }
         },
         confirmButton = {
-            TextButton(onClick = { aoImportar(escolhas.toMap(), comTracados, pular) },
+            Button(shape = MaterialTheme.shapes.extraSmall, onClick = { aoImportar(escolhas.toMap(), comTracados, pular) },
                        enabled = escolhas.values.any { it.isNotEmpty() } || comTracados) { Text("Importar") }
         },
         dismissButton = { TextButton(onClick = aoCancelar) { Text("Cancelar") } },
@@ -228,6 +229,6 @@ fun DialogoProgresso(texto: String, feitos: Int, total: Int, aoCancelar: () -> U
                                         modifier = Modifier.fillMaxWidth())
             }
         },
-        confirmButton = { TextButton(onClick = aoCancelar) { Text("Cancelar") } },
+        confirmButton = { Button(shape = MaterialTheme.shapes.extraSmall, onClick = aoCancelar) { Text("Cancelar") } },
     )
 }

@@ -91,7 +91,33 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.10"
+VERSAO_SERVIDOR = "B1.11"
+
+# W1.0: versao web (/app). Os arquivos ficam em ~/waspfiber-servidor/web (montados
+# por web/montar.py: telas, nucleo Python e as bibliotecas Pyodide e Leaflet).
+PASTA_WEB = os.environ.get("WASPFIBER_WEB") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "web")
+TIPOS_WEB = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+             ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+             ".py": "text/x-python; charset=utf-8", ".json": "application/json",
+             ".wasm": "application/wasm", ".zip": "application/zip", ".png": "image/png",
+             ".svg": "image/svg+xml", ".woff2": "font/woff2"}
+SEGMENTO_WEB = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+# 'wasm-unsafe-eval': o Pyodide compila o Python (WebAssembly) no navegador
+CSP_WEB = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "
+           "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: "
+           "https://tile.openstreetmap.org https://server.arcgisonline.com; "
+           "connect-src 'self' https://nominatim.openstreetmap.org; font-src 'self'; "
+           "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+# W1.0: com WASPFIBER_DESKTOP_DESATIVADO=1 o programa de Windows (urllib) recebe 410
+# em toda a API, com o aviso pra usar a versao web
+URL_WEB = "https://servidor.taild43fdd.ts.net/app"
+AVISO_DESKTOP_DESATIVADO = ("O WaspFiber para Windows foi desativado. Use a versão web no "
+                            "navegador: " + URL_WEB)
+
+
+def desktop_desativado():
+    return os.environ.get("WASPFIBER_DESKTOP_DESATIVADO", "").strip().lower() in ("1", "sim", "true")
 # B0.85: abas Cidades / Backbone - cada grupo de diagramas tem uma categoria
 CATEGORIAS = ("cidade", "backbone")
 EXTENSAO = ".wasp.json"
@@ -2307,6 +2333,58 @@ class Manipulador(BaseHTTPRequestHandler):
             "Toque no botão para confirmar que este e-mail é seu. Confirmado, a sua conta "
             "fica liberada na hora.", botao=("Confirmar", token)))
 
+    def _tratar_web(self, partes):
+        """W1.0: versao web. /app -> /app/; /app/ -> index.html; o resto sai de PASTA_WEB
+        (so caminhos com letras, numeros, ponto, _ e -; nada fora da pasta)."""
+        if partes == ["app"] and not self.path.split("?")[0].endswith("/"):
+            self.send_response(301)
+            self.send_header("Location", "/app/")
+            self.send_header("Content-Length", "0")
+            self._fechar_se_sobrou()
+            self.end_headers()
+            return
+        resto = partes[1:] or ["index.html"]
+        if len(resto) > 6 or not all(SEGMENTO_WEB.match(p) for p in resto):
+            raise ErroApi(404, "Nada aqui.")
+        base = os.path.realpath(PASTA_WEB)
+        caminho = os.path.realpath(os.path.join(base, *resto))
+        ext = os.path.splitext(caminho)[1].lower()
+        if not caminho.startswith(base + os.sep) or ext not in TIPOS_WEB \
+                or not os.path.isfile(caminho):
+            raise ErroApi(404, "Nada aqui.")
+        # bibliotecas ficam em vendor/<nome>-<versao>/: nunca mudam com o mesmo nome
+        imutavel = resto[0] == "vendor"
+        cache = "public, max-age=31536000, immutable" if imutavel else "no-cache"
+        gz = caminho + ".gz"
+        usar_gz = "gzip" in (self.headers.get("Accept-Encoding") or "").lower() \
+            and os.path.isfile(gz) and os.path.getmtime(gz) >= os.path.getmtime(caminho)
+        enviar = gz if usar_gz else caminho
+        st = os.stat(enviar)
+        etag = '"w-%x-%x%s"' % (st.st_size, st.st_mtime_ns, "-gz" if usar_gz else "")
+        nao_mudou = (self.headers.get("If-None-Match") or "").strip() == etag
+        self.send_response(304 if nao_mudou else 200)
+        self.send_header("Content-Type", TIPOS_WEB[ext])
+        self.send_header("Cache-Control", cache)
+        self.send_header("ETag", etag)
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Content-Security-Policy", CSP_WEB)
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        if usar_gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", "0" if nao_mudou else str(st.st_size))
+        self._fechar_se_sobrou()
+        self.end_headers()
+        if nao_mudou or self.command == "HEAD":
+            return
+        with open(enviar, "rb") as arq:
+            while True:
+                bloco = arq.read(1 << 16)
+                if not bloco:
+                    break
+                self.wfile.write(bloco)
+
     def _tratar_site(self, partes):
         """B0.84: site de download. True se a rota era do site."""
         if partes in ([], ["baixar"]):
@@ -2397,9 +2475,14 @@ class Manipulador(BaseHTTPRequestHandler):
             if partes[:1] != ["api"]:
                 if partes == ["confirmar"] and metodo in ("GET", "HEAD", "POST"):
                     return self._tratar_confirmar(metodo)
+                if partes[:1] == ["app"] and metodo in ("GET", "HEAD"):
+                    return self._tratar_web(partes)
                 if metodo in ("GET", "HEAD") and self._tratar_site(partes):
                     return
                 raise ErroApi(404, "Nada aqui.")
+            if desktop_desativado() and \
+                    (self.headers.get("User-Agent") or "").startswith("Python-urllib"):
+                raise ErroApi(410, AVISO_DESKTOP_DESATIVADO)
             if metodo == "HEAD":
                 metodo = "GET"    # HEAD = GET sem corpo (_responder/_enviar_* ja cuidam)
             rota = partes[1:]
