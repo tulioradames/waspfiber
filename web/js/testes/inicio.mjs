@@ -248,6 +248,14 @@ export async function rodar({ checar, nucleo, api, dados }) {
     camadas[0].click();
 
     const vista = tela.vista;
+    // Adicionar ao mapa com "marcar a localizacao" (cidade que ja tem itens)
+    [...raiz.querySelectorAll(".topo button")].find((b) => b.textContent.includes("Adicionar ao mapa")).click();
+    await ate(() => document.querySelector(".veu .dialogo"));
+    document.querySelector(".veu .dialogo-pe [data-primario]").click();
+    checar(await ate(() => document.querySelector(".dialogo.local .leaflet-container")), "adicionar ao mapa: abre a janela de localização",
+      [...document.querySelectorAll(".veu h2")].map((h) => h.textContent));
+    document.querySelector(".dialogo.local .dialogo-cab .bi")?.click();
+    await ate(() => !document.querySelector(".veu"), 3000);
     const planoTela = await nucleo.chamar("kml_plano", { dados: lido, escolha: { grupos: escolha.grupos, tracados: true, pular: true },
       itens: vista._estado().itens.map((i) => ({ id: i.id, tipo: i.tipo, titulo: i.titulo, lat: i.lat ?? null, lon: i.lon ?? null })),
       tracados_atuais: vista._estado().tracados, cidade: "Campina Grande - PB" });
