@@ -1042,7 +1042,9 @@ export async function montarCidade(area, ctx, rota, anterior) {
     try {
       const [docA, docB] = await Promise.all([api.abrir(cid, i.id), api.abrir(cid, idB)]);
       const enlA = enlaceDe(docA, c.id, idB, c.enlace.cabo);
-      if (!enlA || !enlaceDe(docB, c.enlace.cabo, i.id, c.id)) { naoLigado(); return false; }
+      const enlB = enlaceDe(docB, c.enlace.cabo, i.id, c.id);
+      if (!enlA || !enlB) { naoLigado(); return false; }
+      const antesB = { rota: enlB.rota || [], metros: enlB.metros };
       const ponta = (did, doc) => {
         const noMapa = item(did) || {};
         const local = doc.conteudo.local || {};
@@ -1063,10 +1065,33 @@ export async function montarCidade(area, ctx, rota, anterior) {
       const r = await tracarRota(origem, destino, rotaA, undefined, {
         titulo: TITULO + ": " + (c.nome || "cabo") + " (" + origem.titulo + " → " + destino.titulo + ")",
         outros: locaisDeReferencia([i.id, idB]) });
-      if (!r || JSON.stringify(r.pontos) === JSON.stringify(rotaA)) return false;
+      const mesma = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+      // sem mudanca, so grava se os dois locais estiverem com rotas diferentes (conserta)
+      if (!r || (mesma(r.pontos, rotaA) && (mesma(antesB.rota, rotaA) || mesma([...antesB.rota].reverse(), rotaA)))) return false;
       const okB = await gravar(idB, docB, c.enlace.cabo, i.id, c.id, [...r.pontos].reverse(), r.metros);
       gravou = okB;
-      if (!okB || !(await gravar(i.id, docA, c.id, idB, c.enlace.cabo, r.pontos, r.metros))) { naoLigado(); return false; }
+      if (!okB) { naoLigado(); return false; }
+      let okA = false;
+      let falha = null;
+      try { okA = await gravar(i.id, docA, c.id, idB, c.enlace.cabo, r.pontos, r.metros); } catch (e) {
+        falha = e;
+        // a resposta pode ter se perdido depois de gravar
+        const agora = e.semConexao ? await api.abrir(cid, i.id).catch(() => null) : null;
+        okA = !!agora && mesma((enlaceDe(agora, c.id, idB, c.enlace.cabo) || {}).rota, r.pontos);
+      }
+      if (!okA) {
+        // o segundo local nao gravou: o primeiro volta ao tracado de antes
+        try {
+          await gravar(idB, await api.abrir(cid, idB), c.enlace.cabo, i.id, c.id, antesB.rota, antesB.metros);
+        } catch {
+          mensagem(TITULO, "O traçado novo foi gravado só em " + destino.titulo + ". Quando a conexão voltar, "
+            + "abra Alterar traçado neste cabo de novo e confirme.", "aviso");
+          return false;
+        }
+        if (falha) throw falha;
+        naoLigado();
+        return false;
+      }
       avisar("Traçado alterado: " + distanciaTexto(r.metros) + ".", "ok");
       return true;
     } catch (e) { ctx.erro(e, TITULO); return false; } finally {

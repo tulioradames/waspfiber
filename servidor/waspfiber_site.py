@@ -301,6 +301,9 @@ border:1px solid var(--borda);border-radius:10px}
 .marca img{width:32px;height:32px}
 h1{font-size:22px;margin:0 0 8px;font-weight:650}
 p{margin:0 0 18px;color:var(--fraco)}
+label{display:block;font-weight:600;margin-bottom:6px}
+input[type=password]{font:inherit;width:100%%;padding:10px 12px;margin-bottom:14px;color:var(--texto);
+background:var(--fundo);border:1px solid var(--borda);border-radius:8px}
 button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 22px;cursor:pointer;
 background:var(--acento);color:#fff;width:100%%}
 button:hover{background:var(--acento-forte)}
@@ -325,7 +328,9 @@ def pagina_aviso(titulo, texto, botao=None):
     form = ""
     if botao:
         form = ('<form method="post" action="/confirmar">'
-                '<input type="hidden" name="t" value="%s"><button type="submit">%s</button></form>'
+                '<input type="hidden" name="t" value="%s">'
+                '<label for="senha">Senha</label><input id="senha" type="password" name="senha" '
+                'autocomplete="current-password" required autofocus><button type="submit">%s</button></form>'
                 % (html.escape(botao[1]), html.escape(botao[0])))
     return (PAGINA_AVISO % {"titulo": html.escape(titulo), "texto": html.escape(texto),
                             "form": form}).encode("utf-8")

@@ -146,6 +146,85 @@ export async function rodar({ checar, nucleo, api, dados }) {
   caixa.replaceChildren();
   tela = await montar(caixa, ctx, { tela: "editor", cid, did: pop });
 
+  // ligacao de cabo: os dois locais ou nenhum
+  const { salvarOsDois } = await import("../enlace.mjs");
+  const erroDe = (status) => Object.assign(new Error("falha " + status), { status, semConexao: status === 0 });
+  const doc = (enlace, extra = {}) => Object.assign({ equipamentos: [{ id: "c1", enlace }] }, extra);
+  const LIGADO = { diagrama: "A", cabo: "ca" };
+  // servidor de mentira: falhas = {"did:n": status} na n-esima gravacao do diagrama
+  function cenario(falhas = {}, aoSalvar = null) {
+    const banco = { A: { conteudo: { a: 0 }, versao: "a0" }, B: { conteudo: doc(null), versao: "b0" } };
+    const vezes = { A: 0, B: 0 };
+    const guardados = {};
+    const f = { guardar: async (_, x) => { guardados[x.did] = x; }, tirar: async (_a, _c, d) => { delete guardados[d]; } };
+    const p = {
+      abrir: async (_c, d) => { if (falhas["abrir" + d]) throw erroDe(falhas["abrir" + d] - 1); return JSON.parse(JSON.stringify(banco[d])); },
+      salvar: async (_c, d, conteudo, base) => {
+        const n = ++vezes[d];
+        if (aoSalvar) aoSalvar(banco, d, n);
+        const status = falhas[d + ":" + n];
+        if (status !== undefined && status !== "perdida") throw erroDe(status);
+        if (base !== banco[d].versao) throw erroDe(409);
+        banco[d] = { conteudo: JSON.parse(JSON.stringify(conteudo)), versao: d.toLowerCase() + n };
+        if (status === "perdida") throw erroDe(0);
+        return { versao: banco[d].versao };
+      } };
+    const rodar = () => salvarOsDois(p, f, "x", { did: "B", titulo: "B", cabo: "c1", antes: doc(null), novo: doc(LIGADO), versao: "b0" },
+      { did: "A", titulo: "A", conteudo: { a: 1 }, versao: "a0" }).then((r) => ({ r }), (e) => ({ e }));
+    return { banco, guardados, rodar, la: () => banco.B.conteudo.equipamentos[0].enlace };
+  }
+  let cn = cenario();
+  let rs = await cn.rodar();
+  checar(rs.r && rs.r.versao === "a1" && !rs.r.naFila && cn.la(), "ligação: grava os dois locais", rs);
+  cn = cenario({ "A:1": 409 });
+  rs = await cn.rodar();
+  checar(rs.e && rs.e.desfeito === true && cn.la() === null && cn.banco.A.conteudo.a === 0, "ligação: o segundo falhou, o primeiro volta ao que era");
+  cn = cenario({ "A:1": 500 }, (b, d, n) => { if (d === "B" && n === 2) b.B = { conteudo: doc(LIGADO, { novidade: 1 }), versao: "bx" }; });
+  rs = await cn.rodar();
+  checar(rs.e && rs.e.desfeito === true && cn.la() === null && cn.banco.B.conteudo.novidade === 1,
+    "ligação: ao desfazer, mantém o que outra pessoa salvou no meio", cn.banco.B);
+  cn = cenario({ "A:1": 500, "B:2": 500 });
+  rs = await cn.rodar();
+  checar(rs.e && rs.e.desfeito === false, "ligação: avisa se não conseguiu desfazer");
+  cn = cenario({ "A:1": "perdida" });
+  rs = await cn.rodar();
+  checar(rs.r && rs.r.naFila && cn.guardados.A && cn.la(), "ligação: sem conexão no segundo, termina pela fila");
+  cn = cenario({ "B:1": "perdida" });
+  rs = await cn.rodar();
+  checar(rs.r && !rs.r.naFila && cn.la() && cn.banco.A.conteudo.a === 1, "ligação: resposta perdida no primeiro, continua");
+  cn = cenario({ "B:1": 0, "A:1": 0, abrirB: 1 });
+  rs = await cn.rodar();
+  checar(rs.r && rs.r.naFila && cn.guardados.A && cn.guardados.B, "ligação: sem servidor, os dois vão para a fila");
+  cn = cenario({ "B:1": 409 });
+  rs = await cn.rodar();
+  checar(rs.e && rs.e.desfeito && cn.la() === null && cn.banco.A.conteudo.a === 0, "ligação: o primeiro falhou, nada muda");
+
+  // a mesma coisa na tela, com o servidor de verdade: o outro local recusa
+  await tela._teste.salvar();
+  await tela._teste.acao("ed_novo_equipamento", { nome: "Cabo da ligacao", tipo: K.tipo_cabo || "Cabo Óptico", qtd: 12 });
+  const caboTela = tela._teste.est.eqs.find((q) => q.nome === "Cabo da ligacao");
+  await tela._teste.salvar();
+  const didLa = dados.diagramas["CEO-01"];
+  const antesLa = await api.abrir(cid, didLa);
+  const prepLa = await nucleo.chamar("ed_preparar_ligacao", { eq_id: caboTela.id, conteudo_outro: antesLa.conteudo, did_outro: didLa,
+    titulo_outro: "CEO-01", cabo_la: null, pontos: [[-7.2, -35.8], [-7.21, -35.81]] });
+  const outroLa = { did: didLa, titulo: "CEO-01", cabo: prepLa.enlace.cabo, antes: antesLa.conteudo, novo: prepLa.conteudo_outro, versao: antesLa.versao };
+  const salvarReal = api.salvar;
+  api.salvar = function (c, d, ...r) { return d === pop ? Promise.reject(erroDe(409)) : salvarReal.call(this, c, d, ...r); };
+  const ligando = tela._teste.gravarLigacao("Ligar", caboTela.id, prepLa.enlace, outroLa);
+  const avisoLig = await ate(() => document.querySelector(".veu .dialogo"));
+  checar(avisoLig && avisoLig.textContent.includes("Nada mudou"), "tela: ligação recusada avisa que nada mudou", avisoLig && avisoLig.textContent);
+  document.querySelector(".veu .dialogo-pe [data-primario]").click();
+  const ligou = await ligando;
+  api.salvar = salvarReal;
+  const temLa = async () => (await api.abrir(cid, didLa)).conteudo.equipamentos.some((q) => q.enlace && q.enlace.diagrama === pop && q.enlace.cabo === caboTela.id);
+  checar(ligou === false && !(await temLa()) && !tela._teste.est.eqs.find((q) => q.id === caboTela.id).enlace && !tela.alterado(),
+    "tela: ligação recusada não fica em nenhum dos dois locais");
+  outroLa.versao = (await api.abrir(cid, didLa)).versao;
+  checar(await tela._teste.gravarLigacao("Ligar", caboTela.id, prepLa.enlace, outroLa) && await temLa()
+    && (await api.abrir(cid, pop)).conteudo.equipamentos.find((q) => q.id === caboTela.id).enlace, "tela: ligação grava nos dois locais");
+  await api.salvar(cid, didLa, antesLa.conteudo, (await api.abrir(cid, didLa)).versao);     // devolve pros outros testes
+
   // sair com alteracao pede confirmacao
   await tela._teste.acao("ed_novo_equipamento", { nome: "Rascunho", tipo: K.tipo_acomodador, qtd: 0 });
   checar(tela.alterado(), "tela: alterado() = true com mudança");
