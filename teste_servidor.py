@@ -269,6 +269,44 @@ checar(nuvem.Conexao.entrar_email("troca@juniortelecom.com.br", "senha-troca-2",
 _e = erro_de(lambda: comum.pedir("POST", "/api/entrar", {"email": "x@x.com", "senha": "a" * 20000}))
 checar(_e and _e.status == 413, "corpo grande sem login: 413", str(_e))
 
+print("== prazo total de leitura (B1.13) ==")
+import socket as _sk
+
+
+def _pinga(inicio, segundos):
+    """Manda um byte a cada 0,2 s; devolve em quanto tempo o servidor fechou (None = nao fechou)."""
+    s = _sk.create_connection(("127.0.0.1", int(url.rsplit(":", 1)[1].split("/")[0])))
+    t0 = time.time()
+    try:
+        s.sendall(inicio)
+        s.settimeout(0.2)
+        while time.time() - t0 < segundos:
+            try:
+                if s.recv(4096) == b"":
+                    return time.time() - t0
+            except TimeoutError:
+                pass
+            s.sendall(b"a")
+    except OSError:
+        return time.time() - t0
+    finally:
+        s.close()
+    return None
+
+
+_guarda = (ws.TEMPO_CORPO_S, ws.TEMPO_CABECALHOS_S, ws.Manipulador.timeout)
+try:
+    ws.TEMPO_CORPO_S = 1
+    _t = _pinga(b"POST /api/entrar HTTP/1.1\r\nHost: x\r\nContent-Length: 10000\r\n\r\n", 8)
+    checar(_t is not None and 0.8 < _t < 5, "corpo pingado: fecha no prazo total", _t)
+    ws.TEMPO_CORPO_S = 60
+    ws.TEMPO_CABECALHOS_S, ws.Manipulador.timeout = 1, 1
+    _t = _pinga(b"GET /api/saude HTTP/1.1\r\nX: ", 9)
+    checar(_t is not None and 1.5 < _t < 6, "cabecalho pingado: fecha no prazo total", _t)
+finally:
+    ws.TEMPO_CORPO_S, ws.TEMPO_CABECALHOS_S, ws.Manipulador.timeout = _guarda
+checar(adm.cidades() is not None, "pedido normal continua funcionando")
+
 print("== bloqueio e backup (B0.40) ==")
 checar(ws.TRAVA_LOGIN is True and ws.MAX_ERROS_LOGIN == 10 and ws.BLOQUEIO_S == 60,
        "B1.9: a trava vem ligada: 10 senhas erradas -> espera 1 minuto")
@@ -1222,8 +1260,8 @@ def _link(msg):
     return m.group(1) if m else ""
 
 
-def _confirmar(token):
-    return _pagina("POST", "/confirmar", "t=" + _up.quote(token))
+def _confirmar(token, senha="senha-da-nova-2"):
+    return _pagina("POST", "/confirmar", _up.urlencode({"t": token, "senha": senha}))
 
 
 checar(ws.Correio(None).config() is None, "sem arquivo de configuracao o e-mail fica desligado")
@@ -1267,6 +1305,12 @@ _tok2 = _link(_caixa[-1])
 checar(len(_caixa) == 2 and _tok2 and _tok2 != _tok1, "pedir de novo manda outro link")
 _st, _txt = _confirmar(_tok1)
 checar("inválido" in _txt, "o link antigo deixa de valer")
+checar('type="password"' in _pagina("GET", "/confirmar?t=" + _tok2)[1], "B1.13: a pagina do link pede a senha")
+for _s in ("senha-da-nova", ""):
+    _st, _txt = _confirmar(_tok2, _s)
+    checar("Senha diferente" in _txt and _tok2 in _txt
+           and erro_de(lambda: nuvem.Conexao.entrar_email("nova@correio.com", "senha-da-nova-2", url)) is not None,
+           "B1.13: sem a senha do ultimo pedido o link nao libera a conta", _s)
 _st, _txt = _confirmar(_tok2)
 checar(_st == 200 and "E-mail confirmado" in _txt and "Correio SA" in _txt and "liberada" in _txt
        and "administrador" not in _txt, "o link novo confirma e a conta ja fica liberada", _txt[-300:])

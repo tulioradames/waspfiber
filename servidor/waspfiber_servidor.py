@@ -76,6 +76,7 @@ import email.utils
 import getpass
 import hashlib
 import hmac
+import io
 import json
 import math
 import os
@@ -95,7 +96,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.12"
+VERSAO_SERVIDOR = "B1.13"
 
 # W1.0: versao web (/app). Os arquivos ficam em ~/waspfiber-servidor/web (montados
 # por web/montar.py: telas, nucleo Python e as bibliotecas Pyodide e Leaflet).
@@ -166,6 +167,11 @@ CONFIG_EMAIL_PADRAO = "~/waspfiber-email.json"
 # B1.9: conexoes. Sem limite de tempo uma conexao parada (slowloris) segurava
 # uma thread pra sempre; sem limite de threads, muitas derrubavam o servidor.
 TEMPO_CONEXAO_S = 30
+# B1.13: prazo TOTAL (o de cima recomeca a cada pedacinho que chega): cabecalhos, e
+# corpo = TEMPO_CORPO_S + o tamanho dele nesse ritmo (celular com sinal ruim passa)
+TEMPO_CABECALHOS_S = 30
+TEMPO_CORPO_S = 60
+RITMO_MINIMO = 16 * 1024      # bytes por segundo
 MAX_CONEXOES = 256
 # B1.9: disco. Cota de imagens por empresa (empresa.json pode ter
 # "cota_imagens_gb") e no maximo tantas imagens por pessoa por hora.
@@ -1128,7 +1134,7 @@ class Armazem:
             if aviso:
                 self._mandar_aviso(email, empresa["nome"], *aviso)
             resposta["confirmar_email"] = True
-            resposta["mensagem"] = ("Enviamos um link para %s. Abra o e-mail e confirme: depois "
+            resposta["mensagem"] = ("Enviamos um link para %s. Abra o e-mail e confirme com a senha que você escolheu: depois "
                                     "disso já pode entrar no WaspFiber com o seu e-mail e a senha."
                                     % email)
             # programas antigos (B1.2/M1.2) so mostram o nome da empresa na
@@ -1143,8 +1149,8 @@ class Armazem:
             self.correio.enviar(email_, "Confirme seu e-mail no WaspFiber", (
                 "Olá,\n\n"
                 "Recebemos um pedido de acesso ao WaspFiber da %s com este e-mail.\n"
-                "Para confirmar que o e-mail é seu, abra o link abaixo e toque em "
-                "\"Confirmar\" (vale por 48 horas):\n\n%s\n\n"
+                "Para confirmar que o e-mail é seu, abra o link abaixo e digite a "
+                "senha que você escolheu ao criar a conta (vale por 48 horas):\n\n%s\n\n"
                 "Confirmado, a sua conta fica liberada na hora: é só entrar no WaspFiber "
                 "com o seu e-mail e a senha.\n\n"
                 "Se não foi você, ignore esta mensagem: sem a confirmação o pedido não vale.\n"
@@ -1159,13 +1165,34 @@ class Armazem:
                 "Se foi você e esqueceu a senha, fale com o administrador da empresa. "
                 "Se não foi você, pode ignorar esta mensagem.\n" % (empresa_nome, situacao)))
 
-    def confirmar_email(self, token):
-        """B1.3: o link do e-mail. Devolve o nome da empresa, ou None se o link
-        nao vale (errado, usado ou vencido). B1.9: confirmar e a aprovacao - a
-        conta fica ativa (tecnico) na hora."""
+    def _conta_do_link(self, h):
+        """(sal, hash da senha) do pedido deste link, ou None."""
+        with self.trava:
+            for empresa_id, _ in self._empresas():
+                try:
+                    usuarios = self._usuarios(empresa_id)
+                except ErroApi:
+                    continue
+                for u in usuarios.values():
+                    if u.get("confirmar_hash") and hmac.compare_digest(u["confirmar_hash"], h):
+                        return None if u.get("confirmar_ate", 0) < time.time() else (u["sal"], u["hash"])
+        return None
+
+    def confirmar_email(self, token, senha):
+        """B1.3: o link do e-mail. Devolve o nome da empresa, None se o link nao
+        vale (errado, usado ou vencido) ou False se a senha nao e a do pedido.
+        B1.9: confirmar e a aprovacao - a conta fica ativa (tecnico) na hora.
+        B1.13: pede a senha: outra pessoa pode ter pedido a conta com este e-mail
+        (e a senha dela), e quem abre o link nao teria como saber."""
         if not isinstance(token, str) or not 20 <= len(token) <= 100:
             return None
         h = _hash_token(token)
+        pedido = self._conta_do_link(h)
+        if pedido is None:
+            return None
+        if not hmac.compare_digest(hash_senha(senha or "", pedido[0])[1], pedido[1]):   # fora da trava
+            time.sleep(1.0)
+            return False
         with self.trava:
             for empresa_id, dados in self._empresas():
                 try:
@@ -1174,7 +1201,7 @@ class Armazem:
                     continue
                 for login, u in usuarios.items():
                     if u.get("confirmar_hash") and hmac.compare_digest(u["confirmar_hash"], h):
-                        if u.get("confirmar_ate", 0) < time.time():
+                        if u.get("confirmar_ate", 0) < time.time() or u.get("hash") != pedido[1]:
                             return None
                         del u["confirmar_hash"]
                         u.pop("confirmar_ate", None)
@@ -2375,6 +2402,30 @@ def backup_periodico(pasta_dados, pasta_backups):
 #  HTTP
 # ============================================================================
 
+class LeitorComPrazo(io.RawIOBase):
+    """B1.13: le do socket com um prazo total (prazo, em time.monotonic; None = sem)
+    alem da espera maxima por pedaco."""
+
+    def __init__(self, conexao, espera):
+        self.conexao, self.espera, self.prazo = conexao, espera, None
+
+    def readable(self):
+        return True
+
+    def readinto(self, destino):
+        espera = self.espera
+        if self.prazo is not None:
+            espera = min(espera, self.prazo - time.monotonic())
+            if espera <= 0:
+                raise TimeoutError("prazo total de leitura")
+        antes = self.conexao.gettimeout()
+        self.conexao.settimeout(espera)
+        try:
+            return self.conexao.recv_into(destino)
+        finally:
+            self.conexao.settimeout(antes)
+
+
 class Manipulador(BaseHTTPRequestHandler):
     armazem = None
     server_version = "WaspFiber/" + VERSAO_SERVIDOR
@@ -2382,6 +2433,25 @@ class Manipulador(BaseHTTPRequestHandler):
     # B1.9: conexao parada (sem mandar nada) por mais que isso e fechada - antes
     # segurava a thread pra sempre (slowloris)
     timeout = TEMPO_CONEXAO_S
+
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self._leitor = LeitorComPrazo(self.connection, self.timeout)
+        self.rfile = io.BufferedReader(self._leitor, 1 << 16)
+
+    def handle_one_request(self):
+        # a espera pelo proximo pedido (conexao aberta parada) + o tempo dos cabecalhos
+        self._leitor.prazo = time.monotonic() + self.timeout + TEMPO_CABECALHOS_S
+        super().handle_one_request()
+
+    def _ler_corpo(self, tamanho):
+        self._corpo_lido = True          # se o prazo acabar, nao espera o resto: so fecha
+        self._leitor.prazo = time.monotonic() + TEMPO_CORPO_S + tamanho / RITMO_MINIMO
+        try:
+            return self.rfile.read(tamanho)
+        finally:
+            self._leitor.prazo = None
 
     def log_message(self, formato, *args):
         sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), formato % args))
@@ -2431,11 +2501,11 @@ class Manipulador(BaseHTTPRequestHandler):
             return
         self._corpo_lido = True
         falta = min(self._tamanho_cl, LIMITE_DESCARTE)
-        limite = time.time() + 15
+        self._leitor.prazo = time.monotonic() + 15
+        self._leitor.espera = 5
         try:
             self.wfile.flush()
-            self.connection.settimeout(5)
-            while falta > 0 and time.time() < limite:
+            while falta > 0:
                 bloco = self.rfile.read(min(1 << 16, falta))
                 if not bloco:
                     break
@@ -2451,8 +2521,7 @@ class Manipulador(BaseHTTPRequestHandler):
         if not tamanho:
             self._corpo_lido = True
             return {}
-        bruto = self.rfile.read(tamanho)
-        self._corpo_lido = True
+        bruto = self._ler_corpo(tamanho)
 
         def sem_nan(constante):
             raise ValueError(constante)
@@ -2475,7 +2544,7 @@ class Manipulador(BaseHTTPRequestHandler):
         if tamanho > maximo:
             self.close_connection = True
             raise ErroApi(413, "Arquivo grande demais.")
-        bruto = self.rfile.read(tamanho) if tamanho else b""
+        bruto = self._ler_corpo(tamanho) if tamanho else b""
         self._corpo_lido = True
         return bruto
 
@@ -2495,12 +2564,20 @@ class Manipulador(BaseHTTPRequestHandler):
         antivirus e visualizadores de e-mail abrem os links sozinhos, e isso
         nao pode confirmar no lugar da pessoa."""
         if metodo == "POST":
-            bruto = self._corpo_bruto(4096)
+            bruto = self._corpo_bruto(MAX_CORPO_SEM_LOGIN)
             try:
                 campos = urllib.parse.parse_qs(bruto.decode("ascii"))
             except UnicodeDecodeError:
                 campos = {}
-            empresa = self.armazem.confirmar_email((campos.get("t") or [""])[0])
+            token = (campos.get("t") or [""])[0]
+            empresa = self.armazem.confirmar_email(token, (campos.get("senha") or [""])[0])
+            if empresa is False:
+                return self._enviar_pagina(site.pagina_aviso(
+                    "Senha diferente",
+                    "Esta não é a senha do último pedido de conta com este e-mail. Tente de novo. "
+                    "Se não lembra a senha, ou se não foi você que pediu, use Criar conta no "
+                    "WaspFiber: vai chegar um link novo, com a senha que você escolher.",
+                    botao=("Confirmar", token)))
             if empresa:
                 return self._enviar_pagina(site.pagina_aviso(
                     "E-mail confirmado",
@@ -2518,7 +2595,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 "Link inválido", "O link está incompleto. Abra de novo pelo e-mail."))
         return self._enviar_pagina(site.pagina_aviso(
             "Confirmar e-mail",
-            "Toque no botão para confirmar que este e-mail é seu. Confirmado, a sua conta "
+            "Digite a senha que você escolheu ao criar a conta. Confirmado, a sua conta "
             "fica liberada na hora.", botao=("Confirmar", token)))
 
     def _tratar_web(self, partes):
@@ -2664,6 +2741,7 @@ class Manipulador(BaseHTTPRequestHandler):
 
     def _tratar(self, metodo):
         self._cabecalho_enviado = False
+        self._leitor.prazo = None        # os cabecalhos ja chegaram; o corpo tem o prazo dele
         try:
             self._conferir_cabecalhos()
             partes = [p for p in self.path.split("?")[0].split("/") if p]

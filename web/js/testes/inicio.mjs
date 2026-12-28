@@ -343,6 +343,25 @@ export async function rodar({ checar, nucleo, api, dados }) {
     "alterar rota do cabo: grava nos dois locais, mesmo se alguém salvou no meio", { a: eA.rota, metros: eA.metros });
     checar(!erros.length, "mapa da cidade: nenhum erro mostrado", erros);
 
+    // o segundo local recusa: o primeiro volta ao tracado de antes
+    const itA2 = (await api.diagramas(cid)).find((k) => k.id === idA);
+    const salvarReal = api.salvar;
+    api.salvar = function (cc, d, ...r) {
+      return d === idA ? Promise.reject(Object.assign(new Error("recusado"), { status: 500, semConexao: false })) : salvarReal.call(this, cc, d, ...r);
+    };
+    pend = vista._alterarRotaCabo(itA2, itA2.cabos.find((k) => k.id === "rotaA"));
+    caixaRota = await abrirRota();
+    await esperar(500);
+    clicarNoMapa(caixaRota, 120, 60);
+    await esperar(400);
+    okRota();
+    const mudouMeio = await pend;
+    api.salvar = salvarReal;
+    checar(mudouMeio === false && erros.length === 1 && JSON.stringify((await enlDe(idB, "rotaB")).rota) === JSON.stringify(eB.rota)
+      && JSON.stringify((await enlDe(idA, "rotaA")).rota) === JSON.stringify(eA.rota),
+    "alterar rota do cabo: se um local recusa, os dois ficam como estavam", erros);
+    erros.length = 0;
+
     // ---------------------------------------------- observacao: outra pessoa salvou antes
     const idObs = dados.diagramas["CTO-02"];
     await api.observacaoLocal(cid, idObs, "texto do tecnico");      // a tela ainda nao sabe

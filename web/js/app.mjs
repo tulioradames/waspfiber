@@ -13,7 +13,7 @@ import { nucleo } from "./nucleo.mjs";
 import { el, limpar, icone, avisar, dialogo, mensagem, botao, creditos, quantos, confirmar, baixar } from "./ui.mjs";
 import * as fila from "./fila.mjs";
 
-export const VERSAO_WEB = "W1.2";
+export const VERSAO_WEB = "W1.2.1";
 const api = new Api();
 const raiz = document.getElementById("app");
 
@@ -220,7 +220,7 @@ function mostrarAcesso(modo = "entrar", emailInicial = "") {
         el("button", { type: "button", onclick: () => mostrarAcesso("criar") }, "Criar conta")));
   } else {
     caixa.append(el("h1", {}, "Criar conta"),
-      el("p", { class: "intro" }, "Depois de criar, confirme pelo link que chega no seu e-mail."),
+      el("p", { class: "intro" }, "Depois de criar, abra o link que chega no seu e-mail e confirme com esta mesma senha."),
       formCriarConta((e) => mostrarAcesso("entrar", e)),
       el("div", { class: "troca" }, "Já tem conta? ",
         el("button", { type: "button", onclick: () => mostrarAcesso("entrar") }, "Entrar")));

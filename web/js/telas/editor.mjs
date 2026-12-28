@@ -13,6 +13,7 @@ import * as D from "./editor/dialogos.mjs";
 import { tracarRota } from "./editor/mapa-editor.mjs";
 import * as recuperacao from "./editor/recuperacao.mjs";
 import * as fila from "../fila.mjs";
+import { salvarOsDois } from "../enlace.mjs";
 
 const PALETA_INICIAL = ["Novo equipamento", "Rastrear caminho da fibra", "Pendências e capacidade",
   "Exportar diagrama", "Salvar"];
@@ -584,7 +585,7 @@ export async function montar(raiz, ctx, rota) {
     aplicar(await nucleo.chamar("ed_definir_ligados", { ligados: conteudos }));
   }
 
-  async function precisaServidor(titulo) {
+  async function precisaServidor(titulo, outroDid) {
     if (est.alterado) {
       if (!(await confirmar(titulo, "Para ligar cabos entre locais o diagrama é salvo no servidor. Salvar agora?", { sim: "Salvar" }))) return false;
       if (!(await salvar())) return false;
@@ -596,6 +597,13 @@ export async function montar(raiz, ctx, rota) {
         return false;
       }
     }
+    if (await fila.pendente(api, cid, outroDid)) {
+      await fila.enviar(api);
+      if (await fila.pendente(api, cid, outroDid)) {
+        mensagem(titulo, "O outro local ainda está aguardando envio: sem conexão não dá para mexer no cabo dos dois locais.", "aviso");
+        return false;
+      }
+    }
     // o outro local e gravado primeiro: confere antes que este tambem vai poder gravar
     try {
       if ((await api.abrir(cid, did)).versao !== versao) {
@@ -604,6 +612,37 @@ export async function montar(raiz, ctx, rota) {
       }
     } catch (e) { ctx.erro(e, titulo); return false; }
     return true;
+  }
+
+  /** Muda a ligacao do cabo nos dois locais, ou em nenhum. outro: {did, titulo, cabo, antes, novo, versao} */
+  async function gravarLigacao(titulo, id, enlace, outro) {
+    if (ocupado) return false;
+    const eq = est.eqs.find((e) => e.id === id);
+    const enlaceAntes = eq.enlace ? JSON.parse(JSON.stringify(eq.enlace)) : null;
+    if (!(await acao("ed_aplicar_enlace", { eq_id: id, enlace }))) return false;
+    ocupado = true;
+    btSalvar.disabled = true;
+    const nomeCidade = cidade ? cidade.titulo : cid;
+    try {
+      const conteudo = await nucleo.chamar("ed_conteudo", { did });
+      const r = await fila.comTrava(() => salvarOsDois(api, fila, cid, Object.assign({ cidade: nomeCidade }, outro),
+        { did, titulo: nomeDocumento(), cidade: nomeCidade, conteudo, versao }));
+      versao = r.versao;
+      if (!desmontado) aplicar(Object.assign(est, await nucleo.chamar("ed_marcar_salvo", { conteudo, did })));
+      if (desmontado || !est.alterado) await recuperacao.apagar(chaveRecuperacao());
+      avisar(r.naFila ? "Sem conexão: a ligação ficou guardada neste navegador. Envio sozinho quando o servidor voltar."
+        : "Salvo no servidor.", r.naFila ? "info" : "ok", r.naFila ? 6000 : 2500);
+      return true;
+    } catch (e) {
+      await acao("ed_aplicar_enlace", { eq_id: id, enlace: enlaceAntes });
+      mensagem(titulo, (e.status === 409 ? "Outra pessoa salvou um dos dois locais agora há pouco." : e.message || String(e)) + "\n\n"
+        + (e.desfeito === false ? `Não consegui devolver ${outro.titulo} ao que era: abra esse local e confira o cabo.`
+          : "Nada mudou em nenhum dos dois locais. Volte para a cidade, abra de novo e tente outra vez."), "aviso");
+      return false;
+    } finally {
+      ocupado = false;
+      btSalvar.disabled = false;
+    }
   }
 
   async function acaoLigarCabo(id) {
@@ -638,18 +677,11 @@ export async function montar(raiz, ctx, rota) {
         { lat: la.lat, lon: la.lon, tipo: la.tipo, titulo: la.nome || destino.titulo }, inicial, K.perda_cabo_km);
     } catch (e) { ctx.erro(e, "Rota do cabo"); return; }
     if (!rota) return;
-    if (!(await precisaServidor("Ligar a outro local"))) return;
+    if (!(await precisaServidor("Ligar a outro local", destino.id))) return;
     const prep = await nucleo.chamar("ed_preparar_ligacao", { eq_id: id, conteudo_outro: dados.conteudo, did_outro: destino.id,
       titulo_outro: destino.titulo || destino.id, cabo_la: caboLa, pontos: rota.pontos });
-    try {
-      await api.salvar(cid, destino.id, prep.conteudo_outro, dados.versao);
-    } catch (e) {
-      if (e.status === 409) mensagem("Ligar a outro local", `Alguém acabou de salvar ${destino.titulo || destino.id}. Tente de novo.`, "aviso");
-      else ctx.erro(e, "Ligar a outro local");
-      return;
-    }
-    await acao("ed_aplicar_enlace", { eq_id: id, enlace: prep.enlace });
-    if (await salvar()) statusMsg(prep.msg);
+    if (await gravarLigacao("Ligar a outro local", id, prep.enlace, { did: destino.id, titulo: destino.titulo || destino.id,
+      cabo: prep.enlace.cabo, antes: dados.conteudo, novo: prep.conteudo_outro, versao: dados.versao })) statusMsg(prep.msg);
     carregarLigados();
   }
 
@@ -667,16 +699,16 @@ export async function montar(raiz, ctx, rota) {
     const titulo = eq.enlace.titulo || eq.enlace.diagrama;
     if (!(await confirmar("Desligar o cabo", `Desligar ${eq.nome} de ${titulo}?\n\nA rota no mapa e a ligação saem; as fusões de cada local continuam.`,
       { sim: "Desligar", perigo: true }))) return;
-    if (!(await precisaServidor("Desligar o cabo"))) return;
+    if (!(await precisaServidor("Desligar o cabo", eq.enlace.diagrama))) return;
+    const outro = { did: eq.enlace.diagrama, titulo, cabo: eq.enlace.cabo, antes: null, novo: null, versao: null };
     try {
-      const dados = await api.abrir(cid, eq.enlace.diagrama);
-      const novo = await nucleo.chamar("ed_desligar_no_outro", { conteudo_outro: dados.conteudo, cabo_la: eq.enlace.cabo });
-      if (novo) await api.salvar(cid, eq.enlace.diagrama, novo, dados.versao);
+      const dados = await api.abrir(cid, outro.did);
+      outro.novo = await nucleo.chamar("ed_desligar_no_outro", { conteudo_outro: dados.conteudo, cabo_la: outro.cabo });
+      Object.assign(outro, { antes: dados.conteudo, versao: dados.versao });
     } catch (e) {
       if (e.status !== 404) { ctx.erro(e, "Desligar o cabo"); return; }
     }
-    await acao("ed_aplicar_enlace", { eq_id: id, enlace: null });
-    await salvar();
+    await gravarLigacao("Desligar o cabo", id, null, outro);
   }
 
   // ------------------------------------------------------------ exportar
@@ -1093,6 +1125,6 @@ export async function montar(raiz, ctx, rota) {
     },
     desmontar,
     // para os testes
-    _teste: { acao, salvar, get est() { return est; }, desenho, cliquePorta, irPara },
+    _teste: { acao, salvar, gravarLigacao, get est() { return est; }, desenho, cliquePorta, irPara },
   };
 }
