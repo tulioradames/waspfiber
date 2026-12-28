@@ -185,6 +185,13 @@ export class Api {
     return (await this.pedir("POST", `/cidades/${enc(cid)}/tracados/remover`, { ids })).tracados;
   }
 
+  // ---------------- lixeira ----------------
+  lixeiraCidades() { return this.pedir("GET", "/lixeira"); }
+  restaurarCidade(lixo) { return this.pedir("POST", "/lixeira/restaurar", { lixo }); }
+  lixeiraDaCidade(cid) { return this.pedir("GET", `/cidades/${enc(cid)}/lixeira`); }
+  restaurarDiagrama(cid, lixo) { return this.pedir("POST", `/cidades/${enc(cid)}/lixeira/restaurar`, { lixo }); }
+  restaurarTracados(cid, ids) { return this.pedir("POST", `/cidades/${enc(cid)}/lixeira/restaurar`, { tracados: ids }); }
+
   // ---------------- imagens ----------------
   /** envia JPG/PNG; devolve {id, ...} */
   async enviarImagem(bytes, tipo) {

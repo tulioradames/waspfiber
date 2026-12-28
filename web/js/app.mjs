@@ -13,7 +13,7 @@ import { nucleo } from "./nucleo.mjs";
 import { el, limpar, icone, avisar, dialogo, mensagem, botao, creditos, quantos, confirmar, baixar } from "./ui.mjs";
 import * as fila from "./fila.mjs";
 
-export const VERSAO_WEB = "W1.1";
+export const VERSAO_WEB = "W1.2";
 const api = new Api();
 const raiz = document.getElementById("app");
 

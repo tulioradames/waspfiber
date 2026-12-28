@@ -329,6 +329,33 @@ export async function rodar({ checar, nucleo, api, dados }) {
       && eA.metros === eB.metros && Math.abs(eA.metros - comprimento(eA.rota)) < 0.5,
     "alterar rota do cabo: grava nos dois locais, mesmo se alguém salvou no meio", { a: eA.rota, metros: eA.metros });
     checar(!erros.length, "mapa da cidade: nenhum erro mostrado", erros);
+
+    // ---------------------------------------------- lixeira
+    const naLixeira = (t) => [...document.querySelectorAll(".dialogo .lista-lixeira .fila-item")].find((x) => x.textContent.includes(t));
+    const fecharLixeira = () => [...document.querySelectorAll(".dialogo")].pop().querySelector(".dialogo-pe [data-primario]").click();
+    const { lixeiraDaCidade, lixeiraCidades } = await import("../telas/inicio/lixeira.mjs");
+    const ceoK = est.itens.find((x) => x.titulo === "CEO K1");
+    await api.excluirDiagrama(cid, ceoK.id);
+    await api.removerTracados(cid, [trK.id]);
+    let lix = lixeiraDaCidade(ctx, { id: cid, titulo: "CG" });
+    const linhaCeo = await ate(() => naLixeira("CEO K1"));
+    checar(linhaCeo && linhaCeo.textContent.includes("Gestora Web") && naLixeira(trK.nome), "lixeira: mostra o local e o traçado, com quem excluiu",
+      linhaCeo && linhaCeo.textContent);
+    linhaCeo.querySelector("button").click();
+    checar(await ate(() => !naLixeira("CEO K1")), "lixeira: restaurado sai da lista");
+    naLixeira(trK.nome).querySelector("button").click();
+    await ate(() => !naLixeira(trK.nome));
+    fecharLixeira();
+    checar((await lix) === true && (await api.diagramas(cid)).some((x) => x.id === ceoK.id) && (await api.tracados(cid)).some((t) => t.id === trK.id),
+      "lixeira: local (mesmo id) e traçado voltam");
+    const tmp = await api.criarCidade("Trecho Lixeira", "", null, "backbone");
+    await api.excluirCidade(tmp.id);
+    lix = lixeiraCidades(ctx);
+    (await ate(() => naLixeira("Trecho Lixeira"))).querySelector("button").click();
+    await ate(() => !naLixeira("Trecho Lixeira"));
+    fecharLixeira();
+    checar((await lix) === true && (await api.cidades()).some((c) => c.id === tmp.id), "lixeira: backbone volta");
+    await api.excluirCidade(tmp.id);
     for (const i of est.itens.filter((x) => ["Poste K1", "CTO K1", "CEO K1"].includes(x.titulo))) await api.excluirDiagrama(cid, i.id);
     const trsFim = await api.tracados(cid);
     if (trsFim.length) await api.removerTracados(cid, trsFim.map((t) => t.id));

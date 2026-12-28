@@ -221,6 +221,34 @@ lix_c = os.path.join(dados, "empresas", "junior-telecom", "lixeira")
 checar(os.path.isdir(lix_c) and any(n.startswith(cid2["id"]) for n in os.listdir(lix_c)),
        "cidade vai pra lixeira (com os diagramas dela)")
 
+print("== lixeira: listar e restaurar (B1.12) ==")
+def _lx(metodo, caminho, corpo=None, quem=None):
+    return (quem or comum).pedir(metodo, "/api" + caminho, corpo)
+_lc = [x for x in _lx("GET", "/lixeira")["cidades"] if x["lixo"].startswith(cid2["id"])]
+checar(len(_lc) == 1 and _lc[0]["excluido_por"] == "Comum" and _lc[0]["excluido_em"], "lista a cidade excluida", _lc)
+_volta = _lx("POST", "/lixeira/restaurar", {"lixo": _lc[0]["lixo"]})
+_cj = ws._ler_json(os.path.join(dados, "empresas", "junior-telecom", "cidades", _volta["id"], "cidade.json"))
+checar(_volta["id"] == cid2["id"] and cid2["id"] in [x["id"] for x in c.cidades()] and "excluida_por" not in _cj,
+       "cidade volta com o mesmo id", _volta)
+checar(erro_de(lambda: _lx("POST", "/lixeira/restaurar", {"lixo": _lc[0]["lixo"]})).status == 404, "restaurar de novo: 404")
+_li = _lx("GET", "/cidades/%s/lixeira" % cid2["id"])["itens"]
+checar(len(_li) == 1 and _li[0]["titulo"] == "CTO Nova 02" and _li[0]["excluido_por"] == "Comum", "lista o local excluido", _li)
+_ocupa = c.criar_diagrama(cid2["id"], "CTO Velha", r_tmp.to_dict())
+_r2 = _lx("POST", "/cidades/%s/lixeira/restaurar" % cid2["id"], {"lixo": _li[0]["lixo"]})
+checar(_ocupa["id"] == d_tmp["id"] and _r2 == {"id": d_tmp["id"] + "-2", "mesmo_id": False}
+       and len(c.diagramas(cid2["id"])) == 2, "id ocupado: volta com -2 e nao apaga o outro", _r2)
+checar("excluido_por" not in c.abrir(cid2["id"], _r2["id"])["conteudo"].get("_servidor", {}), "restaurado sem a marca de excluido")
+for _ruim in ("../../outra/cidades/x-20261210-153000-a1b2c3", "x", "", None, 5, ["a"], "..", "cto-20261210-153000-a1b2c3/../y"):
+    for _rota in ("/lixeira/restaurar", "/cidades/%s/lixeira/restaurar" % cid2["id"]):
+        _e = erro_de(lambda: _lx("POST", _rota, {"lixo": _ruim}))
+        checar(_e and _e.status == 404, "lixo invalido em %s: 404" % _rota.split("/")[1], _ruim)
+c.excluir_cidade(cid2["id"])
+_mesma = c.criar_cidade(_cj["nome"], _cj.get("uf", ""))
+_lc = [x for x in _lx("GET", "/lixeira")["cidades"] if x["titulo"] == _cj["titulo"]]
+_e = erro_de(lambda: _lx("POST", "/lixeira/restaurar", {"lixo": _lc[0]["lixo"]}))
+checar(_e and _e.status == 409 and "Renomeie" in str(_e), "ja existe cidade com esse nome: 409 claro", str(_e))
+c.excluir_cidade(_mesma["id"])
+
 print("== bloqueio e backup (B0.40) ==")
 checar(ws.TRAVA_LOGIN is True and ws.MAX_ERROS_LOGIN == 10 and ws.BLOQUEIO_S == 60,
        "B1.9: a trava vem ligada: 10 senhas erradas -> espera 1 minuto")

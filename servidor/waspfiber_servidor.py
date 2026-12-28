@@ -55,6 +55,10 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     DELETE /api/cidades/<c>                  (B0.92: qualquer usuario; vai pra lixeira)
     POST /api/cidades/<c>/diagramas/<d>/renomear   {nome}
     DELETE /api/cidades/<c>/diagramas/<d>    (B0.92: qualquer usuario; vai pra lixeira)
+    GET  /api/lixeira                        (B1.12: cidades e backbones excluidos)
+    POST /api/lixeira/restaurar              {lixo}
+    GET  /api/cidades/<c>/lixeira            (B1.12: locais e tracados excluidos da cidade)
+    POST /api/cidades/<c>/lixeira/restaurar  {lixo} ou {tracados: [ids]}
                                              (B1.9: ?versao_base=N -> 409 se mudou depois)
     PUT  /api/cidades/<c>/diagramas/<d>/observacao  {texto, versao_base?} (B1.9: 409 se mudou)
 
@@ -91,7 +95,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.11"
+VERSAO_SERVIDOR = "B1.12"
 
 # W1.0: versao web (/app). Os arquivos ficam em ~/waspfiber-servidor/web (montados
 # por web/montar.py: telas, nucleo Python e as bibliotecas Pyodide e Leaflet).
@@ -169,6 +173,8 @@ COTA_IMAGENS_EMPRESA = int(float(os.environ.get("WASPFIBER_COTA_IMAGENS_GB", "2"
 IMAGENS_POR_HORA = 600
 # B1.9: o backup diario apaga da lixeira e do historico o que tem mais que isso
 DIAS_GUARDAR_LIXEIRA = 180
+# B1.12: nome na lixeira (o final aleatorio so existe desde a B1.9)
+RE_LIXO = re.compile(r"([a-z0-9][a-z0-9-]{0,79})-(\d{8})-(\d{6})(?:-[0-9a-f]{6})?")
 RE_ID_CLIENTE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 RE_LOGIN = re.compile(r"[a-z0-9._%+@-]{2,80}")
 MSG_USUARIOS_DEFEITO = ("O arquivo de usuários da empresa está com defeito no servidor: nada foi "
@@ -1993,7 +1999,152 @@ class Armazem:
             fotos = self._p_imagens_local(caminho)
             if os.path.isfile(fotos):
                 os.replace(fotos, os.path.join(lixeira, base + ".imagens.json"))
+            # B1.12: quem excluiu, pra tela da lixeira (ja esta la: se falhar, nada se perde)
+            try:
+                dados = _ler_obj(os.path.join(lixeira, base + EXTENSAO))
+                if dados:
+                    meta = dados.get("_servidor") if isinstance(dados.get("_servidor"), dict) else {}
+                    dados["_servidor"] = dict(meta, excluido_por=por)
+                    _gravar_json(os.path.join(lixeira, base + EXTENSAO), dados)
+            except OSError:
+                pass
         return {"ok": True}
+
+    # ---------------- lixeira (B1.12) ----------------
+    # Quem exclui e qualquer usuario da empresa; quem restaura tambem. O "lixo" e o
+    # nome na lixeira ("<id>-20261210-153000-a1b2c3"): so vale o que passa no
+    # padrao E esta na pasta da propria empresa/cidade.
+    @staticmethod
+    def _ler_lixo(lixo):
+        """(id original, "AAAA-MM-DD HH:MM") ou None se nao e nome de lixeira."""
+        m = RE_LIXO.fullmatch(lixo) if isinstance(lixo, str) else None
+        if not m:
+            return None
+        d, h = m.group(2), m.group(3)
+        return m.group(1), "%s-%s-%s %s:%s" % (d[:4], d[4:6], d[6:], h[:2], h[2:4])
+
+    def lixeira_cidades(self, empresa_id):
+        base = os.path.join(self._p_empresa(empresa_id), "lixeira")
+        itens = []
+        for nome in os.listdir(base) if os.path.isdir(base) else []:
+            lido = self._ler_lixo(nome)
+            dados = _ler_json(os.path.join(base, nome, "cidade.json")) if lido else None
+            if not isinstance(dados, dict):
+                continue
+            pasta_d = os.path.join(base, nome, "diagramas")
+            itens.append({"lixo": nome, "titulo": str(dados.get("titulo") or dados.get("nome") or lido[0]),
+                          "categoria": dados.get("categoria") or "cidade", "excluido_em": lido[1],
+                          "excluido_por": str(dados.get("excluida_por") or ""),
+                          "diagramas": len([n for n in os.listdir(pasta_d) if n.endswith(EXTENSAO)])
+                          if os.path.isdir(pasta_d) else 0})
+        return {"cidades": sorted(itens, key=lambda i: i["excluido_em"], reverse=True),
+                "dias": DIAS_GUARDAR_LIXEIRA}
+
+    def restaurar_cidade(self, empresa_id, lixo, por):
+        """Volta a pasta inteira (locais, fotos, tracados, historico e a lixeira dela)."""
+        lido = self._ler_lixo(lixo)
+        if not lido:
+            raise ErroApi(404, "Isso não está mais na lixeira.")
+        origem = os.path.join(self._p_empresa(empresa_id), "lixeira", lixo)
+        cidades = os.path.join(self._p_empresa(empresa_id), "cidades")
+        with self.trava_empresa(empresa_id):
+            dados = _ler_json(os.path.join(origem, "cidade.json"))
+            if not isinstance(dados, dict):
+                raise ErroApi(404, "Isso não está mais na lixeira.")
+            titulo, categoria = str(dados.get("titulo") or lido[0]), dados.get("categoria") or "cidade"
+            try:
+                self._titulo_livre(empresa_id, titulo, categoria=categoria)
+            except ErroApi:
+                raise ErroApi(409, "Já existe %s \"%s\". Renomeie e tente restaurar de novo." % (
+                    "o backbone" if categoria == "backbone" else "a cidade", titulo))
+            cid, n = lido[0], 1
+            while os.path.exists(os.path.join(cidades, cid)):
+                n += 1
+                cid = lido[0][:60 - len("-%d" % n)].rstrip("-") + "-%d" % n
+            for campo in ("excluida_por", "excluida_em"):
+                dados.pop(campo, None)
+            dados.update(restaurada_por=por, restaurada_em=time.strftime("%Y-%m-%d %H:%M:%S"))
+            os.makedirs(cidades, exist_ok=True)
+            os.replace(origem, os.path.join(cidades, cid))
+            _gravar_json(os.path.join(cidades, cid, "cidade.json"), dados)
+        if dados.get("mapa_id"):
+            self.pedir_mapa(dados["mapa_id"])
+        return {"id": cid, "titulo": titulo}
+
+    def lixeira_da_cidade(self, empresa_id, cidade_id):
+        p = self._p_cidade(empresa_id, cidade_id)
+        base, itens = os.path.join(p, "lixeira"), []
+        for nome in os.listdir(base) if os.path.isdir(base) else []:
+            lixo = nome[:-len(EXTENSAO)] if nome.endswith(EXTENSAO) else ""
+            lido = self._ler_lixo(lixo)
+            r = self._resumo(os.path.join(base, nome), lido[0]) if lido else None
+            if not r:
+                continue
+            meta = _ler_obj(os.path.join(base, nome)).get("_servidor")
+            fotos = _ler_obj(os.path.join(base, lixo + ".imagens.json")).get("imagens")
+            itens.append({"lixo": lixo, "titulo": r["titulo"], "tipo": r["tipo"], "erro": r["erro"],
+                          "equipamentos": r["equipamentos"], "fusoes": r["fusoes"],
+                          "fotos": len(fotos) if isinstance(fotos, list) else 0, "excluido_em": lido[1],
+                          "excluido_por": str((meta if isinstance(meta, dict) else {}).get("excluido_por") or "")})
+        trs = _ler_obj(os.path.join(p, "tracados-lixeira.json")).get("tracados")
+        trs = [{"id": t.get("id"), "nome": t.get("nome") or "", "cor": t.get("cor") or "",
+                "pontos": len(t.get("pontos") or []), "excluido_em": t.get("removido_em") or "",
+                "excluido_por": t.get("removido_por") or ""}
+               for t in (trs if isinstance(trs, list) else []) if isinstance(t, dict)]
+        return {"itens": sorted(itens, key=lambda i: i["excluido_em"], reverse=True),
+                "tracados": trs[::-1], "dias": DIAS_GUARDAR_LIXEIRA}
+
+    def restaurar_diagrama(self, empresa_id, cidade_id, lixo, por):
+        """Volta com o mesmo id quando ele esta livre: os cabos e o poste que apontam
+        pra ele voltam a funcionar. Senao entra com "-2", como um diagrama novo."""
+        lido = self._ler_lixo(lixo)
+        if not lido:
+            raise ErroApi(404, "Isso não está mais na lixeira.")
+        p = self._p_cidade(empresa_id, cidade_id)
+        origem = os.path.join(p, "lixeira", lixo + EXTENSAO)
+        with self.trava_empresa(empresa_id):
+            self._p_cidade(empresa_id, cidade_id)
+            if not os.path.isfile(origem):
+                raise ErroApi(404, "Isso não está mais na lixeira.")
+            did, n = lido[0], 1
+            pasta = os.path.join(p, "diagramas")
+            os.makedirs(pasta, exist_ok=True)
+            while os.path.exists(os.path.join(pasta, did + EXTENSAO)):
+                n += 1
+                did = "%s-%d" % (lido[0][:70].rstrip("-"), n)
+            destino = os.path.join(pasta, did + EXTENSAO)
+            fotos = os.path.join(p, "lixeira", lixo + ".imagens.json")
+            if os.path.isfile(fotos):          # antes: o diagrama nunca aparece sem as fotos
+                os.replace(fotos, self._p_imagens_local(destino))
+            os.replace(origem, destino)
+            dados = _ler_obj(destino)
+            if dados:                          # arquivo com defeito volta como estava
+                meta = dict(dados.get("_servidor") if isinstance(dados.get("_servidor"), dict) else {})
+                meta.pop("excluido_por", None)
+                dados["_servidor"] = dict(meta, restaurado_por=por,
+                                          restaurado_em=time.strftime("%Y-%m-%d %H:%M:%S"))
+                _gravar_json(destino, dados)
+        return {"id": did, "mesmo_id": did == lido[0]}
+
+    def restaurar_tracados(self, empresa_id, cidade_id, ids, por):
+        ids = set(_textos(ids, "tracados"))
+        caminho = self._p_tracados(empresa_id, cidade_id)
+        lixo = os.path.join(os.path.dirname(caminho), "tracados-lixeira.json")
+        with self.trava_empresa(empresa_id):
+            self._p_cidade(empresa_id, cidade_id)
+            guardados = _ler_obj(lixo).get("tracados")
+            guardados = [t for t in guardados if isinstance(t, dict)] if isinstance(guardados, list) else []
+            atuais = self.tracados(empresa_id, cidade_id)
+            tem = {t.get("id") for t in atuais}
+            voltam = [t for t in guardados if t.get("id") in ids and t.get("id") not in tem]
+            if not voltam:
+                raise ErroApi(404, "Isso não está mais na lixeira.")
+            if len(atuais) + len(voltam) > MAX_TRACADOS:
+                raise ErroApi(413, "Traçados demais nesta cidade (máximo %d)." % MAX_TRACADOS)
+            limpos = [{k: v for k, v in t.items() if k not in ("removido_por", "removido_em")} for t in voltam]
+            _gravar_json(caminho, {"tracados": atuais + limpos})    # primeiro volta, depois sai de la
+            _gravar_json(lixo, {"tracados": [t for t in guardados if t.get("id") not in ids]})
+        return {"ok": True, "restaurados": len(voltam)}
 
     def salvar_diagrama(self, empresa_id, cidade_id, diagrama_id, conteudo, versao_base,
                         por, forcar=False, com_imagens=False, quem=None):
@@ -2572,6 +2723,27 @@ class Manipulador(BaseHTTPRequestHandler):
                 with open(caminho, "rb") as arq:
                     return self._enviar_pagina(arq.read(), TIPO_DA_IMAGEM[rota[1].rsplit(".", 1)[1]],
                                                "private, max-age=31536000, immutable")
+            # B1.12: lixeira (listar e restaurar)
+            if rota == ["lixeira"] and metodo == "GET":
+                return self._responder(200, a.lixeira_cidades(emp))
+            if rota == ["lixeira", "restaurar"] and metodo == "POST":
+                lixo = self._corpo().get("lixo")
+                r = a.restaurar_cidade(emp, lixo, por)
+                a.auditar(emp, s["usuario"], "restaurar_cidade", r["id"], lixo=lixo)
+                return self._responder(200, r)
+            if len(rota) == 3 and rota[0] == "cidades" and rota[2] == "lixeira" and metodo == "GET":
+                return self._responder(200, a.lixeira_da_cidade(emp, rota[1]))
+            if len(rota) == 4 and rota[0] == "cidades" and rota[2:] == ["lixeira", "restaurar"] \
+                    and metodo == "POST":
+                d = self._corpo()
+                if d.get("tracados") is not None:
+                    r = a.restaurar_tracados(emp, rota[1], d["tracados"], por)
+                    a.auditar(emp, s["usuario"], "restaurar_tracados", rota[1], ids=d["tracados"])
+                else:
+                    r = a.restaurar_diagrama(emp, rota[1], d.get("lixo"), por)
+                    a.auditar(emp, s["usuario"], "restaurar_diagrama", "%s/%s" % (rota[1], r["id"]),
+                              lixo=d.get("lixo"))
+                return self._responder(200, r)
             if rota == ["usuarios"] and metodo == "GET":
                 return self._responder(200, {"usuarios": a.usuarios_ativos(emp)})
             if rota == ["cidades"]:

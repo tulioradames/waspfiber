@@ -12,6 +12,7 @@ import { botaoUsuario } from "./equipe.mjs";
 import { dialogoCidade } from "./cidades.mjs";
 import { dialogoNovoItem, dialogoObservacao, dialogoPoste, dialogoFotos, anexarFotos, verFoto,
   dialogoImportarKml, dialogoTracados, escolherCor, escolherDaLista, progresso } from "./dialogos.mjs";
+import { lixeiraDaCidade } from "./lixeira.mjs";
 import * as fila from "../../fila.mjs";
 import { tracarRota } from "../editor/mapa-editor.mjs";
 
@@ -56,6 +57,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
       { texto: "Importar KML/KMZ…", icone: "download", acao: () => importar(".kml,.kmz") },
       { texto: "Exportar KMZ", icone: "upload", acao: () => exportarKmz() },
       "-",
+      { texto: "Lixeira…", icone: "trash-2", acao: async () => { if (await lixeiraDaCidade(ctx, cidade) && vivo) recarregar(); } },
       { texto: "Excluir " + (backbone ? "o backbone" : "a cidade") + "…", icone: "trash-2", perigo: true,
         acao: () => excluirGrupo() },
     ]));
@@ -617,7 +619,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
     const avisoPoste = noPoste.length ? "\n\n" + quantos(noPoste.length, "equipamento preso nele", "equipamentos presos nele")
       + " ficam no lugar onde o poste está, sem o vínculo." : "";
     if (!(await confirmar("Excluir", "Excluir " + (i.tipo === "FALHA" ? "a " : "o ") + rotuloTipo(i.tipo) + " \"" + i.titulo
-        + "\"?\n\nVai pra lixeira do servidor (dá pra recuperar pelo administrador do servidor)." + avisoPoste,
+        + "\"?\n\nVai pra lixeira do servidor (dá pra restaurar em ⋯ > Lixeira)." + avisoPoste,
     { sim: "Excluir", perigo: true }))) return;
     try {
       // solta antes, na coordenada atual do poste
@@ -1081,7 +1083,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
   async function excluirTracados(lista_) {
     if (!lista_.length) return false;
     const texto = lista_.length === 1 ? "Excluir o traçado \"" + (lista_[0].nome || "") + "\"?" : "Excluir " + lista_.length + " traçados?";
-    if (!(await confirmar("Excluir traçado", texto + "\n\n(fica na lixeira do servidor)", { sim: "Excluir", perigo: true }))) return false;
+    if (!(await confirmar("Excluir traçado", texto + "\n\n(vai pra Lixeira: dá pra restaurar)", { sim: "Excluir", perigo: true }))) return false;
     try {
       tracados = await api.removerTracados(cid, lista_.map((t) => t.id));
       desenhar();
@@ -1137,7 +1139,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
     if (!(await confirmar("Excluir", "Excluir " + nome + " " + cidade.titulo
         + (qtd ? " e " + (qtd === 1 ? "o 1 item" : "os " + qtd + " itens") + " do mapa " + (ele ? "dele" : "dela") : "")
         + "?\n\n" + (ele ? "Ele" : "Ela") + " sai da lista de todo mundo da empresa e vai pra lixeira do servidor "
-        + "(dá pra recuperar pelo administrador do servidor).", { sim: "Excluir", perigo: true }))) return;
+        + "(dá pra restaurar pela Lixeira, na tela inicial).", { sim: "Excluir", perigo: true }))) return;
     try {
       await api.excluirCidade(cid);
       ctx.cidades = null;
