@@ -2,10 +2,11 @@
 // a rota de um cabo ate outro local (como o DialogRotaCabo do Windows).
 // Leaflet vem do proprio servidor (vendor/), sem CDN.
 
-import { el, dialogo, quantos, icone } from "../../ui.mjs";
+import { el, dialogo, quantos, icone, avisar } from "../../ui.mjs";
 
 const BASE = new URL("../../../vendor/leaflet-1.9.4/", import.meta.url).href;
 let leaflet = null;
+const MAX_VERTICES = 400;
 
 export async function carregarLeaflet() {
   if (!leaflet) {
@@ -92,15 +93,21 @@ export async function mapaDeMarcar(caixa, inicial, aoMarcar) {
  * Tracar a rota do cabo: comeca na origem, cada clique e um poste/esquina e
  * termina no destino. Arrastar um ponto move, clicar na linha poe um ponto no
  * meio, botao direito num ponto tira. Resolve com {pontos, metros} ou null.
+ * Sem origem e destino (tracado do KML) todos os pontos se mexem, inclusive as
+ * pontas. outros: [{lat, lon, tipo, titulo}] de referencia; clicar num deles
+ * passa a linha por ele.
  */
-export async function tracarRota(origem, destino, inicial = [], perdaKm = 0.35) {
+export async function tracarRota(origem, destino, inicial = [], perdaKm = 0.35, { titulo = "", cor = "#e8590c", outros = [] } = {}) {
+  const fixo = !!(origem && destino);
   const ini = (inicial || []).map((p) => [p[0], p[1]]);
-  let meio = ini.length > 2 ? ini.slice(1, -1) : [];
+  let meio = fixo ? (ini.length > 2 ? ini.slice(1, -1) : []) : ini;
   const historico = [];
   const caixaMapa = el("div", { class: "mapa-rota" });
   const info = el("span", { class: "ajuda" });
   const corpo = el("div", {},
-    el("p", { class: "ajuda" }, `Clique nos postes / esquinas por onde o cabo passa, na ordem, de ${origem.titulo} até ${destino.titulo}. `
+    el("p", { class: "ajuda" }, (fixo
+      ? `Clique nos postes / esquinas por onde o cabo passa, na ordem, de ${origem.titulo} até ${destino.titulo}. `
+      : "Clique fora da linha para continuar o traçado. ")
       + "Arraste um ponto para movê-lo, clique em cima da linha para pôr um ponto no meio e clique com o botão direito "
       + "num ponto para tirá-lo. Arrastar o mapa move; a roda do mouse dá zoom."),
     caixaMapa,
@@ -112,58 +119,91 @@ export async function tracarRota(origem, destino, inicial = [], perdaKm = 0.35) 
   let L = null;
   let linha = null;
   let vertices = [];
-  const pontos = () => [[origem.lat, origem.lon], ...meio, [destino.lat, destino.lon]];
+  let arrastando = false;
+  const pontos = () => (fixo ? [[origem.lat, origem.lon], ...meio, [destino.lat, destino.lon]] : meio.map((p) => [...p]));
   const guardar = () => { historico.push(meio.map((p) => [...p])); if (historico.length > 200) historico.shift(); };
-  function atualizar() {
+  const arredondar = (ll) => [+ll.lat.toFixed(7), +ll.lng.toFixed(7)];
+  function resumo(escondidos) {
+    const metros = distanciaRota(pontos());
+    const partes = [(metros >= 1000 ? (metros / 1000).toFixed(2) + " km" : metros.toFixed(0) + " m"), quantos(meio.length, "ponto")];
+    if (fixo) partes.push("perda do cabo " + (metros * perdaKm / 1000).toFixed(2) + " dB");
+    info.textContent = partes.join("  |  ").replace(/\./g, ",")
+      + (escondidos ? "  |  aproxime o mapa para ver os pontos" : "");
+  }
+  function inserirNaLinha(alvo) {
     const pts = pontos();
-    const metros = distanciaRota(pts);
-    info.textContent = [(metros >= 1000 ? (metros / 1000).toFixed(2) + " km" : metros.toFixed(0) + " m"),
-      quantos(meio.length, "ponto"), "perda do cabo " + (metros * perdaKm / 1000).toFixed(2) + " dB"]
-      .join("  |  ").replace(/\./g, ",");
-    if (!mapa) return;
-    if (linha) linha.remove();
+    let melhor = 0;
+    let menor = Infinity;
+    for (let i = 1; i < pts.length; i++) {
+      const d = distSeg(mapa, alvo, pts[i - 1], pts[i]);
+      if (d < menor) { menor = d; melhor = i - 1; }
+    }
+    guardar();
+    meio.splice(fixo ? melhor : melhor + 1, 0, arredondar(alvo));
+    atualizar();
+  }
+  // tracado de KML pode ter milhares de pontos: so entram os que estao na tela
+  function desenharVertices() {
     for (const v of vertices) v.remove();
     vertices = [];
-    linha = L.polyline(pts, { color: "#e8590c", weight: 4 }).addTo(mapa);
-    linha.on("click", (ev) => {
-      L.DomEvent.stop(ev);
-      // poe o ponto no trecho mais perto do clique
-      const alvo = ev.latlng;
-      let melhor = 0;
-      let menor = Infinity;
-      for (let i = 1; i < pts.length; i++) {
-        const d = distSeg(mapa, alvo, pts[i - 1], pts[i]);
-        if (d < menor) { menor = d; melhor = i - 1; }
-      }
-      guardar();
-      meio.splice(melhor, 0, [+alvo.lat.toFixed(7), +alvo.lng.toFixed(7)]);
-      atualizar();
-    });
-    meio.forEach((p, i) => {
-      const v = L.marker(p, { draggable: true, keyboard: false,
-        icon: L.divIcon({ html: el("div", { class: "vertice-rota" }), className: "", iconSize: [12, 12], iconAnchor: [6, 6] }) })
+    const area = mapa.getBounds().pad(0.1);
+    const visiveis = [];
+    meio.forEach((p, i) => { if (area.contains(p)) visiveis.push(i); });
+    if (visiveis.length > MAX_VERTICES) { resumo(true); return; }
+    for (const i of visiveis) {
+      const v = L.marker(meio[i], { draggable: true, keyboard: false, zIndexOffset: 1000,
+        icon: L.divIcon({ html: el("div", { class: "vertice-rota", style: { borderColor: cor } }), className: "", iconSize: [12, 12], iconAnchor: [6, 6] }) })
         .addTo(mapa);
-      v.on("dragstart", guardar);
+      v.on("dragstart", () => { arrastando = true; guardar(); });
       v.on("drag", (ev) => { meio[i] = [ev.latlng.lat, ev.latlng.lng]; linha.setLatLngs(pontos()); });
-      v.on("dragend", () => { meio[i] = meio[i].map((x) => +x.toFixed(7)); atualizar(); });
+      v.on("dragend", () => { arrastando = false; meio[i] = meio[i].map((x) => +x.toFixed(7)); atualizar(); });
       v.on("contextmenu", (ev) => { L.DomEvent.stop(ev); guardar(); meio.splice(i, 1); atualizar(); });
       vertices.push(v);
-    });
+    }
+    resumo(false);
+  }
+  function atualizar() {
+    if (!mapa) { resumo(false); return; }
+    if (linha) linha.remove();
+    linha = L.polyline(pontos(), { color: cor, weight: 4 }).addTo(mapa);
+    linha.on("click", (ev) => { L.DomEvent.stop(ev); inserirNaLinha(ev.latlng); });
+    desenharVertices();
   }
   function desfazer() { if (historico.length) { meio = historico.pop(); atualizar(); } }
   function limpar() { if (meio.length) { guardar(); meio = []; atualizar(); } }
-  const promessa = dialogo({ titulo: `Rota do cabo: ${origem.titulo} → ${destino.titulo}`, corpo, classe: "muito-largo",
-    botoes: [{ texto: "Cancelar", valor: null }, { texto: "OK", valor: "ok", primario: true }] });
-  ({ mapa, L } = await novoMapa(caixaMapa, [origem.lat, origem.lon], 16));
-  pino(L, origem.lat, origem.lon, origem.tipo, origem.titulo).addTo(mapa);
-  pino(L, destino.lat, destino.lon, destino.tipo, destino.titulo).addTo(mapa);
-  mapa.on("click", (ev) => { guardar(); meio.push([+ev.latlng.lat.toFixed(7), +ev.latlng.lng.toFixed(7)]); atualizar(); });
-  setTimeout(() => {
-    mapa.invalidateSize();
-    mapa.fitBounds(L.latLngBounds(pontos()), { padding: [60, 60], maxZoom: 18 });
-  }, 60);
+  const promessa = dialogo({ titulo: titulo || `Rota do cabo: ${origem.titulo} → ${destino.titulo}`, corpo, classe: "muito-largo",
+    botoes: [{ texto: "Cancelar", valor: null }, { texto: "OK", valor: "ok", primario: true }],
+    antesDeFechar: () => {
+      if (pontos().length >= 2) return true;
+      avisar("O traçado precisa de pelo menos 2 pontos.");
+      return false;
+    } });
+  const centro = fixo ? [origem.lat, origem.lon] : ini[0] || [-7.23, -35.88];
+  ({ mapa, L } = await novoMapa(caixaMapa, centro, 16));
+  for (const o of outros) {
+    const m = pino(L, o.lat, o.lon, o.tipo, o.titulo).setOpacity(0.75).addTo(mapa);
+    m.on("click", (ev) => {
+      L.DomEvent.stop(ev);
+      const pts = pontos();
+      const aqui = L.latLng(o.lat, o.lon);
+      if (pts.some((p, i) => i && distSeg(mapa, aqui, pts[i - 1], p) < 8)) inserirNaLinha(aqui);
+      else { guardar(); meio.push(arredondar(aqui)); atualizar(); }
+    });
+  }
+  if (fixo) {
+    pino(L, origem.lat, origem.lon, origem.tipo, origem.titulo).addTo(mapa);
+    pino(L, destino.lat, destino.lon, destino.tipo, destino.titulo).addTo(mapa);
+  }
+  mapa.on("click", (ev) => { guardar(); meio.push(arredondar(ev.latlng)); atualizar(); });
+  mapa.on("moveend", () => { if (!arrastando) desenharVertices(); });
   atualizar();
+  const enquadrar = setTimeout(() => {
+    mapa.invalidateSize();
+    const pts = pontos();
+    if (pts.length) mapa.fitBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 18 });
+  }, 60);
   const r = await promessa;
+  clearTimeout(enquadrar);
   mapa.remove();
   if (r !== "ok") return null;
   const pts = pontos();

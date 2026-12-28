@@ -22,7 +22,17 @@ async function pngDeTeste(cor = "#00776b") {
   return new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer());
 }
 
+async function carregarCss() {
+  // sem o CSS o mapa da janela de rota fica com altura zero
+  await Promise.all(["app", "inicio", "editor"].map((n) => new Promise((ok) => {
+    const l = document.createElement("link");
+    Object.assign(l, { rel: "stylesheet", href: new URL(`../../css/${n}.css`, import.meta.url).href, onload: ok, onerror: ok });
+    document.head.append(l);
+  })));
+}
+
 export async function rodar({ checar, nucleo, api, dados }) {
+  await carregarCss();
   const cid = dados.cidade;
 
   // ------------------------------------------------ ponte_mapa: coordenadas
@@ -252,6 +262,68 @@ export async function rodar({ checar, nucleo, api, dados }) {
     checar(posteK && ctoK && ctoK.poste === posteK.id, "importar KMZ: a CTO nasce presa no poste do arquivo",
       { poste: ctoK && ctoK.poste });
     checar(raiz.querySelectorAll(".leaflet-overlay-pane path").length >= 2, "mapa da cidade: desenha o traçado importado");
+
+    // ---------------------------------------------- alterar a forma das linhas
+    const abrirRota = () => ate(() => document.querySelector(".dialogo .mapa-rota .leaflet-overlay-pane path")
+      && document.querySelector(".dialogo .mapa-rota"));
+    const okRota = () => document.querySelector(".dialogo .dialogo-pe [data-primario]").click();
+    const clicarNoMapa = (caixa, dx, dy) => {
+      const q = caixa.getBoundingClientRect();
+      const op = { bubbles: true, cancelable: true, view: window, clientX: q.left + dx, clientY: q.top + dy };
+      for (const tipo of ["mousedown", "mouseup", "click"]) caixa.dispatchEvent(new MouseEvent(tipo, op));
+    };
+    const trK = est.tracados[0];
+    let pend = vista._alterarTracado(trK);
+    let caixaRota = await abrirRota();
+    await esperar(500);
+    let nv = caixaRota.querySelectorAll(".vertice-rota").length;
+    checar(nv === trK.pontos.length, "alterar traçado: todos os pontos se mexem, inclusive as pontas", nv);
+    caixaRota.querySelector(".vertice-rota").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window }));
+    checar(caixaRota.querySelectorAll(".vertice-rota").length === nv - 1, "alterar traçado: botão direito tira o ponto");
+    clicarNoMapa(caixaRota, 90, 90);
+    await esperar(400);
+    checar(caixaRota.querySelectorAll(".vertice-rota").length === nv, "alterar traçado: clicar no mapa continua a linha");
+    okRota();
+    const mudouTr = await pend;
+    const trServ = (await api.tracados(cid)).find((t) => t.id === trK.id);
+    checar(mudouTr && trServ.pontos.length === nv && JSON.stringify(trServ.pontos[0]) === JSON.stringify(trK.pontos[1]),
+      "alterar traçado: grava os pontos no servidor", trServ.pontos);
+    pend = vista._alterarTracado(trServ);
+    caixaRota = await abrirRota();
+    await esperar(300);
+    okRota();
+    checar((await pend) === false, "alterar traçado: OK sem mexer não grava");
+
+    const [idA, idB] = [dados.diagramas["CEO-01"], dados.diagramas["CTO-02"]];
+    const cabo = (id, outro, caboOutro) => ({ id, nome: "Cabo Rota", tipo: "CABO", num_portas: 12, fibras_por_tubo: 12,
+      enlace: { diagrama: outro, cabo: caboOutro, titulo: "x", saida: "A", saida_outro: "A", rota: [], metros: 1 } });
+    const pontaDe = (id) => { const x = est.itens.find((k) => k.id === id); return [x.lat, x.lon]; };
+    const rotaIni = [pontaDe(idA), [-7.2290, -35.8800], pontaDe(idB)];
+    for (const [did, c, rt] of [[idA, cabo("rotaA", idB, "rotaB"), rotaIni], [idB, cabo("rotaB", idA, "rotaA"), [...rotaIni].reverse()]]) {
+      const doc = await api.abrir(cid, did);
+      c.enlace.rota = rt;
+      doc.conteudo.equipamentos = [...(doc.conteudo.equipamentos || []), c];
+      await api.salvar(cid, did, doc.conteudo, doc.versao);
+    }
+    const itA = (await api.diagramas(cid)).find((k) => k.id === idA);
+    const caboA = (itA.cabos || []).find((k) => k.id === "rotaA");
+    checar(caboA && caboA.enlace.rota.length === 3, "alterar rota do cabo: preparo do teste", itA.cabos);
+    pend = vista._alterarRotaCabo(itA, caboA);
+    caixaRota = await abrirRota();
+    await esperar(500);
+    checar(caixaRota.querySelectorAll(".vertice-rota").length === 1, "alterar rota do cabo: só o meio se mexe");
+    clicarNoMapa(caixaRota, 80, 80);
+    // alguem salva um dos diagramas com a janela aberta
+    const meioTempo = await api.abrir(cid, idA);
+    await api.salvar(cid, idA, meioTempo.conteudo, meioTempo.versao);
+    await esperar(400);
+    okRota();
+    const mudouCabo = await pend;
+    const enlDe = async (did, id) => (await api.abrir(cid, did)).conteudo.equipamentos.find((e) => e.id === id).enlace;
+    const [eA, eB] = [await enlDe(idA, "rotaA"), await enlDe(idB, "rotaB")];
+    checar(mudouCabo && eA.rota.length === 4 && JSON.stringify(eA.rota) === JSON.stringify([...eB.rota].reverse())
+      && eA.metros === eB.metros && Math.abs(eA.metros - comprimento(eA.rota)) < 0.5,
+    "alterar rota do cabo: grava nos dois locais, mesmo se alguém salvou no meio", { a: eA.rota, metros: eA.metros });
     checar(!erros.length, "mapa da cidade: nenhum erro mostrado", erros);
     for (const i of est.itens.filter((x) => ["Poste K1", "CTO K1", "CEO K1"].includes(x.titulo))) await api.excluirDiagrama(cid, i.id);
     const trsFim = await api.tracados(cid);

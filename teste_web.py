@@ -8,6 +8,9 @@ navegador. Sai com 1 se alguma checagem falhar.
 
     python teste_web.py               (monta e testa)
     python teste_web.py --sem-montar  (usa o build/web que ja existe)
+    python teste_web.py --so inicio   (so um arquivo de js/testes; pra rodar varios ao
+                                      mesmo tempo, uma copia do build pra cada um em
+                                      WASPFIBER_TESTE_BUILD, com --sem-montar)
     python teste_web.py --print "#/cidade/<cid>" tela.png [1400x900] [--js "codigo"]
                                       (entra com o usuario de teste, espera a tela
                                       carregar, roda o JS e tira um print; no Git
@@ -29,7 +32,7 @@ import threading
 import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-WEB = os.path.join(AQUI, "build", "web")
+WEB = os.environ.get("WASPFIBER_TESTE_BUILD") or os.path.join(AQUI, "build", "web")
 os.environ["APPDATA"] = tempfile.mkdtemp(prefix="waspfiber_appdata_")
 os.environ["WASPFIBER_WEB"] = WEB
 sys.path.insert(0, os.path.join(AQUI, "servidor"))
@@ -158,6 +161,8 @@ def tirar_print(url, arquivo, tamanho="1400x900", antes=None):
 
 
 def main():
+    for saida in (sys.stdout, sys.stderr):    # com a saida num arquivo o Windows usa cp1252
+        saida.reconfigure(encoding="utf-8", errors="replace")
     if "--sem-montar" not in sys.argv:
         import montar
         montar.montar(WEB)
@@ -186,7 +191,8 @@ def main():
             return
     print("== versao web no navegador (%s) ==" % os.path.basename(navegador()))
     t0 = time.time()
-    linhas, falhas = rodar_no_navegador(url + "/app/teste.html")
+    so = "#so=" + sys.argv[sys.argv.index("--so") + 1] if "--so" in sys.argv else ""
+    linhas, falhas = rodar_no_navegador(url + "/app/teste.html" + so)
     if falhas is None:
         print("  [FALHA] o navegador nao terminou os testes em %d s" % TEMPO_MAX)
         sys.exit(1)

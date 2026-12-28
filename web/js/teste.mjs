@@ -30,7 +30,8 @@ if (location.hash.startsWith("#ir=")) {
     await api.entrar(dados.email, dados.senha, false);
     checar(!!api.token, "entra no servidor de teste");
     // cada tela tem o seu arquivo de testes em js/testes/
-    for (const nome of ["ponte", "editor", "inicio"]) {
+    const so = location.hash.startsWith("#so=") ? location.hash.slice(4) : "";
+    for (const nome of so ? [so] : ["ponte", "editor", "inicio"]) {
       let mod = null;
       try { mod = await import("./testes/" + nome + ".mjs"); } catch (e) {
         if (!String(e).includes("Failed to fetch") && !String(e).includes("404")) checar(false, "testes/" + nome + ".mjs carrega", String(e));

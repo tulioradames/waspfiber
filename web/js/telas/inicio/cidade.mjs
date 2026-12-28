@@ -12,6 +12,7 @@ import { botaoUsuario } from "./equipe.mjs";
 import { dialogoCidade } from "./cidades.mjs";
 import { dialogoNovoItem, dialogoObservacao, dialogoPoste, dialogoFotos, anexarFotos, verFoto,
   dialogoImportarKml, dialogoTracados, escolherCor, escolherDaLista, progresso } from "./dialogos.mjs";
+import { tracarRota } from "../editor/mapa-editor.mjs";
 
 const ORDEM_TIPOS = ["POP", "CEO", "CTO", "RESERVA", "FALHA", "POSTE"];
 const MAX_FOTOS_FICHA = 4;
@@ -223,6 +224,8 @@ export async function montarCidade(area, ctx, rota, anterior) {
             { titulo: (c.nome || "Cabo") + "  ·  " + (c.fibras || "?") + " fibras  ·  " + distanciaTexto(metros) },
             { texto: "Abrir " + i.titulo, icone: "folder-open", acao: () => abrirItem(i.id) },
             { texto: "Abrir " + outro, icone: "folder-open", desativado: !item(enl.diagrama), acao: () => abrirItem(enl.diagrama) },
+            "-",
+            { texto: "Alterar traçado…", icone: "route", desativado: !item(enl.diagrama), acao: () => alterarRotaCabo(i, c) },
           ]);
         };
         linha.on("click", abrirCabo);
@@ -963,12 +966,90 @@ export async function montarCidade(area, ctx, rota, anterior) {
       tr.pasta ? { texto: tr.pasta, icone: "folder-open", desativado: true } : null,
       tr.obs ? { texto: tr.obs.split("\n")[0].slice(0, 70), icone: "message-square-text", desativado: true } : null,
       "-",
+      { texto: "Alterar traçado…", icone: "route", acao: () => alterarTracado(tr) },
       { texto: "Renomear…", icone: "pencil", acao: () => renomearTracado(tr) },
       { texto: "Mudar a cor…", icone: "layers", acao: () => corTracados([tr]) },
       { texto: "Todos os traçados…", icone: "list", acao: () => abrirTracados() },
       "-",
       { texto: "Excluir traçado", icone: "trash-2", perigo: true, acao: () => excluirTracados([tr]) },
     ]);
+  }
+
+  /** os locais da cidade, pra servir de referencia ao mexer numa linha */
+  function referencias(menos = []) {
+    return itens.filter((i) => !menos.includes(i.id) && !i.poste && !i.junto_de && i.tem_coordenada && i.lat !== null && i.lat !== undefined)
+      .map((i) => ({ lat: i.lat, lon: i.lon, tipo: i.tipo, titulo: i.titulo }));
+  }
+
+  async function alterarTracado(tr) {
+    try {
+      const r = await tracarRota(null, null, tr.pontos, undefined, { titulo: "Alterar traçado: " + (tr.nome || "Traçado"),
+        cor: tr.cor || COR_TRACADO, outros: referencias() });
+      if (!r || JSON.stringify(r.pontos) === JSON.stringify(tr.pontos.map((p) => [p[0], p[1]]))) return false;
+      tracados = await api.alterarTracado(cid, tr.id, { pontos: r.pontos });
+      if (!vivo) return true;
+      desenhar();
+      avisar("Traçado alterado.", "ok");
+      return true;
+    } catch (e) { ctx.erro(e, "Alterar traçado"); return false; }
+  }
+
+  /** mexe na rota de um cabo entre locais e grava (com a metragem) nos dois diagramas */
+  async function alterarRotaCabo(i, c) {
+    const TITULO = "Alterar traçado";
+    const idB = c.enlace.diagrama;
+    const enlaceDe = (doc, cabo, outroDid, outroCabo) => {
+      const enl = ((doc.conteudo.equipamentos || []).find((e) => e.id === cabo) || {}).enlace;
+      return enl && enl.diagrama === outroDid && enl.cabo === outroCabo ? enl : null;
+    };
+    const naoLigado = () => mensagem(TITULO, "Este cabo não está mais ligado nos dois locais. "
+      + "Abra o diagrama e ligue o cabo de novo.", "aviso");
+    // so o enlace muda: se alguem salvou o diagrama no meio, poe a rota na versao nova
+    async function gravar(did, doc, cabo, outroDid, outroCabo, pontos, metros) {
+      for (let vez = 0; ; vez++) {
+        const enl = enlaceDe(doc, cabo, outroDid, outroCabo);
+        if (!enl) return false;
+        Object.assign(enl, { rota: pontos, metros });
+        try { await api.salvar(cid, did, doc.conteudo, doc.versao); return true; } catch (e) {
+          if (e.status !== 409 || vez >= 2) throw e;
+          doc = await api.abrir(cid, did);
+        }
+      }
+    }
+    let gravou = false;
+    try {
+      const [docA, docB] = await Promise.all([api.abrir(cid, i.id), api.abrir(cid, idB)]);
+      const enlA = enlaceDe(docA, c.id, idB, c.enlace.cabo);
+      if (!enlA || !enlaceDe(docB, c.enlace.cabo, i.id, c.id)) { naoLigado(); return false; }
+      const ponta = (did, doc) => {
+        const noMapa = item(did) || {};
+        const local = doc.conteudo.local || {};
+        const temLugar = noMapa.lat !== null && noMapa.lat !== undefined;
+        return { lat: temLugar ? noMapa.lat : local.lat, lon: temLugar ? noMapa.lon : local.lon,
+          tipo: noMapa.tipo || local.tipo, titulo: noMapa.titulo || local.nome || did };
+      };
+      const origem = ponta(i.id, docA);
+      const destino = ponta(idB, docB);
+      if ([origem.lat, destino.lat].some((v) => v === null || v === undefined)) {
+        mensagem(TITULO, "Os dois locais precisam estar marcados no mapa.", "aviso");
+        return false;
+      }
+      const rotaA = (enlA.rota || []).map((p) => [p[0], p[1]]);
+      // a rota de A comeca em A; se veio ao contrario (dado antigo), desvira
+      const aqui = [origem.lat, origem.lon];
+      if (rotaA.length >= 2 && comprimento([rotaA[0], aqui]) > comprimento([rotaA[rotaA.length - 1], aqui])) rotaA.reverse();
+      const r = await tracarRota(origem, destino, rotaA, undefined, {
+        titulo: TITULO + ": " + (c.nome || "cabo") + " (" + origem.titulo + " → " + destino.titulo + ")",
+        outros: referencias([i.id, idB]) });
+      if (!r || JSON.stringify(r.pontos) === JSON.stringify(rotaA)) return false;
+      const okB = await gravar(idB, docB, c.enlace.cabo, i.id, c.id, [...r.pontos].reverse(), r.metros);
+      gravou = okB;
+      if (!okB || !(await gravar(i.id, docA, c.id, idB, c.enlace.cabo, r.pontos, r.metros))) { naoLigado(); return false; }
+      avisar("Traçado alterado: " + distanciaTexto(r.metros) + ".", "ok");
+      return true;
+    } catch (e) { ctx.erro(e, TITULO); return false; } finally {
+      if (gravou && vivo) await recarregar();
+    }
   }
 
   async function renomearTracado(tr) {
@@ -1114,6 +1195,8 @@ export async function montarCidade(area, ctx, rota, anterior) {
     // usado pelos testes
     _estado: () => ({ itens, tracados, selId, pinos: pinos.size }),
     _importar: executarImportacao,
+    _alterarTracado: alterarTracado,
+    _alterarRotaCabo: alterarRotaCabo,
   };
 }
 
