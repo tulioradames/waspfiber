@@ -39,6 +39,7 @@ API (JSON; depois do login: cabecalho  Authorization: Bearer <token>):
     POST /api/pedidos/aprovar          (gestor) {email, papel: "gestor"|"tecnico"}
     POST /api/usuarios/desativar       (B1.9, gestor) {login} - derruba as sessoes da pessoa
     POST /api/usuarios/ativar          (B1.9, gestor) {login}
+    POST /api/usuarios/papel           (B1.14, gestor) {login, papel: "gestor"|"tecnico"}
     POST /api/cidades/<c>/tecnicos     (B0.50, admin) {tecnicos: [login...]}
     GET  /api/cidades/<c>/mapa         (B0.50) mapa de ruas so da cidade (aceita Range)
     GET  /api/empresas                       (publico: nome e dominio de e-mail)
@@ -89,6 +90,7 @@ import sys
 import tarfile
 import threading
 import time
+import traceback
 import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -96,7 +98,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waspfiber_site as site      # B0.84: site de download e versoes publicadas
 
-VERSAO_SERVIDOR = "B1.13"
+VERSAO_SERVIDOR = "B1.14"
 
 # W1.0: versao web (/app). Os arquivos ficam em ~/waspfiber-servidor/web (montados
 # por web/montar.py: telas, nucleo Python e as bibliotecas Pyodide e Leaflet).
@@ -1066,6 +1068,34 @@ class Armazem:
                 self._esquecer_acessos(empresa_id, login)
         self.auditar(empresa_id, quem, "ativar_usuario" if ativo else "desativar_usuario", login)
         return {"ok": True, "login": login, "status": conta["status"]}
+
+    def definir_papel_usuario(self, empresa_id, login, papel, quem):
+        """B1.14: administrador ou gestor define o nivel de alguem da equipe. Vale na
+        hora: sessao() usa o papel de agora. Administrador so pela linha de comando."""
+        login = (login or "").strip().lower()
+        if papel not in PAPEIS_LIBERAR:
+            raise ErroApi(400, "Escolha gestor ou técnico.")
+        with self.trava:
+            usuarios = self._usuarios(empresa_id)
+            conta = usuarios.get(login)
+            # quem perdeu o nivel enquanto este pedido esperava a trava nao muda mais ninguem
+            if not eh_gestor((usuarios.get(quem) or {}).get("papel")):
+                raise ErroApi(403, "Só administradores e gestores definem o nível das contas.")
+            if conta is None:
+                raise ErroApi(404, "Usuário não encontrado.")
+            if login == quem:
+                raise ErroApi(400, "Você não pode mudar o seu próprio nível.")
+            if conta.get("papel") == "admin":
+                raise ErroApi(403, "O nível do administrador não muda por aqui.")
+            if conta.get("status", "ativo") != "ativo":
+                raise ErroApi(409, "Esta conta não está ativa.")
+            antes = conta.get("papel", "usuario")
+            conta["papel"] = papel
+            if papel != antes:
+                self._gravar_usuarios(empresa_id, usuarios)
+        if papel != antes:
+            self.auditar(empresa_id, quem, "papel_" + papel, login)
+        return {"ok": True, "login": login, "papel": papel}
 
     def _confirmar_por_email(self):
         """B1.9: o Criar conta confirma o e-mail (ligado e com SMTP configurado)."""
@@ -2680,7 +2710,11 @@ class Manipulador(BaseHTTPRequestHandler):
         """Manda o arquivo em pedacos; com "Range: bytes=N-" continua de onde parou.
         B0.91: tambem "bytes=N-M" (o celular baixa o mapa em varias faixas ao
         mesmo tempo - o Funnel limita a velocidade de cada conexao)."""
-        st = os.stat(caminho)
+        # B1.14: abre ANTES dos cabecalhos: se nao der, ainda da pra responder o erro
+        with open(caminho, "rb") as arq:
+            self._enviar_aberto(arq, os.stat(caminho), versao, tipo, nome)
+
+    def _enviar_aberto(self, arq, st, versao, tipo, nome):
         total = st.st_size
         # ETag forte: muda se o arquivo for trocado (mesmo com o mesmo nome/versao)
         etag = '"%s-%x-%x"' % (re.sub(r"[^A-Za-z0-9._-]", "", str(versao)), total, st.st_mtime_ns)
@@ -2717,16 +2751,15 @@ class Manipulador(BaseHTTPRequestHandler):
         if self.command == "HEAD":
             return
         falta = fim - inicio + 1
-        with open(caminho, "rb") as arq:
-            arq.seek(inicio)
-            while falta > 0:
-                # B1.9: 64 KiB - o timeout do socket vale pro sendall inteiro: bloco
-                # pequeno nao derruba celular lento (4 faixas de ~30 KB/s cada)
-                bloco = arq.read(min(1 << 16, falta))
-                if not bloco:
-                    break
-                self.wfile.write(bloco)
-                falta -= len(bloco)
+        arq.seek(inicio)
+        while falta > 0:
+            # B1.9: 64 KiB - o timeout do socket vale pro sendall inteiro: bloco
+            # pequeno nao derruba celular lento (4 faixas de ~30 KB/s cada)
+            bloco = arq.read(min(1 << 16, falta))
+            if not bloco:
+                break
+            self.wfile.write(bloco)
+            falta -= len(bloco)
         if falta > 0:                  # o arquivo encolheu: quem baixa ve a conexao cair
             self.close_connection = True
 
@@ -2830,6 +2863,12 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._responder(200, a.definir_status_usuario(
                     emp, _texto(d.get("login"), "login"), rota[1] == "ativar",
                     quem=s["usuario"], papel_quem=s.get("papel")))
+            if rota == ["usuarios", "papel"] and metodo == "POST":
+                if not eh_gestor(s.get("papel")):
+                    raise ErroApi(403, "Só administradores e gestores definem o nível das contas.")
+                d = self._corpo()
+                return self._responder(200, a.definir_papel_usuario(
+                    emp, _texto(d.get("login"), "login"), _texto(d.get("papel"), "papel"), s["usuario"]))
             admin = eh_gestor(s.get("papel"))
             if rota == ["municipios"] and metodo == "GET":
                 return self._responder(200, {"ufs": [u for u in ESTADOS_ATENDIDOS
@@ -2980,7 +3019,8 @@ class Manipulador(BaseHTTPRequestHandler):
             # sinal): nao ha a quem responder - nao tenta mandar 500 nem suja o log
             self.close_connection = True
         except Exception as erro:   # nunca derruba o servidor
-            self.log_message("ERRO %r", erro)
+            onde = traceback.extract_tb(erro.__traceback__)[-1:]
+            self.log_message("ERRO %r em %s", erro, ", ".join("%s:%s" % (q.name, q.lineno) for q in onde))
             if self._cabecalho_enviado:
                 # B1.12: a resposta ja comecou: um JSON de erro aqui entraria no meio do
                 # arquivo baixado. Fecha, e quem baixa sabe que veio incompleto

@@ -1,5 +1,5 @@
 // W1.0: a pessoa logada (menu do topo) e a equipe da empresa: pedidos de acesso,
-// desativar/ativar contas (so gestores - o servidor confere de novo).
+// nivel (gestor/tecnico), desativar/ativar contas (so gestores - o servidor confere de novo).
 import { el, icone, menuDe, dialogo, confirmar, perguntar, avisar, limpar } from "../../ui.mjs";
 import { textoErro } from "./comum.mjs";
 
@@ -70,7 +70,9 @@ export async function dialogoEquipe(ctx) {
       }
       corpo.append(lista);
     }
-    corpo.append(el("h3", { class: "secao" }, "Pessoas com acesso (" + usuarios.length + ")"));
+    corpo.append(el("h3", { class: "secao" }, "Pessoas com acesso (" + usuarios.length + ")"),
+      el("p", { class: "ajuda" }, "Gestor: cuida da equipe (libera acessos, define o nível e desativa contas). "
+        + "Técnico: usa todas as ferramentas, sem mexer na equipe."));
     const tabela = el("div", { class: "cartoes" });
     for (const u of usuarios) {
       const souEu = u.login === ctx.eu.usuario;
@@ -78,7 +80,9 @@ export async function dialogoEquipe(ctx) {
         el("span", { class: "avatar pequeno" }, iniciais(u.nome || u.login)),
         el("div", { class: "meio" }, el("div", { class: "nome" }, (u.nome || u.login) + (souEu ? "  (você)" : "")),
           el("div", { class: "sub" }, u.login)),
-        el("span", { class: "pilula" + (u.papel === "admin" || u.papel === "gestor" ? " ok-p" : "") }, rotuloPapel(u.papel)),
+        souEu || u.papel === "admin"
+          ? el("span", { class: "pilula" + (u.papel === "admin" || u.papel === "gestor" ? " ok-p" : "") }, rotuloPapel(u.papel))
+          : seletorPapel(u),
         souEu ? el("span", { style: { width: "104px" } }) : el("button", { type: "button", class: "bt pequeno perigo",
           title: "Tira o acesso na hora (as sessões dessa pessoa são encerradas)",
           onclick: () => desativar(u) }, icone("user-x", "ic-14"), "Desativar")));
@@ -89,6 +93,34 @@ export async function dialogoEquipe(ctx) {
         el("button", { type: "button", class: "bt pequeno", onclick: reativar }, icone("user-check", "ic-14"),
           "Reativar uma conta desativada…")),
       status);
+  }
+
+  function seletorPapel(u) {
+    const atual = u.papel === "gestor" ? "gestor" : "tecnico";
+    const campo = el("select", { class: "campo nivel", title: "Nível de acesso", "aria-label": "Nível de " + (u.nome || u.login),
+      onchange: () => mudarPapel(u, campo, atual) },
+    ["tecnico", "gestor"].map((p) => el("option", { value: p }, rotuloPapel(p))));
+    campo.value = atual;
+    return campo;
+  }
+
+  async function mudarPapel(u, campo, atual) {
+    const papel = campo.value;
+    const nome = u.nome || u.login;
+    if (!(await confirmar("Mudar nível", nome + " (" + u.login + ") passa a ser " + rotuloPapel(papel).toLowerCase() + ".\n\n"
+        + (papel === "gestor" ? "Vai poder liberar acessos, definir o nível das pessoas e desativar contas."
+          : "Deixa de poder liberar acessos, definir níveis e desativar contas."), { sim: "Mudar para " + rotuloPapel(papel).toLowerCase() }))) {
+      campo.value = atual;
+      return;
+    }
+    try {
+      await api.definirPapelUsuario(u.login, papel);
+      mudou = true;
+      avisar(nome + " agora é " + rotuloPapel(papel).toLowerCase() + ".", "ok");
+    } catch (e) {
+      avisar(textoErro(e), "erro");
+    }
+    encher();
   }
 
   async function decidir(p, aprovar, papel = "tecnico") {

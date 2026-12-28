@@ -1619,7 +1619,23 @@ checar(_st9(lambda: _ges9.pedir("POST", "/api/usuarios/desativar", {"login": "ge
        "gestor nao desativa a propria conta")
 checar(_st9(lambda: _ges9.pedir("POST", "/api/usuarios/desativar", {"login": "admin9"})) == 403,
        "gestor nao desativa o administrador")
+# B1.14: administrador e gestor definem o nivel
+def _nivel(con, login, papel):
+    return _st9(lambda: con.pedir("POST", "/api/usuarios/papel", {"login": login, "papel": papel}))
+checar(_nivel(_tec9, "gestor9", "tecnico") == 403 and _nivel(_tec9, "tec9", "gestor") == 403,
+       "tecnico nao muda o nivel de ninguem, nem o dele")
+_r9 = _ges9.pedir("POST", "/api/usuarios/papel", {"login": "tec9", "papel": "gestor"})
+checar(_r9.get("papel") == "gestor" and _tec9.pedidos() == [], "gestor promove o tecnico: vale na hora, sem sair", _r9)
+_adm9.pedir("POST", "/api/usuarios/papel", {"login": "tec9", "papel": "tecnico"})
+checar(_st9(lambda: _tec9.pedidos()) == 403, "administrador volta a tecnico: vale na hora")
+checar(_nivel(_ges9, "gestor9", "tecnico") == 400 and _nivel(_adm9, "admin9", "tecnico") == 400,
+       "ninguem muda o proprio nivel")
+checar(_nivel(_ges9, "admin9", "tecnico") == 403, "gestor nao muda o nivel do administrador")
+checar(_nivel(_ges9, "tec9", "admin") == 400 and _nivel(_adm9, "tec9", "admin") == 400,
+       "ninguem vira administrador pela API")
+checar(_nivel(_ges9, "ninguem", "gestor") == 404, "nivel de quem nao existe: 404")
 _r9 = _ges9.pedir("POST", "/api/usuarios/desativar", {"login": "tec9"})
+checar(_nivel(_ges9, "tec9", "gestor") == 409, "conta desativada nao muda de nivel")
 checar(_r9.get("status") == "inativo" and _st9(lambda: _tec9.cidades()) == 401,
        "gestor desativa o tecnico: a sessao dele cai na hora", _r9)
 _e9 = erro_de(lambda: nuvem.Conexao.entrar(url9, "nove", "tec9", "senha-tec-999"))
@@ -1743,7 +1759,7 @@ checar(len(_fsyncs) >= 1, "salvar diagrama faz fsync antes do os.replace", len(_
 with open(os.path.join(dados9, "auditoria.log"), encoding="utf-8") as _f:
     _aud = [_js.loads(l) for l in _f if l.strip()]
 _acoes = {l["acao"] for l in _aud}
-checar({"desativar_usuario", "ativar_usuario", "excluir_diagrama", "forcar_salvar", "renomear_usuario"} <= _acoes,
+checar({"papel_gestor", "papel_tecnico", "desativar_usuario", "ativar_usuario", "excluir_diagrama", "forcar_salvar", "renomear_usuario"} <= _acoes,
        "auditoria.log registra exclusao, salvar forcado e (des)ativacao", sorted(_acoes))
 _l_des = next(l for l in _aud if l["acao"] == "desativar_usuario")
 checar(_l_des["empresa"] == "nove" and _l_des["usuario"] == "gestor9" and _l_des["alvo"] == "tec9"
