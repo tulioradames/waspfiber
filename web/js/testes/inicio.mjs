@@ -72,6 +72,11 @@ export async function rodar({ checar, nucleo, api, dados }) {
   try { await nucleo.chamar("kml_ler", { dados_b64: btoa("isto nao e kml"), nome: "x.kml" }); } catch (e) { erroKml = e.message; }
   checar(erroKml.length > 0 && !erroKml.includes("interno"), "ponte_mapa: arquivo que não é KML dá erro claro", erroKml);
 
+  const repetidos = { pontos: [1, 2, 3].map((n) => ({ nome: "CTO", lat: -7 - n / 100, lon: -35, pasta: "P", tipo: "CTO", endereco: "", desc: "", poste: "", no_poste: [] })), linhas: [] };
+  const planoRep = await nucleo.chamar("kml_plano", { dados: repetidos, escolha: { grupos: { P: "CTO" }, pular: true }, itens: [],
+    tracados_atuais: [], cidade: "" });
+  checar(planoRep.fila.length === 3 && planoRep.pulados === 0, "ponte_mapa: nome repetido dentro do arquivo não é pulado", planoRep.pulados);
+
   // plano de importacao: postes primeiro, CTO presa no poste novo, pular repetidos
   const escolha = { grupos: Object.fromEntries(lido.grupos.map((g) => [g[0], "AUTO"])), tracados: true, pular: true };
   const plano = await nucleo.chamar("kml_plano", { dados: lido, escolha, itens: [{ id: "x", tipo: "CEO", titulo: "CEO K1" }],
@@ -248,6 +253,14 @@ export async function rodar({ checar, nucleo, api, dados }) {
     camadas[0].click();
 
     const vista = tela.vista;
+    // Adicionar ao mapa com "marcar a localizacao" (cidade que ja tem itens)
+    [...raiz.querySelectorAll(".topo button")].find((b) => b.textContent.includes("Adicionar ao mapa")).click();
+    await ate(() => document.querySelector(".veu .dialogo"));
+    document.querySelector(".veu .dialogo-pe [data-primario]").click();
+    checar(await ate(() => document.querySelector(".dialogo.local .leaflet-container")), "adicionar ao mapa: abre a janela de localização",
+      [...document.querySelectorAll(".veu h2")].map((h) => h.textContent));
+    document.querySelector(".dialogo.local .dialogo-cab .bi")?.click();
+    await ate(() => !document.querySelector(".veu"), 3000);
     const planoTela = await nucleo.chamar("kml_plano", { dados: lido, escolha: { grupos: escolha.grupos, tracados: true, pular: true },
       itens: vista._estado().itens.map((i) => ({ id: i.id, tipo: i.tipo, titulo: i.titulo, lat: i.lat ?? null, lon: i.lon ?? null })),
       tracados_atuais: vista._estado().tracados, cidade: "Campina Grande - PB" });
@@ -329,6 +342,51 @@ export async function rodar({ checar, nucleo, api, dados }) {
       && eA.metros === eB.metros && Math.abs(eA.metros - comprimento(eA.rota)) < 0.5,
     "alterar rota do cabo: grava nos dois locais, mesmo se alguém salvou no meio", { a: eA.rota, metros: eA.metros });
     checar(!erros.length, "mapa da cidade: nenhum erro mostrado", erros);
+
+    // ---------------------------------------------- observacao: outra pessoa salvou antes
+    const idObs = dados.diagramas["CTO-02"];
+    await api.observacaoLocal(cid, idObs, "texto do tecnico");      // a tela ainda nao sabe
+    const linhaObs = [...raiz.querySelectorAll(".item-local")].find((l) => l.textContent.includes("CTO-02"));
+    linhaObs.click();
+    const pObs = vista._editarObservacao(vista._estado().itens.find((x) => x.id === idObs));
+    const salvarObs = async (t) => {
+      const cx = await ate(() => document.querySelector(".veu .dialogo textarea:not([readonly])"));
+      cx.value = t;
+      document.querySelector(".veu .dialogo-pe [data-primario]").click();
+    };
+    await salvarObs("texto do escritorio");
+    const dela = await ate(() => document.querySelector(".veu .dialogo textarea[readonly]"));
+    checar(dela && dela.value === "texto do tecnico", "observação: mostra o texto de quem salvou antes, sem apagar", dela && dela.value);
+    await salvarObs("os dois");
+    await pObs;
+    checar((await api.diagramas(cid)).find((x) => x.id === idObs).observacao === "os dois", "observação: salva depois de juntar");
+
+    // ---------------------------------------------- lixeira
+    const naLixeira = (t) => [...document.querySelectorAll(".dialogo .lista-lixeira .fila-item")].find((x) => x.textContent.includes(t));
+    const fecharLixeira = () => [...document.querySelectorAll(".dialogo")].pop().querySelector(".dialogo-pe [data-primario]").click();
+    const { lixeiraDaCidade, lixeiraCidades } = await import("../telas/inicio/lixeira.mjs");
+    const ceoK = est.itens.find((x) => x.titulo === "CEO K1");
+    await api.excluirDiagrama(cid, ceoK.id);
+    await api.removerTracados(cid, [trK.id]);
+    let lix = lixeiraDaCidade(ctx, { id: cid, titulo: "CG" });
+    const linhaCeo = await ate(() => naLixeira("CEO K1"));
+    checar(linhaCeo && linhaCeo.textContent.includes("Gestora Web") && naLixeira(trK.nome), "lixeira: mostra o local e o traçado, com quem excluiu",
+      linhaCeo && linhaCeo.textContent);
+    linhaCeo.querySelector("button").click();
+    checar(await ate(() => !naLixeira("CEO K1")), "lixeira: restaurado sai da lista");
+    naLixeira(trK.nome).querySelector("button").click();
+    await ate(() => !naLixeira(trK.nome));
+    fecharLixeira();
+    checar((await lix) === true && (await api.diagramas(cid)).some((x) => x.id === ceoK.id) && (await api.tracados(cid)).some((t) => t.id === trK.id),
+      "lixeira: local (mesmo id) e traçado voltam");
+    const tmp = await api.criarCidade("Trecho Lixeira", "", null, "backbone");
+    await api.excluirCidade(tmp.id);
+    lix = lixeiraCidades(ctx);
+    (await ate(() => naLixeira("Trecho Lixeira"))).querySelector("button").click();
+    await ate(() => !naLixeira("Trecho Lixeira"));
+    fecharLixeira();
+    checar((await lix) === true && (await api.cidades()).some((c) => c.id === tmp.id), "lixeira: backbone volta");
+    await api.excluirCidade(tmp.id);
     for (const i of est.itens.filter((x) => ["Poste K1", "CTO K1", "CEO K1"].includes(x.titulo))) await api.excluirDiagrama(cid, i.id);
     const trsFim = await api.tracados(cid);
     if (trsFim.length) await api.removerTracados(cid, trsFim.map((t) => t.id));

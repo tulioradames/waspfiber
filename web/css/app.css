@@ -222,4 +222,5 @@ select.campo { padding-right: 6px; }
 }
 .fila-item { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--borda); }
 .fila-item > div { flex: 1; min-width: 0; }
+.lista-lixeira { max-height: 55vh; overflow: auto; }
 .fila-item .erro-form { min-height: 0; margin: 2px 0 0; }

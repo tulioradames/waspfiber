@@ -3,6 +3,7 @@
 import { el, icone, botao, botaoIcone, menu, menuDe, dialogo, confirmar, perguntar, avisar,
   limpar, quantos, semAcento, creditos } from "../../ui.mjs";
 import { ABAS, categoriaDe, nomeGrupo, textoErro } from "./comum.mjs";
+import { lixeiraCidades } from "./lixeira.mjs";
 import { botaoUsuario, contarPedidos, dialogoEquipe } from "./equipe.mjs";
 
 const CHAVE_ABA = "waspfiber.inicio.aba";
@@ -43,6 +44,9 @@ export function montarInicio(area, ctx) {
     "aria-label": "Procurar", oninput: () => listar() });
   const btNovo = botao("", () => novo(), "primario", "plus");
   const btAtualizar = botaoIcone("rotate-cw", "Atualizar (buscar de novo no servidor)", () => carregar());
+  const btLixeira = botaoIcone("trash-2", "Lixeira (cidades e backbones excluídos)", async () => {
+    if (await lixeiraCidades(ctx) && vivo) carregar();
+  });
   const avisoPedidos = el("div", { class: "faixa-aviso", hidden: true });
   const lista = el("div", { class: "lista-grupos", role: "list" });
   const rodape = el("footer", { class: "status" }, el("span", { class: "msg" }, ""),
@@ -50,7 +54,7 @@ export function montarInicio(area, ctx) {
   const conteudo = el("main", { class: "inicio-corpo" },
     el("div", { class: "inicio-conteudo" },
       el("div", { class: "inicio-cab" }, barraAbas, el("div", { class: "espaco" }),
-        el("div", { class: "caixa-busca" }, icone("search", "ic-16"), busca), btAtualizar, btNovo),
+        el("div", { class: "caixa-busca" }, icone("search", "ic-16"), busca), btLixeira, btAtualizar, btNovo),
       avisoPedidos, lista));
   area.append(topo, conteudo, rodape);
   document.title = "WaspFiber";
@@ -237,7 +241,7 @@ export function montarInicio(area, ctx) {
     const texto = "Excluir " + nome + " " + c.titulo
       + (qtd ? " e " + (qtd === 1 ? "o 1 item" : "os " + qtd + " itens") + " do mapa " + (ele ? "dele" : "dela") : "")
       + "?\n\n" + (ele ? "Ele" : "Ela") + " sai da lista de todo mundo da empresa e vai pra lixeira do servidor "
-      + "(dá pra recuperar pelo administrador do servidor).";
+      + "(dá pra restaurar pela Lixeira, na tela inicial).";
     if (!(await confirmar("Excluir", texto, { sim: "Excluir", perigo: true }))) return;
     try {
       await api.excluirCidade(c.id);

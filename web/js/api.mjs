@@ -39,9 +39,10 @@ export class Api {
     (manter ? localStorage : sessionStorage).setItem(CHAVE, dados);
   }
 
-  esquecer() {
+  /** manterInfo: a sessao venceu mas a pessoa e a mesma (a fila e a recuperacao usam o dono) */
+  esquecer(manterInfo = false) {
     this.token = null;
-    this.info = {};
+    if (!manterInfo) this.info = {};
     sessionStorage.removeItem(CHAVE);
     localStorage.removeItem(CHAVE);
   }
@@ -69,7 +70,7 @@ export class Api {
       delete extra.erro;
       const erro = new ErroServidor(msg, resp.status, extra);
       if (resp.status === 401 && !init.semAviso401 && !init.repetido && this.reautenticar) {
-        this.esquecer();
+        this.esquecer(true);
         if (await this.reautenticar(erro)) {
           return this._fetch(metodo, caminho, Object.assign({}, init, { repetido: true }));
         }
@@ -148,10 +149,15 @@ export class Api {
 
   // ---------------- diagramas / itens do mapa ----------------
   async diagramas(cid) { return (await this.pedir("GET", `/cidades/${enc(cid)}/diagramas`)).diagramas; }
-  criarDiagrama(cid, nome, conteudo, idCliente = null) {
-    const corpo = { nome, conteudo };
-    if (idCliente) corpo.id_cliente = idCliente;
-    return this.pedir("POST", `/cidades/${enc(cid)}/diagramas`, corpo);
+  /** idCliente: o servidor devolve o que ja criou em vez de criar outro igual. Se a
+   *  resposta se perder, tenta mais uma vez com o mesmo id (nao duplica). */
+  async criarDiagrama(cid, nome, conteudo, idCliente = crypto.randomUUID()) {
+    const corpo = { nome, conteudo, id_cliente: idCliente };
+    const criar = () => this.pedir("POST", `/cidades/${enc(cid)}/diagramas`, corpo);
+    try { return await criar(); } catch (e) {
+      if (e.status !== 0) throw e;
+      return criar();
+    }
   }
   abrir(cid, did) { return this.pedir("GET", `/cidades/${enc(cid)}/diagramas/${enc(did)}`); }
   salvar(cid, did, conteudo, versaoBase, forcar = false) {
@@ -165,8 +171,9 @@ export class Api {
     const q = versaoBase ? "?versao_base=" + enc(versaoBase) : "";
     return this.pedir("DELETE", `/cidades/${enc(cid)}/diagramas/${enc(did)}${q}`);
   }
-  observacaoLocal(cid, did, texto) {
-    return this.pedir("PUT", `/cidades/${enc(cid)}/diagramas/${enc(did)}/observacao`, { texto });
+  /** versaoBase (versao_extra da lista): 409 se outra pessoa mexeu depois */
+  observacaoLocal(cid, did, texto, versaoBase = null) {
+    return this.pedir("PUT", `/cidades/${enc(cid)}/diagramas/${enc(did)}/observacao`, { texto, versao_base: versaoBase });
   }
   async anexarImagemLocal(cid, did, info) {
     return (await this.pedir("POST", `/cidades/${enc(cid)}/diagramas/${enc(did)}/imagens`, { imagem: info })).imagens;
@@ -184,6 +191,13 @@ export class Api {
   async removerTracados(cid, ids) {
     return (await this.pedir("POST", `/cidades/${enc(cid)}/tracados/remover`, { ids })).tracados;
   }
+
+  // ---------------- lixeira ----------------
+  lixeiraCidades() { return this.pedir("GET", "/lixeira"); }
+  restaurarCidade(lixo) { return this.pedir("POST", "/lixeira/restaurar", { lixo }); }
+  lixeiraDaCidade(cid) { return this.pedir("GET", `/cidades/${enc(cid)}/lixeira`); }
+  restaurarDiagrama(cid, lixo) { return this.pedir("POST", `/cidades/${enc(cid)}/lixeira/restaurar`, { lixo }); }
+  restaurarTracados(cid, ids) { return this.pedir("POST", `/cidades/${enc(cid)}/lixeira/restaurar`, { tracados: ids }); }
 
   // ---------------- imagens ----------------
   /** envia JPG/PNG; devolve {id, ...} */

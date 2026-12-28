@@ -221,6 +221,54 @@ lix_c = os.path.join(dados, "empresas", "junior-telecom", "lixeira")
 checar(os.path.isdir(lix_c) and any(n.startswith(cid2["id"]) for n in os.listdir(lix_c)),
        "cidade vai pra lixeira (com os diagramas dela)")
 
+print("== lixeira: listar e restaurar (B1.12) ==")
+def _lx(metodo, caminho, corpo=None, quem=None):
+    return (quem or comum).pedir(metodo, "/api" + caminho, corpo)
+_lc = [x for x in _lx("GET", "/lixeira")["cidades"] if x["lixo"].startswith(cid2["id"])]
+checar(len(_lc) == 1 and _lc[0]["excluido_por"] == "Comum" and _lc[0]["excluido_em"], "lista a cidade excluida", _lc)
+_volta = _lx("POST", "/lixeira/restaurar", {"lixo": _lc[0]["lixo"]})
+_cj = ws._ler_json(os.path.join(dados, "empresas", "junior-telecom", "cidades", _volta["id"], "cidade.json"))
+checar(_volta["id"] == cid2["id"] and cid2["id"] in [x["id"] for x in c.cidades()] and "excluida_por" not in _cj,
+       "cidade volta com o mesmo id", _volta)
+checar(erro_de(lambda: _lx("POST", "/lixeira/restaurar", {"lixo": _lc[0]["lixo"]})).status == 404, "restaurar de novo: 404")
+_li = _lx("GET", "/cidades/%s/lixeira" % cid2["id"])["itens"]
+checar(len(_li) == 1 and _li[0]["titulo"] == "CTO Nova 02" and _li[0]["excluido_por"] == "Comum", "lista o local excluido", _li)
+_ocupa = c.criar_diagrama(cid2["id"], "CTO Velha", r_tmp.to_dict())
+_r2 = _lx("POST", "/cidades/%s/lixeira/restaurar" % cid2["id"], {"lixo": _li[0]["lixo"]})
+checar(_ocupa["id"] == d_tmp["id"] and _r2 == {"id": d_tmp["id"] + "-2", "mesmo_id": False}
+       and len(c.diagramas(cid2["id"])) == 2, "id ocupado: volta com -2 e nao apaga o outro", _r2)
+checar("excluido_por" not in c.abrir(cid2["id"], _r2["id"])["conteudo"].get("_servidor", {}), "restaurado sem a marca de excluido")
+for _ruim in ("../../outra/cidades/x-20261210-153000-a1b2c3", "x", "", None, 5, ["a"], "..", "cto-20261210-153000-a1b2c3/../y"):
+    for _rota in ("/lixeira/restaurar", "/cidades/%s/lixeira/restaurar" % cid2["id"]):
+        _e = erro_de(lambda: _lx("POST", _rota, {"lixo": _ruim}))
+        checar(_e and _e.status == 404, "lixo invalido em %s: 404" % _rota.split("/")[1], _ruim)
+c.excluir_cidade(cid2["id"])
+_mesma = c.criar_cidade(_cj["nome"], _cj.get("uf", ""))
+_lc = [x for x in _lx("GET", "/lixeira")["cidades"] if x["titulo"] == _cj["titulo"]]
+_e = erro_de(lambda: _lx("POST", "/lixeira/restaurar", {"lixo": _lc[0]["lixo"]}))
+checar(_e and _e.status == 409 and "Renomeie" in str(_e), "ja existe cidade com esse nome: 409 claro", str(_e))
+c.excluir_cidade(_mesma["id"])
+
+print("== correcoes da revisao (B1.12) ==")
+_ct = c.criar_cidade("Defeito", "PB")
+_pt12 = os.path.join(dados, "empresas", "junior-telecom", "cidades", _ct["id"], "tracados.json")
+open(_pt12, "w").write('{"tracados": [{"id": "t-1", "no')
+_e = erro_de(lambda: c.adicionar_tracados(_ct["id"], [{"nome": "N", "pontos": [[-7, -35], [-7.1, -35]]}]))
+checar(_e and _e.status == 500 and open(_pt12).read().startswith('{"tracados": [{"id": "t-1"'),
+       "tracados.json com defeito: 500 e nada e gravado por cima", str(_e))
+c.excluir_cidade(_ct["id"])
+# senha trocada por OUTRO processo (linha de comando): a sessao de antes cai
+nuvem.Conexao.criar_conta("Troca", "troca@juniortelecom.com.br", "senha-troca-1", url)
+adm.decidir_pedido("troca@juniortelecom.com.br", True)
+_tr = nuvem.Conexao.entrar_email("troca@juniortelecom.com.br", "senha-troca-1", url)
+checar(_tr.cidades() is not None, "sessao vale antes da troca")
+ws.Armazem(dados).definir_usuario("junior-telecom", "troca@juniortelecom.com.br", "Troca", "senha-troca-2")
+_e = erro_de(lambda: _tr.cidades())
+checar(_e and _e.status == 401, "senha trocada pela linha de comando derruba a sessao", str(_e))
+checar(nuvem.Conexao.entrar_email("troca@juniortelecom.com.br", "senha-troca-2", url).cidades() is not None, "entra com a nova")
+_e = erro_de(lambda: comum.pedir("POST", "/api/entrar", {"email": "x@x.com", "senha": "a" * 20000}))
+checar(_e and _e.status == 413, "corpo grande sem login: 413", str(_e))
+
 print("== bloqueio e backup (B0.40) ==")
 checar(ws.TRAVA_LOGIN is True and ws.MAX_ERROS_LOGIN == 10 and ws.BLOQUEIO_S == 60,
        "B1.9: a trava vem ligada: 10 senhas erradas -> espera 1 minuto")
@@ -1079,6 +1127,37 @@ _con.request("GET", "/baixar/WaspFiber-B0.93.exe", headers={"Range": "bytes=10-1
 _rs3 = _con.getresponse()
 _rs3.read()
 _con.close()
+# B1.12: erro no meio do arquivo nao pode virar JSON dentro do download
+import io as _io
+_rand = os.urandom(200000)
+_open_real = open
+class _Quebra(_io.BytesIO):
+    def read(self, n=-1):
+        if self.tell() >= 65536:
+            raise OSError(22, "Invalid argument")
+        return super().read(n)
+_arq_q = os.path.join(tempfile.mkdtemp(), "WaspFiber-B0.93.exe")
+_open_real(_arq_q, "wb").write(_rand)
+_cam_real = ws.Versoes.caminho if hasattr(ws, "Versoes") else None
+_h = srv4.RequestHandlerClass
+_vs_antes = _h.versoes
+class _VersoesQ:
+    def caminho(self, nome):
+        return _arq_q
+_h.versoes = _VersoesQ()
+ws.open = lambda p, *a, **k: _Quebra(_rand) if p == _arq_q else _open_real(p, *a, **k)
+try:
+    _cq = _hc.HTTPConnection("127.0.0.1", srv4.server_address[1], timeout=10)
+    _cq.request("GET", "/baixar/WaspFiber-B0.93.exe")
+    _rq = _cq.getresponse()
+    try:
+        _veio = _rq.read()
+    except _hc.IncompleteRead as _inc:
+        _veio = _inc.partial
+    checar(_veio == _rand[:65536], "erro no meio do download: corta a conexao, sem JSON no arquivo", len(_veio))
+finally:
+    del ws.open
+    _h.versoes = _vs_antes
 checar(_rs.status == 206 and _rs2.status == 206 and _rs3.status == 200,
        "If-Range: mesmo arquivo continua (206); arquivo trocado vem inteiro (200)",
        (_rs.status, _rs2.status, _rs3.status))

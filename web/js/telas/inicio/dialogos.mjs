@@ -115,14 +115,18 @@ export async function dialogoNovoItem(cidade, existentes, postes, posteFixo = ""
 
 // ---------------------------------------------------------------- observacao
 /** texto novo ou null (cancelou / nao mudou) */
-export async function dialogoObservacao(item) {
+/** rascunho: o que a pessoa ja tinha escrito quando outra salvou antes dela */
+export async function dialogoObservacao(item, rascunho = null) {
   const caixa = el("textarea", { class: "campo", rows: 9 });
-  caixa.value = item.observacao || "";
+  caixa.value = rascunho === null ? item.observacao || "" : rascunho;
   const quem = [item.observacao_por, item.observacao_em].filter(Boolean).join(" em ");
   const r = await dialogo({ titulo: "Observação - " + rotuloTipo(item.tipo) + " " + item.titulo,
     classe: "largo",
     corpo: el("div", {}, el("p", {}, "O que o técnico precisa saber deste lugar (acesso, referência, o que "
       + "encontrou, o que falta fazer):"), caixa,
+    rascunho === null ? null : el("div", {}, el("div", { class: "erro-form" }, "Outra pessoa mudou esta observação enquanto você "
+      + "escrevia. O texto dela está abaixo: junte no seu o que for preciso. Salvar troca o texto dela pelo seu."),
+    el("textarea", { class: "campo", rows: 5, readonly: true }, item.observacao || "(ela apagou o texto)")),
     quem ? el("div", { class: "ajuda" }, "Última alteração: " + quem) : null),
     botoes: [{ texto: "Cancelar", valor: null }, { texto: "Salvar", valor: "ok", primario: true }] });
   if (r !== "ok") return null;

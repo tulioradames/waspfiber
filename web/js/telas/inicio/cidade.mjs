@@ -12,6 +12,7 @@ import { botaoUsuario } from "./equipe.mjs";
 import { dialogoCidade } from "./cidades.mjs";
 import { dialogoNovoItem, dialogoObservacao, dialogoPoste, dialogoFotos, anexarFotos, verFoto,
   dialogoImportarKml, dialogoTracados, escolherCor, escolherDaLista, progresso } from "./dialogos.mjs";
+import { lixeiraDaCidade } from "./lixeira.mjs";
 import * as fila from "../../fila.mjs";
 import { tracarRota } from "../editor/mapa-editor.mjs";
 
@@ -56,6 +57,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
       { texto: "Importar KML/KMZ…", icone: "download", acao: () => importar(".kml,.kmz") },
       { texto: "Exportar KMZ", icone: "upload", acao: () => exportarKmz() },
       "-",
+      { texto: "Lixeira…", icone: "trash-2", acao: async () => { if (await lixeiraDaCidade(ctx, cidade) && vivo) recarregar(); } },
       { texto: "Excluir " + (backbone ? "o backbone" : "a cidade") + "…", icone: "trash-2", perigo: true,
         acao: () => excluirGrupo() },
     ]));
@@ -592,13 +594,28 @@ export async function montarCidade(area, ctx, rota, anterior) {
   }
 
   async function editarObservacao(i) {
-    const texto = await dialogoObservacao(i);
-    if (texto === null) return;
-    try {
-      const r = await api.observacaoLocal(cid, i.id, texto);
-      itemMudou(i.id, { observacao: r.observacao, observacao_por: r.observacao_por, observacao_em: r.observacao_em });
-      avisar("Observação salva.", "ok");
-    } catch (e) { ctx.erro(e, "Observação"); }
+    let vista = Object.assign({}, i);        // a observacao que a pessoa esta vendo
+    let rascunho = null;
+    for (;;) {
+      const texto = await dialogoObservacao(vista, rascunho);
+      if (texto === null) return;
+      try {
+        let r;
+        try { r = await api.observacaoLocal(cid, i.id, texto, vista.versao_extra ?? null); } catch (e) {
+          // o arquivo e o mesmo das fotos: se so uma foto mudou, o texto que ela viu ainda vale
+          if (e.status !== 409 || (e.extra.observacao || "") !== (vista.observacao || "")) throw e;
+          r = await api.observacaoLocal(cid, i.id, texto, e.extra.versao_atual);
+        }
+        itemMudou(i.id, { observacao: r.observacao, observacao_por: r.observacao_por, observacao_em: r.observacao_em, versao_extra: r.versao_extra });
+        avisar("Observação salva.", "ok");
+        return;
+      } catch (e) {
+        if (e.status !== 409) { ctx.erro(e, "Observação"); return; }
+        rascunho = texto;
+        vista = Object.assign({}, vista, { observacao: e.extra.observacao, observacao_por: e.extra.observacao_por,
+          observacao_em: e.extra.observacao_em, versao_extra: e.extra.versao_atual });
+      }
+    }
   }
 
   async function renomearItem(i) {
@@ -617,15 +634,9 @@ export async function montarCidade(area, ctx, rota, anterior) {
     const avisoPoste = noPoste.length ? "\n\n" + quantos(noPoste.length, "equipamento preso nele", "equipamentos presos nele")
       + " ficam no lugar onde o poste está, sem o vínculo." : "";
     if (!(await confirmar("Excluir", "Excluir " + (i.tipo === "FALHA" ? "a " : "o ") + rotuloTipo(i.tipo) + " \"" + i.titulo
-        + "\"?\n\nVai pra lixeira do servidor (dá pra recuperar pelo administrador do servidor)." + avisoPoste,
+        + "\"?\n\nVai pra lixeira do servidor (dá pra restaurar em ⋯ > Lixeira)." + avisoPoste,
     { sim: "Excluir", perigo: true }))) return;
     try {
-      // solta antes, na coordenada atual do poste
-      for (const e of noPoste) {
-        const preso = item(e.id);
-        if (preso) await gravarLocal(preso.id, (l) => Object.assign(l, { poste: "" },
-          preso.lat !== null && preso.lat !== undefined ? { lat: preso.lat, lon: preso.lon } : {}));
-      }
       try {
         await api.excluirDiagrama(cid, i.id, i.versao || null);
       } catch (e) {
@@ -637,6 +648,12 @@ export async function montarCidade(area, ctx, rota, anterior) {
           return;
         }
         await api.excluirDiagrama(cid, i.id, null);
+      }
+      // solta depois (se a exclusao for cancelada, nada mudou), na coordenada do poste
+      for (const e of noPoste) {
+        const preso = item(e.id);
+        if (preso) await gravarLocal(preso.id, (l) => (l.poste && l.poste !== i.id ? l : Object.assign(l, { poste: "" },
+          preso.lat !== null && preso.lat !== undefined ? { lat: preso.lat, lon: preso.lon } : {})));
       }
       await fila.comTrava(() => fila.tirar(api, cid, i.id));
       if (selId === i.id) selId = null;
@@ -981,7 +998,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
   }
 
   /** os locais da cidade, pra servir de referencia ao mexer numa linha */
-  function referencias(menos = []) {
+  function locaisDeReferencia(menos = []) {
     return itens.filter((i) => !menos.includes(i.id) && !i.poste && !i.junto_de && i.tem_coordenada && i.lat !== null && i.lat !== undefined)
       .map((i) => ({ lat: i.lat, lon: i.lon, tipo: i.tipo, titulo: i.titulo }));
   }
@@ -989,7 +1006,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
   async function alterarTracado(tr) {
     try {
       const r = await tracarRota(null, null, tr.pontos, undefined, { titulo: "Alterar traçado: " + (tr.nome || "Traçado"),
-        cor: tr.cor || COR_TRACADO, outros: referencias() });
+        cor: tr.cor || COR_TRACADO, outros: locaisDeReferencia() });
       if (!r || JSON.stringify(r.pontos) === JSON.stringify(tr.pontos.map((p) => [p[0], p[1]]))) return false;
       tracados = await api.alterarTracado(cid, tr.id, { pontos: r.pontos });
       if (!vivo) return true;
@@ -1045,7 +1062,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
       if (rotaA.length >= 2 && comprimento([rotaA[0], aqui]) > comprimento([rotaA[rotaA.length - 1], aqui])) rotaA.reverse();
       const r = await tracarRota(origem, destino, rotaA, undefined, {
         titulo: TITULO + ": " + (c.nome || "cabo") + " (" + origem.titulo + " → " + destino.titulo + ")",
-        outros: referencias([i.id, idB]) });
+        outros: locaisDeReferencia([i.id, idB]) });
       if (!r || JSON.stringify(r.pontos) === JSON.stringify(rotaA)) return false;
       const okB = await gravar(idB, docB, c.enlace.cabo, i.id, c.id, [...r.pontos].reverse(), r.metros);
       gravou = okB;
@@ -1081,7 +1098,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
   async function excluirTracados(lista_) {
     if (!lista_.length) return false;
     const texto = lista_.length === 1 ? "Excluir o traçado \"" + (lista_[0].nome || "") + "\"?" : "Excluir " + lista_.length + " traçados?";
-    if (!(await confirmar("Excluir traçado", texto + "\n\n(fica na lixeira do servidor)", { sim: "Excluir", perigo: true }))) return false;
+    if (!(await confirmar("Excluir traçado", texto + "\n\n(vai pra Lixeira: dá pra restaurar)", { sim: "Excluir", perigo: true }))) return false;
     try {
       tracados = await api.removerTracados(cid, lista_.map((t) => t.id));
       desenhar();
@@ -1137,7 +1154,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
     if (!(await confirmar("Excluir", "Excluir " + nome + " " + cidade.titulo
         + (qtd ? " e " + (qtd === 1 ? "o 1 item" : "os " + qtd + " itens") + " do mapa " + (ele ? "dele" : "dela") : "")
         + "?\n\n" + (ele ? "Ele" : "Ela") + " sai da lista de todo mundo da empresa e vai pra lixeira do servidor "
-        + "(dá pra recuperar pelo administrador do servidor).", { sim: "Excluir", perigo: true }))) return;
+        + "(dá pra restaurar pela Lixeira, na tela inicial).", { sim: "Excluir", perigo: true }))) return;
     try {
       await api.excluirCidade(cid);
       ctx.cidades = null;
@@ -1204,6 +1221,7 @@ export async function montarCidade(area, ctx, rota, anterior) {
     _estado: () => ({ itens, tracados, selId, pinos: pinos.size }),
     _importar: executarImportacao,
     _alterarTracado: alterarTracado,
+    _editarObservacao: editarObservacao,
     _alterarRotaCabo: alterarRotaCabo,
   };
 }

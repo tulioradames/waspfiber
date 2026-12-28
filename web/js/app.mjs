@@ -13,7 +13,7 @@ import { nucleo } from "./nucleo.mjs";
 import { el, limpar, icone, avisar, dialogo, mensagem, botao, creditos, quantos, confirmar, baixar } from "./ui.mjs";
 import * as fila from "./fila.mjs";
 
-export const VERSAO_WEB = "W1.1";
+export const VERSAO_WEB = "W1.2";
 const api = new Api();
 const raiz = document.getElementById("app");
 
@@ -28,15 +28,16 @@ const ctx = {
   async sair() {
     if (!(await podeSairDaTela())) return;
     await api.sair();
-    telaAtual = null;
-    rotaAtual = null;
-    mostrarAcesso();
+    ctx.cidades = null;
+    mostrarAcesso();          // desmonta a tela que estava aberta
     atualizarFila();
   },
   erro(e, titulo = "Algo deu errado") {
     if (e instanceof ErroServidor || (e && e.message)) return mensagem(titulo, e.message, "erro");
     return mensagem(titulo, String(e), "erro");
   },
+  /** false = a pessoa ja foi pra outra tela (quem ainda esta montando deve parar) */
+  rotaAtiva: (rota) => rota === rotaAtual,
   /** cidades em cache (a tela inicial e o editor usam) */
   cidades: null,
   async cidade(cid) {
@@ -48,7 +49,7 @@ const ctx = {
 // ---------------------------------------------------------------- rotas
 let telaAtual = null;
 let rotaAtual = null;
-let ignorarProximo = false;
+const hashDaRota = (r) => "#/" + (r.cid ? "cidade/" + encodeURIComponent(r.cid) + (r.did ? "/d/" + encodeURIComponent(r.did) : "") : "");
 
 function lerRota() {
   const partes = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
@@ -70,15 +71,13 @@ async function podeSairDaTela() {
 }
 
 async function rotear() {
-  if (ignorarProximo) { ignorarProximo = false; return; }
   if (!api.logado) return mostrarAcesso();
   const rota = lerRota();
   const mesmaTela = rotaAtual && telaAtual && rotaAtual.tela !== "editor" && rota.tela !== "editor"
     && telaAtual.trocarRota;
   if (rotaAtual && JSON.stringify(rota) !== JSON.stringify(rotaAtual) && !mesmaTela) {
     if (!(await podeSairDaTela())) {
-      ignorarProximo = true;
-      history.back();
+      history.pushState(null, "", hashDaRota(rotaAtual));     // fica: o endereco volta a ser o desta tela
       return;
     }
   }
@@ -96,9 +95,15 @@ async function rotear() {
     const mod = await MODULOS[rota.tela]();
     if (rotaAtual !== rota) return;        // a pessoa ja foi pra outro lugar
     limpar(raiz);
-    telaAtual = (await mod.montar(raiz, ctx, rota, anterior)) || {};
+    const tela = (await mod.montar(raiz, ctx, rota, anterior)) || {};
+    if (rotaAtual !== rota) {              // saiu enquanto carregava: nao deixa atalhos vivos
+      if (tela.desmontar) tela.desmontar();
+      return;
+    }
+    telaAtual = tela;
   } catch (e) {
     console.error(e);
+    if (rotaAtual !== rota) return;
     limpar(raiz).append(el("div", { class: "tela-cheia" },
       el("h2", {}, "Não foi possível abrir esta tela"), el("p", { class: "ajuda" }, String(e.message || e)),
       botao("Voltar ao início", () => ctx.ir("#/"), "primario")));
@@ -107,7 +112,7 @@ async function rotear() {
 
 window.addEventListener("hashchange", rotear);
 window.addEventListener("beforeunload", (ev) => {
-  if (telaAtual && telaAtual.alterado && telaAtual.alterado()) { ev.preventDefault(); ev.returnValue = ""; }
+  if (!trocandoConta && telaAtual && telaAtual.alterado && telaAtual.alterado()) { ev.preventDefault(); ev.returnValue = ""; }
 });
 
 // ---------------------------------------------------------------- acesso
@@ -226,17 +231,24 @@ function mostrarAcesso(modo = "entrar", emailInicial = "") {
 
 // sessao vencida no meio do trabalho: login por cima, sem sair da tela
 let reentrando = null;
+let trocandoConta = false;
 api.reautenticar = () => {
   if (reentrando) return reentrando;
   if (!rotaAtual) return Promise.resolve(false);
-  const emailAntes = (api.info || {}).usuario || "";
+  const { usuario: emailAntes = "", empresa: empresaAntes = "" } = api.info || {};
   reentrando = new Promise((resolver) => {
     let entrou = false;
     const corpo = el("div", {}, el("p", {}, "Sua sessão venceu. Entre de novo para continuar: nada do que está aberto foi perdido."));
     const fim = dialogo({ titulo: "Entrar de novo", corpo, botoes: [] });
     corpo.append(formEntrar(async () => {
+      if (emailAntes && (api.info.usuario !== emailAntes || api.info.empresa !== empresaAntes)) {
+        // outra conta: o que esta aberto e da conta de antes (fica na recuperacao dela)
+        trocandoConta = true;
+        location.reload();
+        return;
+      }
       entrou = true;
-      document.querySelector(".veu:last-child .dialogo-cab .bi")?.click();
+      corpo.closest(".dialogo").querySelector(".dialogo-cab .bi").click();
     }, { emailInicial: emailAntes.includes("@") ? emailAntes : "", compacto: true }));
     fim.then(() => { reentrando = null; resolver(entrou); });
   });

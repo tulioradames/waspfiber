@@ -41,7 +41,10 @@ class Editor:
         return self.salvo is None or self.assinatura() != self.salvo
 
     def snapshot(self):
-        self.historico.append(json.dumps(self.rede.to_dict()))
+        self.guardar_passo(json.dumps(self.rede.to_dict()))
+
+    def guardar_passo(self, antes):
+        self.historico.append(antes)
         del self.historico[:-MAX_HISTORICO]
         self.refazer = []
 
@@ -211,7 +214,11 @@ def ed_estado():
 
 
 @acao
-def ed_conteudo():
+def ed_conteudo(did=None):
+    """did: o diagrama que a tela acha que esta aberto. Se nao for o daqui, recusa:
+    salvar gravaria um diagrama por cima de outro."""
+    if did is not None and did != ED.did:
+        raise ErroPonte("Este diagrama não está mais aberto nesta tela. Abra de novo.")
     return ED.rede.to_dict()
 
 
@@ -231,9 +238,11 @@ def _assinar(conteudo):
 
 
 @acao
-def ed_marcar_salvo(conteudo=None):
+def ed_marcar_salvo(conteudo=None, did=None):
     """Depois de salvar: o que foi enviado passa a ser o 'salvo'. Se a pessoa
     mexeu durante o envio, continua alterado."""
+    if did is not None and did != ED.did:
+        raise ErroPonte("Este diagrama não está mais aberto nesta tela.")
     if conteudo is not None:
         ED.salvo = _assinar(conteudo)
     else:
@@ -283,15 +292,15 @@ def _alterar(funcao, aviso=None):
     """Roda funcao() com um passo de desfazer. Erro de regra (ValueError):
     nada muda e a mensagem vai pra pessoa."""
     antes = json.dumps(ED.rede.to_dict())
-    ED.snapshot()
     try:
         r = funcao()
-    except ValueError as erro:
+    except Exception as erro:          # qualquer erro: nada fica pela metade
         ED.rede = N.Rede.from_dict(json.loads(antes))
-        ED.historico.pop()
-        raise ErroPonte(str(erro))
-    if json.dumps(ED.rede.to_dict()) == antes:
-        ED.historico.pop()             # nada mudou: nao suja o historico
+        if isinstance(erro, ValueError):
+            raise ErroPonte(str(erro))
+        raise
+    if json.dumps(ED.rede.to_dict()) != antes:     # nada mudou: o desfazer/refazer fica como estava
+        ED.guardar_passo(antes)
     est = _estado()
     if isinstance(r, dict):
         est.update(r)
@@ -384,6 +393,12 @@ def ed_info_equipamento(eq_id):
 @acao
 def ed_editar_equipamento(eq_id, nome=None, novo_id=None, num_portas=None, conector=None):
     def f():
+        if novo_id and novo_id != eq_id:
+            if "|" in novo_id or "::" in novo_id or len(novo_id) > 80:
+                raise ValueError("O ID não pode ter | nem :: (e no máximo 80 letras).")
+            if _eq(eq_id).enlace:
+                raise ValueError("Este cabo está ligado a outro local, que o conhece pelo ID. "
+                                 "Desligue o cabo antes de mudar o ID.")
         ED.rede.editar_equipamento(eq_id, nome or None, novo_id or None,
                                    int(num_portas) if num_portas not in (None, "") else None)
         alvo = novo_id or eq_id
@@ -871,7 +886,10 @@ def ed_aplicar_enlace(eq_id, enlace):
     def f():
         eq.enlace = enlace or None
     ED.ligados = {}
-    return _alterar(f)
+    _alterar(f)
+    # o outro local ja foi gravado: desfazer so deste lado deixaria o cabo pela metade
+    ED.historico, ED.refazer = [], []
+    return _estado()
 
 
 @acao
